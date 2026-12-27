@@ -159,6 +159,31 @@ const seam = (shell: Shell, points: P2[], color: Paint, w = 0.018) => points.sli
   const [a, b] = points[i], d = Math.hypot(z - a, y - b), nz = ((y - b) / d) * w * 0.5, ny = ((a - z) / d) * w * 0.5;
   return shell.flank([[a - nz, b - ny], [z - nz, y - ny], [z + nz, y + ny], [a + nz, b + ny]], color, 0.008);
 });
+/**
+ * Tail lights in one piece: from `inner` across the back at z, around the corner and along the flank up to
+ * the line from [z, y] `low` to `high`.
+ */
+const wrapLights = (shell: Shell, back: number, inner: number, low: P2, high: P2) => both((s) => {
+  const rows = 8, pos: number[] = [], lift = 0.022;
+  const row = (j: number) => {
+    const t = j / rows, y = low[1] + (high[1] - low[1]) * t, trim = 0.05 * (2 * t - 1) ** 4;
+    const end = low[0] + (high[0] - low[0]) * t - trim, corner = shell.side(back, y);
+    const path: P2[] = [[inner + trim * 0.5, back - lift], [corner - 0.02, back - lift], [corner + lift * 0.7, back - lift * 0.4]];
+    for (let i = 1; i <= 6; i++) {
+      const z = back + ((end - back) * i) / 6;
+      path.push([shell.side(z, y) + lift, z]);
+    }
+    return path.map(([x, z]) => [s * x, y, z]);
+  };
+  for (let j = 0; j < rows; j++) {
+    const a = row(j), b = row(j + 1);
+    for (let i = 0; i + 1 < a.length; i++) {
+      const [p, q, u, v] = [a[i], a[i + 1], b[i + 1], b[i]];
+      pos.push(...(s > 0 ? [...p, ...u, ...q, ...p, ...v, ...u] : [...p, ...q, ...u, ...p, ...u, ...v]));
+    }
+  }
+  return solid(pos, 0xffffff);
+});
 const mirrors = (x: number, y: number, z: number, color: Paint) => both((s) => oval(s * x, y, z, 0.13, 0.095, 0.075, color));
 const handles = (shell: Shell, y: number, zs: number[], color: Paint) =>
   zs.flatMap((z) => shell.flank(rounded([[z - 0.09, y - 0.025], [z + 0.09, y - 0.025], [z + 0.09, y + 0.025], [z - 0.09, y + 0.025]], 0.02), color, 0.025));
@@ -206,13 +231,23 @@ function coupe(): Body {
   const roof = cabin([
     [-1.76, 1.12], [-1.66, 1.2], [-1.39, 1.31], [-1.1, 1.4], [-0.86, 1.46], [-0.51, 1.495], [-0.04, 1.49], [0.2, 1.44], [0.41, 1.354], [0.61, 1.225], [0.82, 1.106], [1.06, 0.97],
   ], 0.92, 0.94, 0.6);
-  /** Shape on the bonnet's right or left shoulder, seen from above as [z, x]. */
-  const shoulder = (outline: P2[], color: Paint, lift: number) => both((s) => patch(outline, (z, x) => {
+  /** Point on the bonnet's shoulder, from above, `lift` off the surface. */
+  const onShoulder = (z: number, x: number, lift: number): THREE.Vector3Tuple => {
     const r = low.section(z), i = Math.max(1, r.findIndex((q, k) => k > 3 && q[0] <= x)), [a, b] = [r[i - 1], r[i]];
     const t = Math.min(1, Math.max(0, (a[0] - x) / (a[0] - b[0]))), nx = b[1] - a[1], ny = a[0] - b[0], n = Math.hypot(nx, ny);
-    return [s * (x + (lift * nx) / n), a[1] + (b[1] - a[1]) * t + (lift * ny) / n, z + lift * 0.4];
+    return [x + (lift * nx) / n, a[1] + (b[1] - a[1]) * t + (lift * ny) / n, z + lift * 0.4];
+  };
+  const shoulder = (outline: P2[], color: Paint, lift: number) => both((s) => patch(outline, (z, x) => {
+    const [px, py, pz] = onShoulder(z, x, lift);
+    return [s * px, py, pz];
   }, s > 0, color));
-  const spot = (z: number, x: number, r: number) => Array.from({ length: 14 }, (_, i): P2 => [z + Math.cos((i * Math.PI) / 7) * r * 0.8, x + Math.sin((i * Math.PI) / 7) * r * 0.75]);
+  /** Round parts that face `+z` are turned a little up and outwards, so that they sit in the housing but still look ahead. */
+  const headlight = (z: number, x: number, part: () => THREE.BufferGeometry) => both((s) => {
+    const [px, py, pz] = onShoulder(z, x, 0.042);
+    return part().rotateX(-0.42).rotateY(s * 0.2).translate(s * px, py, pz);
+  });
+  const LIGHTS: [z: number, x: number, r: number][] = [[1.74, 0.86, 0.05], [1.95, 0.775, 0.062]];
+  const round = (r: number, back: number, front: number, color: Paint) => tint(new THREE.CylinderGeometry(r, r, front - back, 22).rotateX(Math.PI / 2).translate(0, 0, (front + back) / 2), color);
   // The wing's uprights lean in towards the top.
   const upright = (outline: P2[], d: number, color: Paint) => both((s) => fin(outline, 0, d, color).translate(0, -1.17, 0).rotateZ(s * 0.24).translate(s * 0.8, 1.17, 0));
   return {
@@ -250,10 +285,10 @@ function coupe(): Body {
       rod([0.02, 1.2, -1.66], [0.36, 1.26, -1.58], 0.014, BLACK), rod([-0.52, 0.25, -1.75], [-0.52, 0.25, -2.16], 0.125, 0x8d9299),
       tint(new THREE.CylinderGeometry(0.07, 0.07, 0.02, 14).rotateX(Math.PI / 2).translate(-0.52, 0.25, -2.296), DARK),
       // Face: black headlight housings, a slit under the bonnet, the lower grille and fog lights
-      ...shoulder(rounded([[1.47, 0.9], [1.6, 0.8], [2.09, 0.55], [2.085, 0.74], [1.9, 0.9], [1.7, 0.955]], 0.05), 0x15171b, 0.012), ...shoulder(spot(1.76, 0.86, 0.055), 0x35506a, 0.03), ...shoulder(spot(1.93, 0.77, 0.062), 0x35506a, 0.03),
+      ...shoulder(rounded([[1.47, 0.9], [1.6, 0.8], [2.09, 0.55], [2.085, 0.74], [1.9, 0.9], [1.7, 0.955]], 0.05), 0x15171b, 0.012), ...LIGHTS.flatMap(([z, x, r]) => [...headlight(z, x, () => round(r * 1.16, -0.12, 0, 0x15171b)), ...headlight(z, x, () => round(r * 0.72, 0, 0.012, 0x35506a)), ...headlight(z, x, () => round(r * 0.3, 0, 0.018, 0xb9cbd8))]),
       box(0.74, 0.035, 0.03, 0, 0.555, 2.2, DARK), box(0.6, 0.14, 0.03, 0, 0.465, 2.215, DARK), box(0.56, 0.1, 0.03, 0, 0.465, 2.223, 0xf3f4f1),
       plate([[-0.32, 0.385], [0.32, 0.385], [0.47, 0.3], [-0.47, 0.3]], 2.2, 0.03, DARK), box(0.05, 0.16, 0.02, 0.2, 0.3, 2.225, BLACK), box(0.05, 0.05, 0.022, 0.2, 0.245, 2.226, RED),
-      ...both((s) => box(0.2, 0.075, 0.04, 0, 0, 0, LENS).rotateY(s * 0.62).translate(s * 0.71, 0.4, 2.2)),
+      ...both((s) => box(0.17, 0.075, 0.04, 0, 0, 0, LENS).rotateY(s * 0.32).translate(s * 0.65, 0.4, 2.205)),
     ],
     glass: [
       ...roof.flank(rounded([[-1.3, 1.16], [-0.9, 1.295], [-0.66, 1.355], [-0.72, 1.12]], 0.03), 0xffffff, 0.02),
@@ -263,13 +298,10 @@ function coupe(): Body {
       roof.top(rounded([[-0.8, -0.88], [0.1, -0.88], [0.1, 0.88], [-0.8, 0.88]], 0.05), 0xffffff),
       ...both((s) => oval(s * 1.05, 1.07, 0.56, 0.1, 0.065, 0.045, 0xffffff)),
     ],
-    tails: [
-      ...low.flank(rounded([[-2.09, 0.85], [-2.095, 1.03], [-2.04, 1.1], [-1.9, 1.1], [-1.96, 0.85]], 0.04), 0xffffff, 0.022),
-      ...both((s) => plate(rounded([[s * 0.67, 0.84], [s * 0.88, 0.84], [s * 0.87, 1.0], [s * 0.78, 1.08], [s * 0.67, 1.09]], 0.03), -2.105, 0.03, 0xffffff)),
-    ],
+    tails: wrapLights(low, -2.1, 0.67, [-1.97, 0.845], [-1.9, 1.08]),
     lamps: [
-      ...shoulder(spot(1.76, 0.86, 0.085), 0xffffff, 0.022), ...shoulder(spot(1.93, 0.77, 0.095), 0xffffff, 0.022),
-      ...[[1.86, 0.685], [1.92, 0.655], [1.98, 0.625], [2.03, 0.6]].flatMap(([z, x]) => shoulder(spot(z, x, 0.02), 0xffffff, 0.022)),
+      ...LIGHTS.flatMap(([z, x, r]) => headlight(z, x, () => tint(new THREE.TorusGeometry(r * 0.88, r * 0.17, 8, 24), 0xffffff))),
+      ...[[1.88, 0.675], [1.94, 0.655], [1.995, 0.635], [2.045, 0.615]].flatMap(([z, x]) => headlight(z, x, () => oval(0, 0, -0.028, 0.015, 0.015, 0.015, 0xffffff))),
     ],
     rim: (w) => spokes(w, 5, 0.12, 0.075, 0xf4f5f6, { behind: 0xe0b010 }),
   };
@@ -495,7 +527,7 @@ function longNose(): Body {
       ...low.flank(rounded([[1.84, 0.76], [1.98, 0.64], [2.195, 0.61], [2.195, 0.73], [2.0, 0.8]], 0.03), 0x2b3038, 0.02), ...both((s) => plate(rounded([[s * 0.4, 0.63], [s * 0.77, 0.6], [s * 0.77, 0.73], [s * 0.42, 0.75]], 0.03), 2.2, 0.03, 0x2b3038)),
       box(1.0, 0.07, 0.04, 0, 0.45, 2.2, DARK), ...both((s) => oval(s * 0.62, 0.48, 2.19, 0.07, 0.04, 0.03, LENS)),
       box(0.52, 0.13, 0.03, 0, 0.53, 2.215, DARK), box(0.48, 0.09, 0.03, 0, 0.53, 2.223, 0xf3f4f1),
-      ...numberPlate(0.8, -2.15), ...both((s) => box(0.2, 0.05, 0.03, s * 0.6, 0.54, -2.135, RED)), ...both((s) => box(0.13, 0.05, 0.03, s * 0.65, 0.87, -2.165, LENS)),
+      ...numberPlate(0.8, -2.15), ...both((s) => box(0.2, 0.05, 0.03, s * 0.6, 0.54, -2.135, RED)), ...both((s) => box(0.13, 0.05, 0.03, s * 0.7, 0.86, -2.165, LENS)),
       ...low.flank(rounded([[0.84, 0.84], [0.96, 0.835], [0.96, 0.875], [0.84, 0.88]], 0.015), AMBER, 0.02),
       rod([0, 1.64, -1.3], [0, 1.84, -1.6], 0.012, BLACK), rod([0.02, 1.13, -2.0], [-0.42, 1.18, -1.97], 0.016, BLACK), box(1.1, 0.07, 0.04, 0, 0.42, -2.13, BLACK),
     ],
@@ -509,8 +541,8 @@ function longNose(): Body {
       roof.top(rounded([[-1.25, -0.68], [-0.1, -0.68], [-0.1, 0.68], [-1.25, 0.68]], 0.08), 0xffffff),
     ],
     tails: [
-      ...low.flank(rounded([[-2.135, 0.72], [-2.135, 0.94], [-1.82, 1.0], [-1.95, 0.76]], 0.04), 0xffffff, 0.02),
-      ...both((s) => box(0.2, 0.22, 0.03, s * 0.73, 0.82, -2.15, 0xffffff)), ...both((s) => box(0.18, 0.09, 0.03, s * 0.55, 0.755, -2.15, 0xffffff)),
+      ...wrapLights(low, -2.14, 0.63, [-1.94, 0.71], [-1.85, 0.915]),
+      ...both((s) => box(0.18, 0.09, 0.03, s * 0.55, 0.755, -2.15, 0xffffff)),
     ],
     lamps: both((s) => oval(s * 0.5, 0.688, 2.21, 0.05, 0.05, 0.03, 0xffffff)).concat(both((s) => oval(s * 0.66, 0.678, 2.21, 0.058, 0.055, 0.03, 0xffffff))),
     rim: (w) => [0, 1].flatMap((k) => spokes(w, 5, 0.045, 0.05, 0xc3c8ce, { hub: 0.28 }).map((g) => g.rotateX(k * 0.42))),
