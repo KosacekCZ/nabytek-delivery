@@ -3,7 +3,7 @@ import { CAR, CHECKPOINTS, TRACK } from '../sim/config.ts';
 import type { Track } from '../sim/track.ts';
 import { buildCity } from './city.ts';
 import { box, merge, Quads, random, tint } from './geo.ts';
-import { THEMES, type Theme } from './themes.ts';
+import type { Theme } from './themes.ts';
 
 export type Distance = (x: number, z: number) => number;
 export type Surface = (x: number, z: number) => number;
@@ -33,8 +33,7 @@ export function groundColor(theme: Theme): Ground {
 }
 
 /** Builds the static world for a track. Returns a callback that animates water, weather and scenery. */
-export function buildEnvironment(scene: THREE.Scene, track: Track, anisotropy: number) {
-  const theme = THEMES[track.map.id];
+export function buildEnvironment(scene: THREE.Scene, track: Track, theme: Theme, anisotropy: number) {
   const xs = track.samples.map((p) => p.x), zs = track.samples.map((p) => p.z);
   const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
   const bounds = { x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 };
@@ -72,13 +71,20 @@ export function buildSky({ scene, theme }: Site) {
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
         top: { value: new THREE.Color(theme.sky.top) }, horizon: { value: new THREE.Color(theme.sky.horizon) },
-        sun: { value: new THREE.Vector3(...theme.sun.dir).normalize() },
+        sun: { value: new THREE.Vector3(...theme.sun.dir).normalize() }, night: { value: theme.night ? 1 : 0 },
       },
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `uniform vec3 top, horizon, sun; varying vec3 d;
+      fragmentShader: `uniform vec3 top, horizon, sun; uniform float night; varying vec3 d;
+        float hash(vec3 p){ p = fract(p * vec3(.1031, .1130, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
         void main(){ vec3 n = normalize(d); float s = max(dot(n, sun), 0.);
           vec3 c = mix(horizon, top, pow(clamp(n.y, 0., 1.), .5));
-          c += vec3(1., .93, .75) * (pow(s, 900.) * 3. + pow(s, 12.) * .22);
+          if (night < .5) c += vec3(1., .93, .75) * (pow(s, 900.) * 3. + pow(s, 12.) * .22);
+          else {
+            // Moon with a halo, and one star in a few cells of a grid
+            c += vec3(.95, .97, 1.) * smoothstep(.9988, .9992, s) + vec3(.35, .45, .7) * pow(s, 60.) * .35;
+            vec3 g = n * 90., cell = floor(g); float h = hash(cell);
+            if (h > .93) c += vec3(.8, .88, 1.) * smoothstep(.16, .02, length(g - cell - .5)) * smoothstep(.04, .3, n.y) * (.35 + 9. * (h - .93));
+          }
           gl_FragColor = vec4(c, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -98,7 +104,7 @@ export function buildSky({ scene, theme }: Site) {
         .translate(Math.cos(a) * dist - Math.sin(a) * (j - 2.5) * size, y + s * 0.3, Math.sin(a) * dist + Math.cos(a) * (j - 2.5) * size), 0xffffff));
     }
   }
-  const clouds = new THREE.Mesh(merge(puffs), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, color: theme.cloud, emissive: theme.cloud, emissiveIntensity: theme.night ? 0.3 : 0.65 }));
+  const clouds = new THREE.Mesh(merge(puffs), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, color: theme.cloud, emissive: theme.cloud, emissiveIntensity: theme.lit ? 0.3 : 0.65 }));
   followCamera(clouds);
   scene.add(clouds);
 }
@@ -240,7 +246,8 @@ function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: num
   scene.add(trim);
 }
 
-export function banner(text: string, bg: string, fg: string, w: number, h: number) {
+/** `glow` lights the sign from within. */
+export function banner(text: string, bg: string, fg: string, w: number, h: number, glow = false) {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
   c.width = 1024; c.height = Math.round((1024 * h) / w);
   g.fillStyle = bg;
@@ -255,7 +262,7 @@ export function banner(text: string, bg: string, fg: string, w: number, h: numbe
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: t }));
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial(glow ? { map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.75 } : { map: t }));
 }
 
 /** Group placed beside the track with +z pointing along it and +x to the left. */
@@ -283,7 +290,7 @@ function buildTrackside({ scene, theme }: Site, track: Track) {
       box(25.2, 2.4, 0.6, 0, 8.2, 0, beam), box(25.6, 0.3, 0.9, 0, 9.5, 0, main),
     ]));
     for (const side of [1, -1]) {
-      const sign = banner(finish ? `${track.map.name.toUpperCase()}  ·  DOVÁŽKA ${CHECKPOINTS}` : `DOVÁŽKA ${i}`, css(beam), '#fff6df', 20, 2);
+      const sign = banner(finish ? `${track.map.name.toUpperCase()}  ·  DOVÁŽKA ${CHECKPOINTS}` : `DOVÁŽKA ${i}`, css(beam), '#fff6df', 20, 2, theme.night);
       sign.position.set(0, 8.2, -0.32 * side);
       if (side > 0) sign.rotation.y = Math.PI;
       arch.add(sign);
@@ -310,7 +317,7 @@ function buildTrackside({ scene, theme }: Site, track: Track) {
   for (let i = 0; i < 12; i++) {
     const s = ((i + 0.45) / 12) * track.length, side = i % 2 ? 1 : -1;
     if (Math.abs(track.at(Math.round(s / track.step)).k) > 0.004) continue;
-    const g = anchor(track, s, side * 14.6), [text, bg, fg] = ads[i % ads.length], sign = banner(text, bg, fg, 8, 2.4);
+    const g = anchor(track, s, side * 14.6), [text, bg, fg] = ads[i % ads.length], sign = banner(text, bg, fg, 8, 2.4, theme.night);
     sign.position.set(0, 4.9, 0);
     g.add(sign, solid([box(8.3, 2.7, 0.24, 0, 4.9, -0.16, 0xf7f5ee), box(0.35, 4.2, 0.35, 0, 1.6, -0.2, 0x6c747c)]));
     // Face back towards oncoming cars, angled in to the road.

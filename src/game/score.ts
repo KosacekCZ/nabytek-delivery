@@ -25,7 +25,6 @@ const FOUR = 'X...X...X...X...', BACK = '....X.......X...', OFF = '..o...o...o..
 const POLKA_1 = 'D5:2 B4:1 D5:1 G5:4 F#5:2 G5:2 B5:4 | A5:2 G5:2 D5:4 B4:4 -:4 | C5:2 D5:1 E5:1 F#5:4 E5:2 F#5:2 A5:4 | G5:2 F#5:2 C5:4 A4:4 -:4 | ';
 const BRNO_HOOK = 'A5:3 G5:3 A5:2 C6:4 A5:4 | B5:3 A5:3 G5:2 D5:4 G5:4 | G5:3 E5:3 G5:2 B5:4 G5:4 | A5:6 E5:2 C5:4 E5:4 | F5:3 G5:3 A5:2 C6:6 A5:2 | B5:3 C6:3 D6:2 B5:4 G5:4 | C6:3 B5:3 G5:2 E5:4 G5:4 | G#5:4 B5:4 E6:4 D6:4';
 const NIGHT = 'D5:6 F5:6 E5:4 | D5:4 A4:12 | Bb4:6 D5:6 F5:4 | E5:4 C5:12 | D5:6 F5:6 A5:4 | G5:4 F5:4 D5:8 | Bb5:6 A5:6 G5:4 | A5:8 C#5:4 E5:4';
-const SKA = 'E5:2 -:2 A5:2 -:2 C#6:4 B5:2 A5:2 | F#5:2 A5:2 C#6:2 A5:2 F#5:4 -:4 | D5:2 F#5:2 A5:2 F#5:2 D6:4 C#6:2 B5:2 | B5:2 G#5:2 E5:4 -:2 E5:2 F#5:2 G#5:2 | A5:2 -:2 A5:2 -:2 C#6:4 E6:4 | C#6:2 A5:2 F#5:4 F#5:2 G#5:2 A5:4 | B5:2 A5:2 F#5:2 D5:2 B4:2 D5:2 F#5:4 | E5:2 G#5:2 B5:2 D6:2 C#6:2 B5:2 G#5:4';
 
 export const TUNES = {
   /** Options screen: lounge bossa for a quiet furniture showroom. */
@@ -103,25 +102,6 @@ export const TUNES = {
         pad: true, bass: '1..1..1.1..1..8.', kick: 'X..X..X.X..X..X.', snare: BACK, hat: EIGHTS, fill: true,
       },
       { chords: 'Dm Dm Bb C Dm Dm Gm A', melody: { voice: 'pluck', notes: NIGHT }, pad: true, bass: '1_______________', hat: '....x.......x...', kick: 'X...............', fill: true },
-    ],
-  },
-
-  /** Express mode: ska with the clock running. */
-  express: {
-    title: 'Expres do domu', bpm: 170, bass: 'round',
-    sections: [
-      { chords: 'A F#m D E A F#m Bm E', melody: { voice: 'brass', notes: SKA }, comp: { voice: 'organ', pattern: '..x...x...x...x.' }, bass: '1...3...5...3...', kick: 'X.......X.......', snare: BACK, hat: EIGHTS },
-      {
-        chords: 'D E C#m F#m D E A A',
-        melody: { voice: 'accordion', notes: 'F#5:6 A5:2 D6:8 | B5:6 G#5:2 E5:8 | G#5:6 B5:2 C#6:8 | A5:6 F#5:2 C#5:8 | F#5:4 A5:4 D6:4 F#6:4 | E6:4 D6:4 B5:4 G#5:4 | C#6:4 B5:4 A5:4 E5:4 | A5:2 A5:2 -:2 A5:2 -:8' },
-        comp: { voice: 'organ', pattern: '..x...x...x...x.' }, pad: true, bass: '1...3...5...8...', kick: FOUR, snare: BACK, hat: OFF, fill: true,
-      },
-      { chords: 'A F#m D E A F#m Bm E', melody: { voice: 'brass', harmony: true, notes: SKA }, comp: { voice: 'organ', pattern: '..x...x...x...x.' }, bass: '1...3...5...3...', kick: FOUR, snare: BACK, hat: EIGHTS, fill: true },
-      {
-        chords: 'F#m D A E F#m D E E7',
-        melody: { voice: 'lead', notes: 'F#5:2 F#5:2 A5:2 F#5:2 C#6:4 A5:4 | F#5:2 F#5:2 A5:2 F#5:2 D6:4 A5:4 | E5:2 E5:2 A5:2 E5:2 C#6:4 A5:4 | B5:4 G#5:4 E5:8 | F#5:2 F#5:2 A5:2 F#5:2 C#6:4 A5:4 | F#5:2 F#5:2 A5:2 F#5:2 D6:4 F#6:4 | E6:4 D6:4 B5:4 G#5:4 | E5:2 F#5:2 G#5:2 A5:2 B5:2 C#6:2 D6:2 E6:2' },
-        comp: { voice: 'brass', pattern: 'x.......x.......' }, bass: '1.1.1.1.1.1.1.1.', kick: 'X.......X.X.....', snare: BACK, hat: EIGHTS, fill: true,
-      },
     ],
   },
 

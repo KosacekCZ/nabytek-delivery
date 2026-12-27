@@ -88,26 +88,26 @@ function buildDrivers(): Driver[] {
   return [...rivals, { kind: 'human', name: `${me.name} (you)`, look: me.look, color, model: mine, skill: 0 }];
 }
 
-/** Set up whichever mode is chosen. */
-function newGame() {
-  if (form.value.game === 'express') newShift();
-  else newWorld();
+/** Set up whichever mode is chosen. The title screen is always by day. */
+function newGame(night = false) {
+  if (form.value.game === 'express') newShift(night);
+  else newWorld(night);
 }
 
 /** The colleagues who are not driving are the customers. */
-function newShift() {
+function newShift(night: boolean) {
   const { map, clock, driver } = form.value, me = PEOPLE.find((p) => p.id === driver)!, others = PEOPLE.filter((p) => p !== me);
   city = cities.find((c) => c.map.id === map)!;
   shift = createExpress(city, { ...buildDrivers()[ME], name: me.name }, clock, Math.floor(Math.random() * 1e6));
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
-  view.load(city);
+  view.load(city, night);
   view.reset(shift, 0, others.map((p) => p.look));
   expressHud.begin(shift, city, others.map((p) => ({ name: p.name, face: portraits[PEOPLE.indexOf(p)] })));
   $('count').textContent = '';
 }
 
-function newWorld() {
+function newWorld(night: boolean) {
   shift = null;
   const { map, laps, difficulty } = form.value;
   track = tracks.find((t) => t.map.id === map)!;
@@ -116,21 +116,22 @@ function newWorld() {
   accumulator = resultsAt = clearTextAt = 0;
   best = bestEarnings(map, laps);
   record = false;
-  view.load(track);
+  view.load(track, night);
   view.reset(world, ME);
   hud.setTrack(track);
   hud.update(world, ME, track);
   $('count').textContent = '';
 }
 
-/** Each city has its own tune, and the Express mode has one for all of them. */
-const raceTune = (): TuneId => (form.value.game === 'express' ? 'express' : (form.value.map as TuneId));
+/** Each city has its own tune, in both modes. */
+const cityTune = () => form.value.map as TuneId;
 
-function startRace() {
+/** Half of all races and shifts are at night. */
+function startRace(night = Math.random() < 0.5) {
   sound.start();
-  newGame();
+  newGame(night);
   sound.music.setHurry(false);
-  void sound.music.play(raceTune(), true);
+  void sound.music.play(cityTune(), true);
   input.clear();
   setMode('race');
   hud.countdown(shift ?? world, sound);
@@ -236,8 +237,7 @@ function frame(elapsed: number) {
 $<HTMLFormElement>('menu').onsubmit = (e) => { e.preventDefault(); startRace(); };
 for (const id of ['setup', 'quit']) $(id).onclick = () => { newGame(); setMode('menu'); };
 addEventListener('resize', measureMenu);
-$('again').onclick = startRace;
-$('restart').onclick = startRace;
+for (const id of ['again', 'restart']) $(id).onclick = () => startRace();
 $('resume').onclick = () => setMode('race');
 const pause = () => { if (mode === 'race') { input.clear(); setMode('paused'); } };
 $('pause').onclick = pause;
@@ -279,11 +279,11 @@ addEventListener('pointerdown', (e) => {
 const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => p.look));
 hud = new Hud(icons);
 expressHud = new ExpressHud(icons);
-const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); measureMenu(); sound.music.prepare(raceTune()); });
+const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); measureMenu(); sound.music.prepare(cityTune()); });
 newGame();
 setMode('menu');
 $('loading').remove();
-sound.music.prepare(raceTune());
+sound.music.prepare(cityTune());
 
 if (import.meta.env.DEV) {
   // Test hook: advance without a draw loop, optionally on autopilot.

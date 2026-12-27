@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Character } from './character.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
+import { headlightGlow } from './headlights.ts';
 import { LOGO_ASPECT, logoMaterial } from './logo.ts';
 import { NameTag } from './nameTag.ts';
 
@@ -208,7 +209,7 @@ export class CarModel {
   /** Roof height, for framing the car. */
   readonly height: number;
 
-  constructor(model: string, color: number, look: string, name: string) {
+  constructor(model: string, color: number, look: string, name: string, private night = false) {
     const def = BODIES[model], base = new THREE.Color(color);
     const bright = base.r * 0.3 + base.g * 0.59 + base.b * 0.11 > 0.6;
     const dark = base.clone().multiplyScalar(0.55), stripe = bright ? 0x1b2a3a : 0xf6f3ea;
@@ -265,6 +266,7 @@ export class CarModel {
       this.flames.push(flame);
       this.body.add(l, t, flame);
     }
+    if (night) this.root.add(headlightGlow());
     this.cargo.position.set(0, def.cargo.y, def.cargo.z);
     this.body.add(this.cargo);
     this.root.add(this.body);
@@ -322,7 +324,7 @@ export class CarModel {
     this.body.rotation.x += (pitch - this.body.rotation.x) * k;
     this.driver.root.rotation.z += (steer * 0.16 - this.driver.root.rotation.z) * k;
     this.driver.head.rotation.y += (-steer * 0.45 - this.driver.head.rotation.y) * k;
-    this.brakeLight.color.setHex(braking ? 0xff2a1a : 0x7a0a0a);
+    this.brakeLight.color.setHex(braking ? 0xff2a1a : this.night ? 0xb81410 : 0x7a0a0a);
     for (const f of this.flames) {
       f.visible = boosting;
       f.scale.set(1, 1, 0.75 + Math.random() * 0.6);

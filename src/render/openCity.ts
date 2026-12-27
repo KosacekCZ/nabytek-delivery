@@ -3,7 +3,7 @@ import { RAMP, STREET, type City } from '../sim/city.ts';
 import { buildBlocks, buildLamps, buildLandmarks, Chunks, houseBuilder, instanced, plantTrees } from './city.ts';
 import { banner, buildSky, buildTerrain, groundColor, type Road, type Site } from './environment.ts';
 import { box, merge, Quads, random, tint } from './geo.ts';
-import { THEMES } from './themes.ts';
+import type { Theme } from './themes.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** Heights of the flat layers above the terrain, lowest first. */
@@ -14,8 +14,8 @@ const FRONT = STREET.wall + 0.8;
 interface Lot { x: number; z: number; turn: number; w: number; d: number }
 
 /** Builds the static open city. Returns a callback that animates the scenery. */
-export function buildOpenCity(scene: THREE.Scene, city: City) {
-  const theme = THEMES[city.map.id], xs = city.nodes.map((p) => p.x), zs = city.nodes.map((p) => p.z);
+export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
+  const xs = city.nodes.map((p) => p.x), zs = city.nodes.map((p) => p.z);
   const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
   const site: Site = {
     scene, track: outerStreets(city), theme, distance: city.distance, surface: (x, z) => city.height(x, z), ground: groundColor(theme),
@@ -219,7 +219,7 @@ function closeGaps({ scene }: Site, city: City, lots: Lot[]) {
   instanced(scene, merge([box(0.7, 1.5, step + 0.15, 0, 0.7, 0, 0x4f7f3c), box(0.5, 0.25, step + 0.15, 0, 1.52, 0, 0x639a49)]), new THREE.MeshLambertMaterial({ vertexColors: true }), at);
 }
 
-function buildFountain({ scene, surface }: Site, x: number, z: number) {
+function buildFountain({ scene, surface, theme }: Site, x: number, z: number) {
   const g = new THREE.Group(), stone = 0xd9d2c3;
   const solid = new THREE.Mesh(merge([
     tint(new THREE.CylinderGeometry(5.2, 5.4, 1, 28, 1, true).translate(0, 0.5, 0), stone), tint(new THREE.RingGeometry(4.6, 5.25, 28).rotateX(-Math.PI / 2).translate(0, 1, 0), 0xf0ebdf),
@@ -228,7 +228,7 @@ function buildFountain({ scene, surface }: Site, x: number, z: number) {
     box(2.2, 0.7, 2, 0, 4.1, 0, 0x1d4f9c), box(2.2, 1.7, 0.55, 0, 5, -0.75, 0x1d4f9c), box(0.5, 1.2, 2, 1, 4.5, 0, 0x2a62b8), box(0.5, 1.2, 2, -1, 4.5, 0, 0x2a62b8), box(1.4, 0.3, 1.4, 0, 4.6, 0.2, 0xf7f2e6),
   ]), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const water = new THREE.Mesh(new THREE.CircleGeometry(4.7, 28).rotateX(-Math.PI / 2).translate(0, 0.75, 0), new THREE.MeshLambertMaterial({ color: 0x58b7d8 }));
-  const sign = banner('NÁBYTEK.CZ', '#0c111d', '#ffffff', 5, 1);
+  const sign = banner('NÁBYTEK.CZ', '#0c111d', '#ffffff', 5, 1, theme.night);
   sign.position.set(0, 1.9, 1.15);
   solid.castShadow = solid.receiveShadow = true;
   g.add(solid, water, sign);

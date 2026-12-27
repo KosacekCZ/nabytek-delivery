@@ -14,9 +14,9 @@ import { SkidMarks, Smoke } from './effects.ts';
 import { buildEnvironment } from './environment.ts';
 import { ExpressView } from './expressView.ts';
 import { buildOpenCity } from './openCity.ts';
-import { THEMES } from './themes.ts';
+import { themeFor, type Theme } from './themes.ts';
 
-const SMOKE = new THREE.Color(0xeef1f4);
+const SMOKE = 0xeef1f4;
 
 /** What the last tick started from, for blending between ticks. */
 export interface Before { cars: CarState[]; traffic: TrafficCar[] }
@@ -46,6 +46,10 @@ export class View {
   private slowFrames = 0;
   private ratio = Math.min(devicePixelRatio, 2);
   private level!: Track | City;
+  private theme!: Theme;
+  /** The player's headlights, at night. */
+  private beam?: THREE.SpotLight;
+  private smokeColor = new THREE.Color();
   /** Smoothed nose-up angle per car, for jumps. */
   private pitch: number[] = [];
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -89,14 +93,18 @@ export class View {
     return urls;
   }
 
-  /** Swap in the scenery for a race track or an open city. */
-  load(level: Track | City) {
-    if (this.level === level) return;
+  /** Swap in the scenery for a race track or an open city, by day or night. */
+  load(level: Track | City, night = false) {
+    if (this.level === level && this.theme.night === night) return;
     if (this.scene) this.unload();
     this.level = level;
-    const theme = THEMES[level.map.id];
+    const theme = this.theme = themeFor(level.map.id, night);
     this.scene = new THREE.Scene();
-    this.dust.set(theme.dust);
+    // Smoke and dust are drawn unlit, so darken them here.
+    this.dust.set(theme.dust).multiplyScalar(night ? 0.3 : 1);
+    this.smokeColor.set(SMOKE).multiplyScalar(night ? 0.4 : 1);
+    // Goods to pick up have to stand out in the dark.
+    furnitureMaterial.color.setScalar(night ? 1.7 : 1);
     this.sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
     this.scene.add(new THREE.HemisphereLight(theme.hemi.sky, theme.hemi.ground, theme.hemi.intensity), this.sun, this.sun.target);
     this.sun.castShadow = true;
@@ -106,11 +114,16 @@ export class View {
     cam.left = cam.bottom = -70;
     cam.right = cam.top = 70;
     cam.near = 1; cam.far = 340;
-    this.animateScenery = level instanceof City ? buildOpenCity(this.scene, level) : buildEnvironment(this.scene, level, this.renderer.capabilities.getMaxAnisotropy());
+    this.animateScenery = level instanceof City ? buildOpenCity(this.scene, level, theme) : buildEnvironment(this.scene, level, theme, this.renderer.capabilities.getMaxAnisotropy());
     this.smoke = new Smoke(this.scene);
     this.skids = new SkidMarks(this.scene);
     this.delivery = level instanceof City ? undefined : new DeliveryView(this.scene, level);
-    this.express = level instanceof City ? new ExpressView(this.scene, level) : undefined;
+    this.express = level instanceof City ? new ExpressView(this.scene, level, night) : undefined;
+    this.beam = undefined;
+    if (night) {
+      this.beam = new THREE.SpotLight(0xfff0d0, 170, 90, 0.42, 0.9, 1);
+      this.scene.add(this.beam, this.beam.target);
+    }
   }
 
   private unload() {
@@ -138,7 +151,7 @@ export class View {
   /** Call when a new race or shift starts. `customers` are the looks of the people who order. */
   reset(world: World | ExpressWorld, focus: number, customers: string[] = []) {
     for (const m of this.models) m.dispose();
-    this.models = world.drivers.map((d) => new CarModel(CAR_SPECS[d.model].id, d.color, d.look, d.name.replace(' (you)', '')));
+    this.models = world.drivers.map((d) => new CarModel(CAR_SPECS[d.model].id, d.color, d.look, d.name.replace(' (you)', ''), this.theme.night));
     this.models.forEach((m) => this.scene.add(m.root));
     this.host?.dispose();
     this.host = new Character(world.drivers[focus].look, false);
@@ -176,7 +189,13 @@ export class View {
     });
 
     this.sun.target.position.copy(target);
-    this.sun.position.set(...THEMES[this.level.map.id].sun.dir).normalize().multiplyScalar(155).add(target);
+    this.sun.position.set(...this.theme.sun.dir).normalize().multiplyScalar(155).add(target);
+    if (this.beam) {
+      const { root } = this.models[focus];
+      root.updateMatrixWorld();
+      root.localToWorld(this.beam.position.set(0, 3.2, 1));
+      root.localToWorld(this.beam.target.position.set(0, 0, 26));
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -219,7 +238,7 @@ export class View {
       const wx = x - fx * 1.3 + fz * side, wz = z - fz * 1.3 - fx * side, wy = ground(wx, wz);
       if (sliding && !b.offroad) this.skids.mark(`${i}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
       else this.skids.lift(`${i}${side}`);
-      if ((sliding || dusty) && Math.random() < dt * 28) this.smoke.emit(wx, wy + 0.25, wz, dusty ? this.dust : SMOKE, dusty ? 0.5 : 0.35);
+      if ((sliding || dusty) && Math.random() < dt * 28) this.smoke.emit(wx, wy + 0.25, wz, dusty ? this.dust : this.smokeColor, dusty ? 0.5 : 0.35);
     }
   }
 

@@ -37,7 +37,10 @@ an open city. Three.js, TypeScript, Vite.
 - Car handling, capacity and AI difficulty: `src/sim/config.ts`. Car bodies: `src/render/carModel.ts`, same ids.
 - Express rules and balance: `EXPRESS` in `src/sim/express.ts`. Streets, ramps and stops: `src/sim/city.ts`, generated
   from the map id. Traffic: `src/sim/traffic.ts`. Drawing: `src/render/openCity.ts` (static) and `expressView.ts` (moving).
-- Race maps: street corners in `src/sim/maps.ts`, colours in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`.
+- Race maps: street corners in `src/sim/maps.ts`, colours by day and night in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`.
+
+Each race or shift has a 50% chance of being at night (`startRace` in `src/main.ts`). In the dev build,
+`game.startRace(true)` in the console forces it.
 
 `npm test` checks that every map is drivable, the cars stay within 4% of each other, and each difficulty feels different.
 
@@ -45,7 +48,7 @@ an open city. Three.js, TypeScript, Vite.
 
 The soundtrack is written as text in `src/game/score.ts`: chords, melodies and drum patterns for each tune. `src/game/synth.ts`
 renders a tune when it is first needed, and `src/game/music.ts` plays it. There are no audio files. One tune each for the menu,
-Praha, Brno, Ostrava, the Express mode and the results.
+Praha, Brno, Ostrava (in both modes) and the results.
 
 ## Adding multiplayer
 

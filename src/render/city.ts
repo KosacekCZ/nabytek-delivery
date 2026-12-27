@@ -65,6 +65,7 @@ function facadeTextures(style: Theme['buildings']['window']) {
 export class Chunks {
   private walls = new Map<string, THREE.BufferGeometry[]>();
   private solids = new Map<string, THREE.BufferGeometry[]>();
+  private lights = new Map<string, THREE.BufferGeometry[]>();
   private static add(to: Map<string, THREE.BufferGeometry[]>, m: THREE.Matrix4, geos: THREE.BufferGeometry[]) {
     const key = `${Math.floor(m.elements[12] / CHUNK)},${Math.floor(m.elements[14] / CHUNK)}`;
     if (!to.has(key)) to.set(key, []);
@@ -73,6 +74,11 @@ export class Chunks {
 
   solid(m: THREE.Matrix4, geos: THREE.BufferGeometry[]) {
     Chunks.add(this.solids, m, geos);
+  }
+
+  /** Like `solid`, but shines by itself. */
+  light(m: THREE.Matrix4, geos: THREE.BufferGeometry[]) {
+    Chunks.add(this.lights, m, geos);
   }
 
   /** Box with windows on all four sides. Origin at ground level in the middle. */
@@ -93,13 +99,14 @@ export class Chunks {
   build(scene: THREE.Scene, theme: Theme) {
     const [map, lit] = facadeTextures(theme.buildings.window);
     const wall = new THREE.MeshLambertMaterial({ map, vertexColors: true });
-    if (theme.night) { wall.emissiveMap = lit; wall.emissive.set(0xffffff); wall.emissiveIntensity = 0.95; }
+    if (theme.lit) { wall.emissiveMap = lit; wall.emissive.set(0xffffff); wall.emissiveIntensity = 0.95; }
     else lit.dispose();
     const plain = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    for (const [group, mat] of [[this.walls, wall], [this.solids, plain]] as const) {
+    const bright = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xe6cdb0 });
+    for (const [group, mat] of [[this.walls, wall], [this.solids, plain], [this.lights, bright]] as const) {
       for (const parts of group.values()) {
         const mesh = new THREE.Mesh(merge(parts), mat);
-        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.castShadow = mesh.receiveShadow = mat !== bright;
         scene.add(mesh);
       }
     }
@@ -136,8 +143,10 @@ export function houseBuilder({ track, theme }: Site, chunks: Chunks, r: () => nu
     }
     if (street) {
       // Shopfront facing the road, which is towards local +z
-      const awning = pick([0xd42a2a, 0x1d5fc4, 0x14a08f, 0xffc928, 0xe2571f]), glass = theme.night ? 0xffd58a : 0x2f4658;
-      parts.push(box(w + 0.05, 0.3, 0.3, 0, base + FLOOR + 0.1, d / 2 + 0.1, 0xf7f2e6), box(w * 0.8, 2.1, 0.12, 0, base + 1.4, d / 2 + 0.03, glass));
+      const awning = pick([0xd42a2a, 0x1d5fc4, 0x14a08f, 0xffc928, 0xe2571f]), glass = box(w * 0.8, 2.1, 0.12, 0, base + 1.4, d / 2 + 0.03, theme.lit ? 0xffd58a : 0x2f4658);
+      parts.push(box(w + 0.05, 0.3, 0.3, 0, base + FLOOR + 0.1, d / 2 + 0.1, 0xf7f2e6));
+      if (theme.night) chunks.light(m, [glass]);
+      else parts.push(glass);
       parts.push(box(w * 0.84, 0.12, 1.5, 0, 0, 0, awning).rotateX(0.32).translate(0, base + 2.75, d / 2 + 0.7), box(1.2, 2.3, 0.16, w * 0.2, base + 1.1, d / 2 + 0.06, 0x5d3b26));
     }
     chunks.solid(m, parts);
@@ -241,8 +250,8 @@ export function buildLamps(scene: THREE.Scene, theme: Theme, poles: THREE.Matrix
   instanced(scene, merge([
     tint(new THREE.CylinderGeometry(0.08, 0.13, 7, 7).translate(0, 3.4, 0), 0x3b4148), box(2.4, 0.1, 0.1, 1.1, 6.9, 0, 0x3b4148), box(0.8, 0.14, 0.32, 2.2, 6.86, 0, 0x2a2e33),
   ]), new THREE.MeshLambertMaterial({ vertexColors: true }), poles);
-  instanced(scene, new THREE.BoxGeometry(0.7, 0.06, 0.26).translate(2.2, 6.77, 0), new THREE.MeshBasicMaterial({ color: theme.night ? 0xffe2a0 : 0xf4f1e4 }), poles, false);
-  if (!theme.night) return;
+  instanced(scene, new THREE.BoxGeometry(0.7, 0.06, 0.26).translate(2.2, 6.77, 0), new THREE.MeshBasicMaterial({ color: theme.lit ? 0xffe2a0 : 0xf4f1e4 }), poles, false);
+  if (!theme.lit) return;
   // Pools of light on the road
   const c = document.createElement('canvas'), g = c.getContext('2d')!, glow = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   c.width = c.height = 128;
@@ -255,13 +264,15 @@ export function buildLamps(scene: THREE.Scene, theme: Theme, poles: THREE.Matrix
 
 /** Stand a landmark behind the outside of the street at a share of the lap, clear of every road. */
 function landmark(site: Site, share: number, clear: number, parts: THREE.BufferGeometry[], flat = false) {
-  const { scene, track, distance } = site;
+  const { scene, track, distance, theme } = site;
   for (let d = clear; d < clear + 260; d += 8) for (const side of [1, -1]) {
     const p = track.pose(share * track.length, side * d);
     if (distance(p.x, p.z) < clear - 1) continue;
     const g = anchor(track, share * track.length, side * d);
     g.rotation.y += side > 0 ? -Math.PI / 2 : Math.PI / 2;
     const mesh = new THREE.Mesh(merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: flat, side: THREE.DoubleSide }));
+    // Floodlit in the dark
+    if (theme.night) mesh.material.color.setRGB(2.6, 2.1, 1.5);
     mesh.castShadow = true;
     g.add(mesh);
     scene.add(g);
@@ -356,8 +367,9 @@ function ostrava(site: Site) {
   });
 }
 
-function balloons({ scene, bounds: b }: Site) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+function balloons({ scene, bounds: b, theme }: Site) {
+  // Lit by their burners at night
+  const mat = theme.night ? new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xd8b48c }) : new THREE.MeshLambertMaterial({ vertexColors: true });
   const list = [[-0.3, -0.25, 105, 0xe23222], [0.2, 0.1, 125, 0xffc928], [0.4, 0.45, 110, 0x1d6fe0], [-0.45, 0.4, 130, 0x14a08f]].map(([u, v, y, c]) => {
     const parts: THREE.BufferGeometry[] = [box(2.4, 1.9, 2.4, 0, -13.5, 0, 0x86623c)];
     for (let i = 0; i < 12; i++) parts.push(tint(new THREE.SphereGeometry(9, 3, 14, (i / 12) * Math.PI * 2, Math.PI / 6, 0, Math.PI * 0.8).scale(1, 1.15, 1), i % 2 ? c : 0xfff1d6));

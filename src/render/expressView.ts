@@ -7,6 +7,7 @@ import { angleDiff } from '../sim/car.ts';
 import { Character } from './character.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
+import { headlightGlow } from './headlights.ts';
 
 /** Short, medium and long orders, on the road and on the map. */
 export const TIER_COLORS = [0xf2622e, 0x2f8cff, 0xa04be0];
@@ -19,12 +20,14 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 const both = (x: number, make: (x: number) => THREE.BufferGeometry) => [make(x), make(-x)];
 const wheels = (front: number, rear: number) => [front, rear].flatMap((z) => both(0.82, (x) => tint(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12).rotateZ(Math.PI / 2).translate(x, 0.34, z), 0x15171a)));
-const lights = (z: number, y: number) => [...both(0.65, (x) => box(0.36, 0.2, 0.06, x, y, z, 0xfff3c4)), ...both(0.65, (x) => box(0.36, 0.2, 0.06, x, y, -z, 0xb01818))];
+const lights = (z: number, y: number, size = 1) => [z, -z].flatMap((at) => both(0.65, (x) => box(0.36 * size, 0.2 * size, 0.06 * size, x, y, at, at > 0 ? 0xfff3c4 : 0xb01818)));
 /** Bodies are white where the paint goes, so each car can be coloured on its own. */
 const TRAFFIC_MODELS = [
   () => merge([box(1.8, 0.62, 4.1, 0, 0.7, 0, 0xffffff), box(1.56, 0.56, 2.1, 0, 1.26, -0.25, 0x1b232c), box(1.5, 0.1, 1.7, 0, 1.57, -0.3, 0xffffff), box(1.84, 0.2, 4.2, 0, 0.42, 0, 0x2a2e33), ...wheels(1.3, -1.3), ...lights(2.05, 0.8)]),
   () => merge([box(1.9, 1.2, 4.2, 0, 1, 0, 0xffffff), box(1.8, 0.62, 3.9, 0, 1.85, -0.1, 0x1b232c), box(1.84, 0.14, 4, 0, 2.2, -0.1, 0xffffff), ...[-1.1, 0.1].map((z) => box(1.88, 0.62, 0.16, 0, 1.85, z, 0xffffff)), box(1.94, 0.2, 4.25, 0, 0.45, 0, 0x2a2e33), ...wheels(1.35, -1.35), ...lights(2.1, 0.9)]),
 ];
+/** Where the lights of each traffic model are, along and up. */
+const TRAFFIC_LIGHTS = [[2.05, 0.8], [2.1, 0.9]];
 const PROP_MODELS = [
   // Moving boxes
   () => merge([box(0.9, 0.7, 0.8, 0, 0.35, 0, 0xc79a63), box(0.92, 0.08, 0.16, 0, 0.67, 0, 0xe7d3a8), box(0.7, 0.55, 0.6, 0.05, 0.97, 0, 0xb88a54), box(0.72, 0.07, 0.13, 0.05, 1.22, 0, 0xe7d3a8), box(0.6, 0.5, 0.6, 0.85, 0.25, 0.1, 0xd2a873)]),
@@ -100,6 +103,8 @@ class Marker {
 export class ExpressView {
   private traffic: THREE.InstancedMesh[];
   private props: THREE.InstancedMesh[];
+  /** Lights that go with each traffic model at night. They share its matrices. */
+  private lights: THREE.InstancedMesh[][] = [];
   private offers: Marker[] = [];
   private target?: Marker;
   private arrow = new THREE.Group();
@@ -112,7 +117,7 @@ export class ExpressView {
   private one = new THREE.Vector3(1, 1, 1);
   private at = new THREE.Vector3();
 
-  constructor(private scene: THREE.Scene, private city: City) {
+  constructor(private scene: THREE.Scene, private city: City, night: boolean) {
     const instances = (geo: THREE.BufferGeometry, n: number, material: THREE.Material) => {
       const mesh = new THREE.InstancedMesh(geo, material, n);
       mesh.castShadow = true;
@@ -122,6 +127,14 @@ export class ExpressView {
       return mesh;
     };
     this.traffic = TRAFFIC_MODELS.map((make) => instances(make(), TRAFFIC.cars, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    if (night) this.lights = TRAFFIC_LIGHTS.map(([z, y], i) => {
+      const glow = headlightGlow();
+      return [instances(merge(lights(z, y, 1.15)), TRAFFIC.cars, new THREE.MeshBasicMaterial({ vertexColors: true })), instances(glow.geometry, TRAFFIC.cars, glow.material)].map((mesh) => {
+        mesh.castShadow = false;
+        mesh.instanceMatrix = this.traffic[i].instanceMatrix;
+        return mesh;
+      });
+    });
     this.props = PROP_MODELS.map((make) => instances(make(), city.props.length, new THREE.MeshLambertMaterial({ vertexColors: true })));
 
     const shape = new THREE.Shape([[0, 1.5], [1.15, 0.2], [0.48, 0.2], [0.48, -1.2], [-0.48, -1.2], [-0.48, 0.2], [-1.15, 0.2]].map(([x, y]) => new THREE.Vector2(x, y)));
@@ -190,6 +203,7 @@ export class ExpressView {
     });
     this.traffic.forEach((mesh, i) => {
       mesh.count = counts[i];
+      this.lights[i]?.forEach((l) => { l.count = counts[i]; });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });
