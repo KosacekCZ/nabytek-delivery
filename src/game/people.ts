@@ -7,4 +7,5 @@ export const PEOPLE: Person[] = [
   { id: 'p3', name: 'Dan', look: 'tousled' },
   { id: 'p4', name: 'Tonda', look: 'moustache' },
   { id: 'p5', name: 'Sam', look: 'quiff' },
+  { id: 'p6', name: 'Mik', look: 'beard' },
 ];

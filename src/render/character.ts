@@ -32,6 +32,16 @@ const cap = (color: number, size: V3, reach: number, tilt: number) =>
 /** Shadow of a beard over the jaw. */
 const stubble = (color: number) =>
   tint(new THREE.SphereGeometry(1, 20, 8, 0, Math.PI, Math.PI * 0.63, Math.PI * 0.37).scale(0.895, 1.035, 0.935), color);
+/** Full beard whose edge runs from the ears down along the cheeks and under the mouth. */
+const fullBeard = (color: number) => {
+  const g = new THREE.SphereGeometry(1, 28, 10, 0, Math.PI), at = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < at.count; i++) {
+    const phi = uv.getX(i) * Math.PI, edge = Math.PI * (0.68 - 0.17 * Math.abs(Math.cos(phi)) ** 2.5), theta = edge + (1 - uv.getY(i)) * (Math.PI - edge);
+    at.setXYZ(i, -Math.cos(phi) * Math.sin(theta) * 0.93, Math.cos(theta) * 1.09, Math.sin(phi) * Math.sin(theta) * 0.98);
+  }
+  g.computeVertexNormals();
+  return tint(g, color);
+};
 /** Small light print on the chest. */
 const print = (w: number, h: number, x: number, y: number, color: number) => box(w, h, 0.02, x, y, 0.2, color);
 
@@ -108,6 +118,30 @@ const LOOKS: Record<string, Look> = {
       ...[-0.13, -0.24, -0.35, -0.46].map((y) => ball([0, y, 0.215], [0.013, 0.013, 0.008], 0xf5f4ef, [0, 0, 0], 6)),
       ...[-0.2, -0.13, -0.06, 0.06, 0.13, 0.2].flatMap((x, i) => [0, 1, 2, 3, 4].map((j) =>
         ball([x, -0.12 - j * 0.085 - (i % 2) * 0.04, 0.198 - x * x * 0.9], [0.008, 0.008, 0.012], 0xc9d3e6, [0, 0, 0], 4))),
+    ],
+  },
+  // Brown hair combed over to one side, short full beard, black tee with a grey arched print, thin chain
+  beard: {
+    skin: 0xf0bd9c, hair: 0x4a3426, brow: 0x4a3426, smile: 'closed',
+    head: (h, skin) => {
+      const beard = new THREE.Color(skin).lerp(new THREE.Color(h), 0.78).getHex();
+      return [
+        cap(h, [0.95, 1.07, 1.0], 1.68, 0.66),
+        ball([-0.06, 0.88, 0.22], [0.7, 0.26, 0.62], h, [0.1, 0, 0.1]),
+        ...[0.46, 0.2, -0.08, -0.36, -0.58].map((x, i) => ball([x, 0.84 - x * x * 0.4, 0.66 - x * x * 0.5], [0.3, 0.17, 0.2], h, [-0.25, x * 0.6, 0.18 + i * 0.13])),
+        ...[1, -1].flatMap((s) => [
+          ball([s * 0.85, 0.08, 0.22], [0.09, 0.42, 0.2], h),
+          ball([s * 0.15, -0.265, 0.89], [0.2, 0.06, 0.08], beard, [0, s * 0.3, -s * 0.24]),
+          ball([s * 0.34, -0.42, 0.79], [0.07, 0.17, 0.08], beard, [0, s * 0.4, s * 0.1]),
+        ]),
+        fullBeard(beard),
+      ];
+    },
+    top: 0x1c1d20, sleeves: 'short', legs: 0x2f3b52, shoes: 0xf5f4ef,
+    outfit: () => [
+      tint(new THREE.TorusGeometry(0.19, 0.007, 5, 28).rotateX(Math.PI / 2 + 0.15).scale(1.04, 1, 0.87).translate(0, -0.042, 0.02), 0xd9dce0),
+      ...[0.15, 0.105].map((r) => tint(new THREE.TorusGeometry(r, 0.007, 4, 20, Math.PI).translate(0, -0.4, 0.2), 0xb4b7bb)),
+      ...[0.3, 0.8, 1.3, 1.84, 2.34, 2.84].map((a) => tint(new THREE.BoxGeometry(0.022, 0.022, 0.014).rotateZ(a).translate(Math.cos(a) * 0.128, -0.4 + Math.sin(a) * 0.128, 0.2), 0xb4b7bb)),
     ],
   },
 };

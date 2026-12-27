@@ -17,6 +17,8 @@ export const EXPRESS = {
   /** Offers kept within `nearby` metres of a van that has nothing on board. */
   close: 3,
   nearby: 230,
+  /** The people who order: every driver of game/people.ts but the one playing. */
+  customers: 5,
   zone: 7.5,
   stopSpeed: 6,
   handling: 0.6,
@@ -152,7 +154,7 @@ function newOffer(world: ExpressWorld, id: number, city: City, close: boolean): 
   const load = Array.from({ length: 1 + Math.floor(hash(seed, n, 35) * most) }, (_, i) => kindAt(seed + n, i));
   const distance = Math.round(city.between(from, city.spots[to]));
   return {
-    spot, to, load, distance, tier: TIERS.findIndex((t) => distance < t), who: Math.floor(hash(seed, n, 36) * 4),
+    spot, to, load, distance, tier: TIERS.findIndex((t) => distance < t), who: Math.floor(hash(seed, n, 36) * EXPRESS.customers),
     fee: Math.round((EXPRESS.baseFee + distance * EXPRESS.perMetre + load.length * EXPRESS.perPiece + loadValue(load) * EXPRESS.valueShare) / 10) * 10,
   };
 }
