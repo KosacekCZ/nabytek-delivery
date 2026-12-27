@@ -47,7 +47,7 @@ describe.each(Object.entries(rigs))('items in %s', (_, rig) => {
   /** Two vans in line on a straight, 18 m apart, with the first holding an item. */
   const chase = (item: number, v = 25) => {
     const r = rig(2), b = r.field.boxes[0], lane = r.field.boxes[0];
-    const heading = 's' in lane && lane.s ? track.pose(lane.s).heading : (() => { const n = city.nearest(b.x, b.z), s = city.streets[n.street]; return Math.atan2(s.tx, s.tz); })();
+    const heading = 's' in lane && lane.s ? track.pose(lane.s).heading : (() => { const n = city.nearest(b.x, b.z); return city.heading(n.street, n.along); })();
     const fx = Math.sin(heading), fz = Math.cos(heading);
     r.world.items.boxes.forEach((box) => { box.readyAt = 1e9; });
     r.place(0, b.x + fx * 6, b.z + fz * 6, heading, v);
@@ -207,8 +207,10 @@ describe('items over a slow connection', () => {
     expect(new Set(used.map((e) => e.car)).size).toBeGreaterThan(1);
     for (const [k, g] of n.guests.entries()) {
       const w = g.game.world, late = n.host.game.world.tick - 30;
-      const settled = (list: typeof items.things) => list.filter((t) => t.born < late && t.until > late + 90 && !t.vx && !t.vz).map((t) => [t.id, t.kind, Math.round(t.x), Math.round(t.z)]);
-      expect(settled(w.items.things)).toEqual(settled(items.things));
+      const settled = (list: typeof items.things) => list.filter((t) => t.born < late && t.until > late + 90 && !t.vx && !t.vz);
+      const theirs = settled(w.items.things), ours = settled(items.things), same = ours.filter((t) => theirs.some((o) => o.id === t.id && o.kind === t.kind && Math.hypot(o.x - t.x, o.z - t.z) < 0.1));
+      // One may be gone on one side only, if someone has driven into it just now.
+      expect(same.length).toBeGreaterThanOrEqual(Math.max(ours.length, theirs.length) - 1);
       const old = (b: typeof items.broken) => Object.entries(b).filter(([, x]) => x.tick < late).map(([i]) => i);
       expect(old(w.items.broken)).toEqual(expect.arrayContaining(old(items.broken)));
       // A guest hears of every use, give or take what is still on its way.

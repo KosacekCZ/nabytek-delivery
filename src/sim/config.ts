@@ -7,6 +7,9 @@ export const TRACK = {
   halfWidth: 7,
   /** Lateral distance from the centreline at which cars hit the barrier. */
   wall: 11,
+  /** Roundabouts: how much wider the road is there, and the solid island in the middle. */
+  round: 15,
+  island: 8,
 };
 
 /** Checkpoints per lap. The last one is the start line. */

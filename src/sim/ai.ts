@@ -1,5 +1,5 @@
 import { angleDiff, clamp, forwardSpeed, maxYawRate, type CarInput } from './car.ts';
-import { CAR, CAR_SPECS, DIFFICULTIES, TRACK, TURBO, type Skill } from './config.ts';
+import { CAR, CAR_SPECS, DIFFICULTIES, TURBO, type Skill } from './config.ts';
 import { hash, kindAt, slotsAhead, wants } from './delivery.ts';
 import { trackField } from './field.ts';
 import { BANANA, BARRICADE, ITEM, NITRO, OIL } from './items.ts';
@@ -40,18 +40,25 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
     const clear = (t.kind === BARRICADE ? ITEM.barricade.halfWidth : ITEM.radius[t.kind]) + CAR.halfWidth + 0.6, line = track.lineOffsetAt(p.s);
     if (Math.abs(p.d - line - car.dodge) > clear && Math.abs(p.d - car.d) > clear) continue;
     nearest = Math.max(gap, 0);
-    const room = TRACK.halfWidth - 1.3, side = p.d + clear > room ? -1 : p.d - clear < -room ? 1 : car.d < p.d ? -1 : 1;
+    const [low, high] = track.range(p.s, 1.3), side = p.d + clear > high ? -1 : p.d - clear < low ? 1 : car.d < p.d ? -1 : 1;
     dodge = p.d + side * clear - line || 1e-6;
     blocked = false;
   }
   car.dodge += clamp(dodge - car.dodge, -0.09, 0.09);
 
   // Pure pursuit towards a point on the line.
-  const look = 6 + Math.max(v, 0) * 0.34;
-  const edge = TRACK.halfWidth - 1.3;
-  const wanted = dodge === 0 ? furnitureAhead(world, id, track, skill, look) : null;
-  const aim = wanted ?? track.lineOffsetAt(car.s + look) + car.dodge;
-  const target = track.pose(car.s + look, clamp(aim, -edge, edge));
+  // Shorter round an island, so as not to cut across it.
+  const look = 6 + Math.max(v, 0) * (track.onRound(car.s, 12) ? 0.2 : 0.34);
+  // Stay on the side of an island where the van already is.
+  const left = car.d > 3 && track.onRound(car.s), [lo, hi] = track.range(car.s + look, 1.3, left);
+  const wanted = dodge === 0 && !track.onRound(car.s + look, 10) ? furnitureAhead(world, id, track, skill, look) : null;
+  let aim = wanted ?? track.lineOffsetAt(car.s + look) + car.dodge;
+  if (track.onRound(car.s + look, 4)) {
+    // Go round others on the outside only: the line already passes close to the island.
+    const line = Math.abs(track.lineOffsetAt(car.s + look));
+    aim = left ? Math.max(line, aim) : Math.min(-line, aim);
+  }
+  const target = track.pose(car.s + look, clamp(aim, lo, hi));
   const dx = target.x - car.x, dz = target.z - car.z;
   const error = angleDiff(Math.atan2(dx, dz), car.heading);
   const yaw = (Math.max(v, 4) * 2 * Math.sin(error)) / Math.hypot(dx, dz);

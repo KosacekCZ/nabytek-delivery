@@ -9,7 +9,7 @@ import type { TrafficCar } from '../sim/traffic.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 3;
+export const VERSION = 4;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */

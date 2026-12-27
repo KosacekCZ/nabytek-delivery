@@ -1,3 +1,5 @@
+import { hill, River } from './river.ts';
+
 export interface MapDef {
   id: string;
   name: string;
@@ -5,38 +7,54 @@ export interface MapDef {
   start: [number, number];
   /** Street corners in driving order: position and corner radius. */
   corners: [x: number, z: number, radius: number][];
+  /** Roundabouts, near the road and clear of tight corners. The road leads straight at them, and vans may pass on either side. */
+  rounds: [x: number, z: number][];
+  /** Metres for each unit of the plan above. */
   scale: number;
   /** Share of dry-road grip the surface gives. */
   grip: number;
   /** Ground height under the road. */
   height(x: number, z: number): number;
+  /** In metres. */
+  river?: River;
+  /** Where the road is cobbled, as circles in metres. */
+  cobbles: [x: number, z: number, radius: number][];
 }
+
+const vltava = new River([[-130, 1000], [-110, 640], [-115, 340], [-112, 190], [-55, 40], [50, -45], [220, -72], [430, -62], [760, -100], [1100, -60]], 27, 6.5);
 
 export const MAPS: MapDef[] = [
   {
-    id: 'praha', name: 'Praha', scale: 1.27, grip: 1, start: [0, 0],
+    // Down from the castle, over the river into the lanes of the Old Town, along the embankment and back over a bridge
+    id: 'praha', name: 'Praha', scale: 1, grip: 1, start: [130, -190],
     corners: [
-      [230, 0, 35], [230, 150, 30], [400, 190, 38], [420, 420, 42], [250, 500, 45], [170, 330, 36], [60, 350, 32],
-      [40, 540, 42], [-180, 560, 45], [-230, 400, 34], [-90, 300, 36], [-110, 170, 34], [-400, 200, 42], [-400, 0, 45],
+      [-60, -170, 90], [-190, -110, 60], [-340, -160, 45], [-390, 20, 42], [-215, 90, 27], [-365, 215, 27], [-270, 345, 45],
+      [30, 345, 34], [30, 530, 38], [210, 540, 34], [215, 410, 30], [425, 395, 36], [425, 215, 34], [170, 235, 34], [55, 130, 60], [190, 45, 80], [500, 50, 40], [510, -180, 45],
     ],
-    height: (x, z) => 6 + 3 * Math.sin(x * 0.006 + 0.8) * Math.cos(z * 0.0055) + 1.2 * Math.sin(z * 0.011 + x * 0.004),
+    rounds: [[320, -185], [-187, 345]],
+    height: (x, z) => vltava.valley(8 + 3 * Math.sin(x * 0.006 + 0.8) * Math.cos(z * 0.0055) + 13 * hill(x + 400, z - 40, 330), x, z),
+    river: vltava, cobbles: [[190, 400, 235], [-330, 110, 150]],
   },
   {
-    id: 'brno', name: 'Brno', scale: 1.28, grip: 1, start: [0, 0],
+    // Fast sweeps round the outer ring, then in and once round the cathedral hill
+    id: 'brno', name: 'Brno', scale: 1.28, grip: 1, start: [-60, 430],
     corners: [
-      [300, 0, 50], [420, 120, 45], [420, 300, 40], [280, 340, 35], [260, 480, 40], [430, 560, 45], [380, 720, 50],
-      [150, 700, 45], [90, 520, 40], [100, 330, 36], [-60, 300, 38], [-90, 480, 45], [-70, 660, 48], [-280, 700, 50],
-      [-380, 540, 45], [-250, 400, 38], [-270, 230, 38], [-430, 180, 42], [-440, 0, 45],
+      [330, 430, 130], [500, 170, 150], [470, -150, 130], [270, -350, 140], [-30, -345, 48], [-25, -165, 42], [150, -150, 90], [200, 40, 110], [80, 190, 90],
+      [-110, 170, 90], [-195, 30, 80], [-170, -130, 45], [-400, -190, 75], [-480, 60, 170], [-400, 330, 130], [-230, 430, 110],
     ],
-    height: (x, z) => 7 + 4.5 * Math.sin(x * 0.005 - 0.4) * Math.cos(z * 0.0045 + 0.4) + 1.2 * Math.sin(z * 0.01 - x * 0.006),
+    rounds: [[140, 430], [120, -348], [-285, -160]],
+    height: (x, z) => 6 + 2.5 * Math.sin(x * 0.005 - 0.4) * Math.cos(z * 0.0045 + 0.4) + 15 * hill(x, z - 10, 420),
+    cobbles: [[0, 10, 330]],
   },
   {
-    id: 'ostrava', name: 'Ostrava', scale: 1.14, grip: 0.95, start: [0, 0],
+    // One very long avenue, then zigzags on long diagonals between the works
+    id: 'ostrava', name: 'Ostrava', scale: 1.08, grip: 0.95, start: [60, 85],
     corners: [
-      [180, 0, 36], [200, 130, 32], [60, 160, 32], [80, 300, 33], [250, 300, 36], [340, 180, 40], [460, 240, 38],
-      [450, 430, 42], [280, 450, 38], [240, 590, 42], [60, 580, 38], [20, 440, 33], [-110, 420, 36], [-130, 570, 40],
-      [-310, 560, 42], [-330, 400, 36], [-230, 300, 36], [-90, 290, 33], [-80, 150, 32], [-260, 130, 36], [-330, 0, 42],
+      [560, 40, 40], [530, -170, 40], [150, -60, 36], [330, -370, 36], [60, -430, 45], [-110, -100, 40], [-250, -380, 40], [-440, -340, 80],
+      [-600, -130, 110], [-560, 145, 60],
     ],
+    rounds: [[250, 67], [-200, 111], [340, -115]],
     height: (x, z) => 6 + 2 * Math.sin(x * 0.007 + 0.2) * Math.cos(z * 0.006) + 0.8 * Math.sin(z * 0.012),
+    cobbles: [],
   },
 ];

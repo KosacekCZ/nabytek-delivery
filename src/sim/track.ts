@@ -1,5 +1,6 @@
 import { CAR, TRACK } from './config.ts';
 import { buildSlots, type Slot } from './delivery.ts';
+import type { P } from './city.ts';
 import type { MapDef } from './maps.ts';
 
 export interface Sample {
@@ -12,11 +13,14 @@ export interface Sample {
 }
 
 export interface Projection { index: number; s: number; d: number }
+/** A roundabout with its middle on the centreline. */
+export interface TrackRound extends P { s: number }
 
 export class Track {
   readonly samples: Sample[];
   readonly length: number;
   readonly step: number;
+  readonly rounds: TrackRound[];
   private line?: { offset: number[]; curvature: number[] };
   private slotList?: Slot[];
 
@@ -41,7 +45,51 @@ export class Track {
       this.samples[i].tz = (b.z - a.z) / len;
     }
     for (let i = 0; i < count; i++) this.samples[i].k = curvature(this.at(i - 2), this.at(i), this.at(i + 2));
+    this.rounds = map.rounds.map(([x, z]) => {
+      const { x: rx, z: rz, s } = this.samples.reduce((a, b) => (Math.hypot(b.x - x * map.scale, b.z - z * map.scale) < Math.hypot(a.x - x * map.scale, a.z - z * map.scale) ? b : a));
+      return { x: rx, z: rz, s };
+    });
+  }
 
+  /** Whether a place along the track is on a roundabout or within `margin` metres of one. */
+  onRound(s: number, margin = 0) {
+    return this.rounds.some((o) => Math.abs(this.delta(s, o.s)) < TRACK.round + TRACK.wall + margin);
+  }
+
+  /** How far left of centre a van can drive at `s`. Round an island the way is on the right, as the law asks, or left if `left`. */
+  range(s: number, margin: number, left = false): [lo: number, hi: number] {
+    let lo = margin - TRACK.halfWidth, hi = -lo;
+    for (const o of this.rounds) {
+      const along = Math.abs(this.delta(s, o.s)), outer = TRACK.round + TRACK.halfWidth - margin, inner = TRACK.island + margin + 1;
+      if (along >= outer) continue;
+      hi = Math.max(hi, Math.sqrt(outer * outer - along * along));
+      lo = -hi;
+      if (along >= inner) break;
+      const edge = Math.sqrt(inner * inner - along * along);
+      if (left) lo = edge;
+      else hi = -edge;
+    }
+    return [lo, hi];
+  }
+
+  /** The solid thing that something of radius `r` has run into, as the direction into it and how deep, or null. */
+  wall(x: number, z: number, { index, d }: Projection, r: number): { nx: number; nz: number; over: number } | null {
+    let over = Math.abs(d) - (TRACK.wall - r);
+    const t = this.samples[index], side = Math.sign(d);
+    let hit = { nx: t.tz * side, nz: -t.tx * side };
+    for (const o of this.rounds) {
+      const dx = x - o.x, dz = z - o.z, dist = Math.hypot(dx, dz) || 1e-6;
+      if (dist > TRACK.round + TRACK.wall + 20) continue;
+      const inside = TRACK.island + r - dist, outside = dist - (TRACK.round + TRACK.wall - r);
+      if (inside > 0) return { nx: -dx / dist, nz: -dz / dist, over: inside };
+      if (outside < over) { over = outside; hit = { nx: dx / dist, nz: dz / dist }; }
+    }
+    return over > 0 ? { ...hit, over } : null;
+  }
+
+  /** Whether the wheels are off the tarmac. */
+  offroad(x: number, z: number, d: number) {
+    return Math.abs(d) > TRACK.halfWidth + 0.8 && !this.rounds.some((o) => Math.hypot(x - o.x, z - o.z) < TRACK.round + TRACK.halfWidth + 0.8);
   }
 
   /** Racing line: lateral offset and curvature for each sample. Solved on first use. */
@@ -112,16 +160,16 @@ export class Track {
   /** Lateral offsets that minimise bending energy inside the usable width. */
   private solveRacingLine() {
     const n = this.samples.length, stride = 4, m = Math.floor(n / stride);
-    const limit = TRACK.halfWidth - CAR.halfWidth - 0.7;
     const base = Array.from({ length: m }, (_, i) => this.at(Math.round((i * n) / m)));
-    const o = new Array<number>(m).fill(0);
-    const px = base.map((p) => p.x), pz = base.map((p) => p.z);
+    const limits = base.map((p) => this.range(p.s, CAR.halfWidth + 0.7));
+    const o = limits.map(([lo, hi]) => Math.max(lo, Math.min(hi, 0)));
+    const px = base.map((p, i) => p.x + p.tz * o[i]), pz = base.map((p, i) => p.z - p.tx * o[i]);
     for (let iter = 0; iter < 5000; iter++) {
       for (let i = 0; i < m; i++) {
         const a = (i - 2 + m) % m, b = (i - 1 + m) % m, c = (i + 1) % m, d = (i + 2) % m, p = base[i];
         const gx = px[a] - 4 * px[b] + 6 * px[i] - 4 * px[c] + px[d];
         const gz = pz[a] - 4 * pz[b] + 6 * pz[i] - 4 * pz[c] + pz[d];
-        o[i] = Math.max(-limit, Math.min(limit, o[i] - (gx * p.tz - gz * p.tx) / 8));
+        o[i] = Math.max(limits[i][0], Math.min(limits[i][1], o[i] - (gx * p.tz - gz * p.tx) / 8));
         px[i] = p.x + p.tz * o[i];
         pz[i] = p.z - p.tx * o[i];
       }
@@ -133,7 +181,7 @@ export class Track {
   }
 }
 
-type P = { x: number; z: number };
+
 
 /** Straight streets joined by circular corners, starting at the start line. */
 function streets({ start, corners, scale }: MapDef): P[] {

@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { CAR, CHECKPOINTS, TRACK } from '../sim/config.ts';
+import type { River } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { buildCity } from './city.ts';
-import { box, merge, Quads, random, tint } from './geo.ts';
+import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
+import { buildIslands } from './roundabout.ts';
 import type { Theme } from './themes.ts';
+import { buildBridge, buildRiver, riverBed } from './water.ts';
 
 export type Distance = (x: number, z: number) => number;
 export type Surface = (x: number, z: number) => number;
 export type Ground = (x: number, z: number, dist: number) => THREE.Color;
 /** A road that scenery is placed along: a race track, or the outer streets of the open city. */
 export type Road = Pick<Track, 'map' | 'length' | 'pose' | 'height'>;
-export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds }
+export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds; river?: River }
 export interface Bounds { x0: number; x1: number; z0: number; z1: number; cx: number; cz: number }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -19,6 +22,9 @@ const smooth = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+/** Whether a place is at least `margin` metres from the river. */
+export const dry = ({ river }: Site, x: number, z: number, margin: number) => !river || river.bank(x, z) > margin;
 
 /** 0..1, where 1 is the middle of a park. Parks keep off the streets. */
 export const parkiness = (x: number, z: number, dist: number) =>
@@ -43,17 +49,42 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, theme: Theme,
       const p = track.samples[i], q = (p.x - x) ** 2 + (p.z - z) ** 2;
       if (q < best) best = q;
     }
-    return Math.sqrt(best);
+    best = Math.sqrt(best);
+    for (const o of track.rounds) best = Math.min(best, Math.hypot(x - o.x, z - o.z) - TRACK.round);
+    for (const { from, to } of sides) {
+      const ux = to.x - from.x, uz = to.z - from.z, t = Math.max(0, Math.min(1, ((x - from.x) * ux + (z - from.z) * uz) / (ux * ux + uz * uz)));
+      best = Math.min(best, Math.hypot(x - from.x - ux * t, z - from.z - uz * t));
+    }
+    return best;
   };
-  const surface: Surface = (x, z) => track.height(x, z);
-  const site: Site = { scene, track, theme, distance, surface, ground: groundColor(theme), bounds };
+  const { river } = track.map, sides = sideStreets(track);
+  const surface: Surface = (x, z) => track.height(x, z) + (river ? riverBed(river.bank(x, z)) : 0);
+  const site: Site = { scene, track, theme, distance, surface, ground: groundColor(theme), bounds, river };
 
   scene.fog = new THREE.Fog(theme.sky.horizon, ...theme.fog);
   buildSky(site);
   buildTerrain(site);
+  buildRiver(site);
   buildRoad(site, track, anisotropy);
+  buildRounds(site, track, sides);
+  buildBridge(site, track.length, (s, d) => track.pose(s, d), TRACK.wall + 1.2, true);
   buildTrackside(site, track);
   return buildCity(site);
+}
+
+interface SideStreet { from: { x: number; z: number }; to: { x: number; z: number } }
+
+/** Streets that leave the roundabouts to the left and right of the race, where there is room for them. */
+function sideStreets(track: Track): SideStreet[] {
+  const { river } = track.map;
+  return track.rounds.flatMap(({ x, z, s }) => [1, -1].flatMap((side) => {
+    const to = track.pose(s, side * 95);
+    const free = [50, 65, 80, 95, 110].every((d) => {
+      const p = track.pose(s, side * d);
+      return (!river || river.bank(p.x, p.z) > 25) && track.samples.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 45);
+    });
+    return free ? [{ from: { x, z }, to }] : [];
+  }));
 }
 
 /** Keep the backdrop centred on the viewer, so a long map never reaches its edge. */
@@ -109,9 +140,9 @@ export function buildSky({ scene, theme }: Site) {
   scene.add(clouds);
 }
 
-export function buildTerrain({ scene, theme, distance, surface, ground, bounds: b }: Site) {
+export function buildTerrain({ scene, theme, distance, surface, ground, bounds: b, river }: Site) {
   const margin = 168, w = b.x1 - b.x0 + margin * 2, d = b.z1 - b.z0 + margin * 2;
-  const geo = new THREE.PlaneGeometry(w, d, Math.round(w / 8), Math.round(d / 8)).rotateX(-Math.PI / 2).translate(b.cx, 0, b.cz);
+  const geo = new THREE.PlaneGeometry(w, d, Math.round(w / (river ? 6 : 8)), Math.round(d / (river ? 6 : 8))).rotateX(-Math.PI / 2).translate(b.cx, 0, b.cz);
   const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), dist = distance(x, z), y = surface(x, z);
@@ -158,7 +189,7 @@ function roadTexture(base: string, anisotropy: number) {
   return t;
 }
 
-function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: number) {
+function buildRoad({ scene, theme, ground, river }: Site, track: Track, anisotropy: number) {
   const n = track.samples.length, hw = TRACK.halfWidth;
   const at = (i: number, d: number, lift = 0) => {
     const p = track.at(i), x = p.x + p.tz * d, z = p.z - p.tx * d;
@@ -168,7 +199,8 @@ function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: num
     track.height(v.x - 1, v.z) - track.height(v.x + 1, v.z), 2, track.height(v.x, v.z - 1) - track.height(v.x, v.z + 1)).normalize();
 
   // Asphalt: an indexed ribbon with a repeating texture.
-  const across = 4, pos: number[] = [], nor: number[] = [], uv: number[] = [], index: number[] = [];
+  const across = 4, pos: number[] = [], nor: number[] = [], uv: number[] = [], index: number[] = [], runs: { kind: number; start: number; count: number }[] = [];
+  const cobbled = (p: { x: number; z: number }) => track.map.cobbles.some(([x, z, r]) => Math.hypot(p.x - x, p.z - z) < r);
   const repeats = Math.round(track.length / 24);
   for (let i = 0; i <= n; i++) {
     for (let j = 0; j <= across; j++) {
@@ -181,13 +213,21 @@ function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: num
         index.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
+    // Runs of the same surface share a draw call.
+    const kind = cobbled(track.at(i)) ? 1 : 0, last = runs[runs.length - 1];
+    if (i < n && last?.kind === kind) last.count += across * 6;
+    else if (i < n) runs.push({ kind, start: i * across * 6, count: across * 6 });
   }
   const road = new THREE.BufferGeometry();
   road.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   road.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   road.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   road.setIndex(index);
-  const roadMesh = new THREE.Mesh(road, new THREE.MeshStandardMaterial({ map: roadTexture(theme.road, anisotropy), roughness: 0.88 }));
+  const stones = cobbleTexture(anisotropy);
+  // The ribbon is 14 m wide and 24 m to a repeat.
+  stones.repeat.set(3.5, 6);
+  for (const { kind, start, count } of runs) road.addGroup(start, count, kind);
+  const roadMesh = new THREE.Mesh(road, [new THREE.MeshStandardMaterial({ map: roadTexture(theme.road, anisotropy), roughness: 0.88 }), new THREE.MeshStandardMaterial({ map: stones, roughness: 0.92, color: 0xb0a698 })]);
   roadMesh.receiveShadow = true;
   scene.add(roadMesh);
 
@@ -196,8 +236,14 @@ function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: num
   const white = new THREE.Color(0xf7f5ee), black = new THREE.Color(0x17181b);
   const kerb = theme.kerb.map((c) => new THREE.Color(c)), panels = theme.wall.map((c) => new THREE.Color(c));
   const wall = TRACK.wall, cap = 0.95;
+  const onRound = (i: number, side: number) => {
+    const p = track.at(i), x = p.x + p.tz * wall * side, z = p.z - p.tx * wall * side;
+    return track.rounds.some((o) => Math.hypot(x - o.x, z - o.z) < TRACK.round + wall);
+  };
   for (let i = 0; i < n; i++) {
+    const wet = river && river.bank(track.at(i).x, track.at(i).z) < 3;
     for (const side of [1, -1]) {
+      if (onRound(i, side) && onRound(i + 1, side)) continue;
       const quad = (d0: number, l0: number, d1: number, l1: number, colors?: THREE.Color, up = true) => {
         const a = at(i, d0 * side, l0), b = at(i, d1 * side, l1), c = at(i + 1, d1 * side, l1), d = at(i + 1, d0 * side, l0);
         const paint = colors ?? [a, b, c, d].map((v) => ground(v.x, v.z, 0));
@@ -208,8 +254,8 @@ function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: num
         else q.add(a, b, c, d, p, nn);
       };
       quad(hw, 0.02, 9.5, 0.02);
-      quad(9.5, 0.02, wall + 3, 0);
-      quad(wall + 3, 0, wall + 7, -1.2);
+      quad(9.5, 0.02, wall + (wet ? 1.5 : 3), 0);
+      if (!wet) quad(wall + 3, 0, wall + 7, -1.2);
       const bend = Math.max(Math.abs(track.at(i - 4).k), Math.abs(track.at(i).k), Math.abs(track.at(i + 4).k));
       if (bend > 0.0095) quad(hw - 0.35, 0.05, hw + 0.95, 0.09, kerb[i % 2]);
       const panel = panels[i % 8 < 2 ? 1 : i % 8 === 4 || i % 8 === 5 ? 2 : 0];
@@ -244,6 +290,56 @@ function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: num
   const trim = new THREE.Mesh(q.build(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   trim.receiveShadow = true;
   scene.add(trim);
+}
+
+/** Tarmac, pavement and barriers of the roundabouts, with the closed ends of their side streets. */
+function buildRounds(site: Site, track: Track, sides: SideStreet[]) {
+  const { scene, theme } = site, q = new Quads(), road = new THREE.Color(theme.road), white = new THREE.Color(0xf7f5ee), [paving, light] = theme.ground.map((c) => new THREE.Color(c));
+  const panels = theme.wall.map((c) => new THREE.Color(c)), outer = TRACK.round + TRACK.halfWidth, wall = TRACK.round + TRACK.wall, cap = 0.95, n = 48;
+  const at = (x: number, z: number, lift: number) => new THREE.Vector3(x, track.height(x, z) + lift, z);
+  for (const o of track.rounds) {
+    const on = (a: number, r: number, lift: number) => at(o.x + Math.sin(a) * r, o.z + Math.cos(a) * r, lift);
+    const ring = (r0: number, r1: number, lift: number, color: THREE.Color, from = 0, to = Math.PI * 2, count = n, lift1 = lift, normal: THREE.Vector3 | undefined = UP) => {
+      for (let i = 0; i < count; i++) {
+        const a = from + ((to - from) * i) / count, b = from + ((to - from) * (i + 1)) / count;
+        q.add(on(a, r0, lift), on(a, r1, lift1), on(b, r1, lift1), on(b, r0, lift), color, normal);
+      }
+    };
+    for (let r = TRACK.island - 1; r < outer; r += 3) ring(r, Math.min(outer, r + 3), 0.05, road);
+    ring(TRACK.island + 0.5, TRACK.island + 0.75, 0.07, white);
+    // Give way lines and the edge of the road, broken where the race comes through
+    const { heading } = track.pose(o.s), gap = (r: number, d: number) => Math.asin(d / r);
+    for (const side of [0, Math.PI]) {
+      const open = gap(outer, TRACK.halfWidth), from = heading + side + open, to = heading + side + Math.PI - open;
+      ring(outer - 0.6, outer - 0.35, 0.07, white, from, to, 24);
+      ring(outer, wall, 0.045, paving, from, to, 24);
+      const shut = gap(wall, TRACK.wall), a = heading + side + shut, b = heading + side + Math.PI - shut, count = 22;
+      ring(wall, wall + 3, 0.03, light, a, b, count);
+      ring(wall + 3, wall + 7, 0.03, light, a + 0.1, b - 0.1, count, -1.2);
+      for (let i = 0; i < count; i++) {
+        const u = a + ((b - a) * i) / count, v = a + ((b - a) * (i + 1)) / count, panel = panels[i % 4 === 1 ? 1 : i % 4 === 3 ? 2 : 0];
+        ring(wall, wall, 0, panel, u, v, 1, cap, undefined);
+        ring(wall, wall + 0.45, cap, white, u, v, 1);
+        ring(wall + 0.45, wall + 0.45, -0.2, panel, u, v, 1, cap, undefined);
+      }
+    }
+  }
+  for (const { from, to } of sides) {
+    const l = Math.hypot(to.x - from.x, to.z - from.z), tx = (to.x - from.x) / l, tz = (to.z - from.z) / l;
+    const strip = (s0: number, s1: number, d0: number, d1: number, lift: number, color: THREE.Color) => {
+      for (let s = s0; s < s1; s += 4) {
+        const e = Math.min(s1, s + 4), p = (a: number, d: number) => at(from.x + tx * a + tz * d, from.z + tz * a - tx * d, lift);
+        q.add(p(s, d0), p(e, d0), p(e, d1), p(s, d1), color, UP);
+      }
+    };
+    for (let d = -13; d < 13; d += 13) strip(wall + 0.5, l, d, d + 13, 0.03, paving);
+    for (const d of [-6, 0]) strip(wall + 0.5, l, d, d + 6, 0.06, road);
+    for (let s = wall + 6; s < l - 4; s += 8) strip(s, s + 3.6, -0.11, 0.11, 0.09, white);
+  }
+  const mesh = new THREE.Mesh(q.build(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  buildIslands(site, track.rounds, TRACK.island);
 }
 
 /** `glow` lights the sign from within. */
@@ -316,7 +412,7 @@ function buildTrackside({ scene, theme }: Site, track: Track) {
   const ads: [string, string, string][] = [['NÁBYTEK.CZ', '#e23222', '#fff6df'], ['KVALITNÍ NÁBYTEK', '#1d4f9c', '#ffffff'], ['NÁBYTEK.CZ', '#ffc928', '#09283a']];
   for (let i = 0; i < 12; i++) {
     const s = ((i + 0.45) / 12) * track.length, side = i % 2 ? 1 : -1;
-    if (Math.abs(track.at(Math.round(s / track.step)).k) > 0.004) continue;
+    if (Math.abs(track.at(Math.round(s / track.step)).k) > 0.004 || track.onRound(s, 6)) continue;
     const g = anchor(track, s, side * 14.6), [text, bg, fg] = ads[i % ads.length], sign = banner(text, bg, fg, 8, 2.4, theme.night);
     sign.position.set(0, 4.9, 0);
     g.add(sign, solid([box(8.3, 2.7, 0.24, 0, 4.9, -0.16, 0xf7f5ee), box(0.35, 4.2, 0.35, 0, 1.6, -0.2, 0x6c747c)]));

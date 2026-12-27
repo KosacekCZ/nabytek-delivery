@@ -13,6 +13,7 @@ an open city. Three.js, TypeScript, Vite.
 - Drive through furniture to load it. A full vehicle swaps its cheapest piece for a pricier one.
 - There are 5 checkpoints per lap, the last at the finish. Only the first player to reach each one sells, and sells
   everything on board. The others keep their load for the next checkpoint.
+- Roundabouts can be passed on either side. The island in the middle is solid.
 - Most money wins. The race ends when the last checkpoint is sold.
 
 ## Express rules
@@ -48,12 +49,21 @@ Everything is put down behind the van. In a race the computer drivers use items 
 - Car handling, capacity and AI difficulty: `src/sim/config.ts`. Car bodies: `src/render/carModel.ts`, same ids.
 - Items: rules and balance in `src/sim/items.ts`, where they and the lamps and hydrants are in `src/sim/field.ts`, models in
   `src/render/itemsView.ts`. How the computer uses them: `itemNow` in `src/sim/ai.ts`.
-- Express rules and balance: `EXPRESS` in `src/sim/express.ts`. Streets, ramps and stops: `src/sim/city.ts`, generated
-  from the map id. Traffic: `src/sim/traffic.ts`. Drawing: `src/render/openCity.ts` (static) and `expressView.ts` (moving).
-- Race maps: street corners in `src/sim/maps.ts`, colours by day and night in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`.
+- Express rules and balance: `EXPRESS` in `src/sim/express.ts`. Street plans: `src/sim/layouts.ts`, as named
+  junctions and the streets between them, with roundabouts, open blocks and the river. `src/sim/city.ts` turns a plan into streets, ramps, stops and routes. Traffic: `src/sim/traffic.ts`. Drawing: `src/render/openCity.ts` (static) and `expressView.ts` (moving).
+- Race maps: street corners, roundabouts and cobbles in `src/sim/maps.ts`, colours by day and night in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`,
+  the river and bridges in `water.ts`, the middles of roundabouts in `roundabout.ts`.
 
 Each race or shift has a 50% chance of being at night (`startRace` in `src/main.ts`). In the dev build,
 `game.startRace(true)` in the console forces it.
+
+## Cities
+
+- Praha: a river with bridges, winding embankments and cobbled lanes round the Old Town square.
+- Brno: ring roads round a cathedral on a hill.
+- Ostrava: long straight avenues with trams, one of them diagonal, a crescent and works yards.
+
+They are inspired by the real cities, not maps of them.
 
 `npm test` checks that every map is drivable, the cars stay within 4% of each other, and each difficulty feels different.
 

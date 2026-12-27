@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TRACK } from '../sim/config.ts';
-import { anchor, parkiness, type Site } from './environment.ts';
+import { anchor, dry, parkiness, type Site } from './environment.ts';
 import { box, merge, random, tint } from './geo.ts';
 import type { Theme } from './themes.ts';
 
@@ -161,7 +161,7 @@ export function buildCity(site: Site) {
   const free = (x: number, z: number, turn: number, w: number, d: number) => {
     const c = Math.cos(turn), s = Math.sin(turn);
     return [[0, 0.5], [0.5, 0.5], [-0.5, 0.5], [0.5, 0], [-0.5, 0], [0.5, -0.5], [-0.5, -0.5], [0, -0.5]]
-      .every(([u, v]) => distance(x + u * w * c + v * d * s, z - u * w * s + v * d * c) > CLEAR - 0.3);
+      .every(([u, v]) => { const px = x + u * w * c + v * d * s, pz = z - u * w * s + v * d * c; return distance(px, pz) > CLEAR - 0.3 && dry(site, px, pz, 9); });
   };
   for (const side of [1, -1]) {
     for (let s = 6; s < track.length - 8;) {
@@ -179,7 +179,7 @@ export function buildCity(site: Site) {
   // Street trees on the pavement
   for (let s = 14, i = 0; s < track.length; s += 23, i++) {
     const p = track.pose(s, (i % 2 ? 1 : -1) * 13.6);
-    if (distance(p.x, p.z) > 13) trees.push({ x: p.x, z: p.z, size: 0.62 + r() * 0.2 });
+    if (distance(p.x, p.z) > 13 && dry(site, p.x, p.z, 3)) trees.push({ x: p.x, z: p.z, size: 0.62 + r() * 0.2 });
   }
   plantTrees(site, trees);
   return buildLandmarks(site);
@@ -190,11 +190,11 @@ export const buildLandmarks = (site: Site) => ({ praha, brno, ostrava })[site.tr
 export interface Tree { x: number; z: number; size: number }
 
 /** Blocks behind the terraces. Returns the trees of the parks between them. */
-export function buildBlocks({ theme, distance, bounds: b }: Site, house: House, r: () => number, free: (x: number, z: number) => boolean = () => true) {
-  const [low, high] = theme.buildings.floors, trees: Tree[] = [], reach = 135;
+export function buildBlocks(site: Site, house: House, r: () => number, free: (x: number, z: number) => boolean = () => true) {
+  const { theme, distance, bounds: b } = site, [low, high] = theme.buildings.floors, trees: Tree[] = [], reach = 135;
   for (let x = b.x0 - reach; x < b.x1 + reach; x += 27) for (let z = b.z0 - reach; z < b.z1 + reach; z += 27) {
     const px = x + r() * 5, pz = z + r() * 5, dist = distance(px, pz);
-    if (dist < 44 || dist > reach || !free(px, pz)) continue;
+    if (dist < 44 || dist > reach || !free(px, pz) || !dry(site, px, pz, 24)) continue;
     if (parkiness(px, pz, dist) > 0.25) {
       for (let i = 0; i < 5; i++) trees.push({ x: px + (r() - 0.5) * 24, z: pz + (r() - 0.5) * 24, size: 1 + r() * 0.8 });
     } else {
@@ -266,7 +266,7 @@ function landmark(site: Site, share: number, clear: number, parts: THREE.BufferG
   const { scene, track, distance, theme } = site;
   for (let d = clear; d < clear + 260; d += 8) for (const side of [1, -1]) {
     const p = track.pose(share * track.length, side * d);
-    if (distance(p.x, p.z) < clear - 1) continue;
+    if (distance(p.x, p.z) < clear - 1 || !dry(site, p.x, p.z, Math.min(80, clear))) continue;
     const g = anchor(track, share * track.length, side * d);
     g.rotation.y += side > 0 ? -Math.PI / 2 : Math.PI / 2;
     const mesh = new THREE.Mesh(merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: flat, side: THREE.DoubleSide }));

@@ -29,6 +29,7 @@ export function buildSlots(track: Track): Slot[] {
   for (let s = 70, row = 0; s < track.length - 40; s += PICKUP.spacing, row++) {
     const intoLeg = s % leg;
     if (intoLeg < 22 || intoLeg > leg - 22) continue; // Keep the checkpoints clear.
+    if (track.onRound(s, 4)) continue;
     const first = Math.floor(hash(row, 1) * 4);
     slots.push({ s, d: lanes[first] });
     if (hash(row, 2) < 0.6) slots.push({ s: s + 5, d: lanes[(first + 2) % 4] });

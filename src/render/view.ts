@@ -148,9 +148,11 @@ export class View {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
       if (o instanceof THREE.InstancedMesh) o.dispose();
       o.geometry.dispose();
-      if (o.material.map) o.material.map.dispose();
-      if (o.material.emissiveMap) o.material.emissiveMap.dispose();
-      o.material.dispose();
+      for (const material of [o.material].flat()) {
+        material.map?.dispose();
+        material.emissiveMap?.dispose();
+        material.dispose();
+      }
     });
   }
 

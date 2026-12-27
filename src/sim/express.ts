@@ -113,13 +113,13 @@ export interface ExpressWorld {
 export const SMASH_TICKS = 25 * TICK_RATE;
 
 export function createExpress(city: City, drivers: Driver[], clock: number, seed: number): ExpressWorld {
-  const start = Math.floor(city.streets.length / 2), { length, tx, tz } = city.streets[start];
+  const { start } = city, { lane } = city.streets[start];
   const world: ExpressWorld = {
     tick: 0, raceTick: -COUNTDOWN_TICKS, settings: { map: city.map.id, clock, seed }, drivers,
     // Side by side in pairs, all facing the same way.
     cars: drivers.map((_, i) => {
-      const p = city.at(start, length * 0.42 - Math.floor(i / 2) * 9, i % 2 ? STREET.lane : -STREET.lane);
-      return { ...spawnState(p.x, p.z, Math.atan2(tx, tz)), y: city.ground(p.x, p.z), vy: 0, air: 0 };
+      const along = city.part(start, 0.45) - Math.floor(i / 2) * 9, p = city.at(start, along, i % 2 ? lane : -lane);
+      return { ...spawnState(p.x, p.z, city.heading(start, along)), y: city.ground(p.x, p.z), vy: 0, air: 0 };
     }),
     couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
     traffic: createTraffic(city, seed, start),
@@ -268,7 +268,7 @@ function drive(world: ExpressWorld, id: number, input: CarInput, city: City) {
   if (car.air) input = { ...NO_INPUT, use: input.use, throttle: 0.1, steer: input.steer * 0.3 };
   car.d = 0;
   stepCar(car, input, spec, city.map.grip, () => putOnRoad(car, city));
-  car.offroad = !car.air && city.blockAt(car.x, car.z)?.kind === 'park' && city.nearest(car.x, car.z).dist > STREET.wall;
+  car.offroad = !car.air && city.blockAt(car.x, car.z)?.kind === 'park' && city.distance(car.x, car.z, true) > STREET.wall;
   let hit = keepInside(car, city, CAR.halfWidth);
   for (const o of city.obstacles) {
     const dx = o.x - car.x, dz = o.z - car.z, d = Math.hypot(dx, dz), r = o.r + CAR.halfWidth;
@@ -392,10 +392,10 @@ function tip(world: ExpressWorld, id: number, stunt: Stunt, base: number, boost:
 }
 
 function putOnRoad(car: ExpressCar, city: City) {
-  const { street, along } = city.nearest(car.x, car.z), { tx, tz, length } = city.streets[street];
-  const ahead = tx * Math.sin(car.heading) + tz * Math.cos(car.heading) >= 0;
-  const p = city.at(street, clamp(along, 15, length - 15), ahead ? -STREET.lane : STREET.lane);
-  Object.assign(car, { ...p, heading: ahead ? Math.atan2(tx, tz) : Math.atan2(-tx, -tz), vx: 0, vz: 0, steer: 0, slip: 0, y: city.ground(p.x, p.z), vy: 0, air: 0, spin: 0, resetCooldown: 90 });
+  const { street, along } = city.nearest(car.x, car.z), { length, lane, trim } = city.streets[street];
+  const place = clamp(along, trim[0] + 2, length - trim[1] - 2), heading = city.heading(street, place), ahead = Math.cos(heading - car.heading) >= 0;
+  const p = city.at(street, place, ahead ? -lane : lane);
+  Object.assign(car, { ...p, heading: ahead ? heading : heading + Math.PI, vx: 0, vz: 0, steer: 0, slip: 0, y: city.ground(p.x, p.z), vy: 0, air: 0, spin: 0, resetCooldown: 90 });
 }
 
 /** Where to go next: the customer, or the nearest offer. */
@@ -420,13 +420,12 @@ export function driveCourier(world: ExpressWorld, city: City, pace = 0.8, id = 0
   const dx = aim.x + Math.cos(a) * side - car.x, dz = aim.z - Math.sin(a) * side - car.z;
   const error = angleDiff(Math.atan2(dx, dz), car.heading);
   let limit = 50 * pace;
-  // Slow for the next corner that turns, and for the stop.
-  let left = Math.hypot(points[1].x - points[0].x, points[1].z - points[0].z);
-  for (let i = 1; i < points.length - 1 && left < 90; i++) {
-    const p = points[i - 1], q = points[i], r = points[i + 1];
-    const bend = Math.abs(angleDiff(Math.atan2(r.x - q.x, r.z - q.z), Math.atan2(q.x - p.x, q.z - p.z)));
-    if (bend > 0.6) { limit = Math.min(limit, Math.sqrt((17 * pace) ** 2 + 40 * pace * Math.max(0, left - 12))); break; }
-    left += Math.hypot(r.x - q.x, r.z - q.z);
+  // Slow for the bends ahead, and for the stop.
+  let p = points[0], q = City.along(points, 8);
+  for (let left = 0; left < Math.min(90, length - 16); left += 8) {
+    const r = City.along(points, left + 16), bend = Math.abs(angleDiff(Math.atan2(r.x - q.x, r.z - q.z), Math.atan2(q.x - p.x, q.z - p.z)));
+    if (bend > 0.15) limit = Math.min(limit, Math.sqrt((pace * Math.min(50, 19 / Math.sqrt(bend))) ** 2 + 40 * pace * Math.max(0, left - 6)));
+    p = q; q = r;
   }
   limit = Math.min(limit, Math.sqrt(9 + 46 * pace * Math.max(0, Math.min(length, straight) - 4)));
   if (Math.abs(error) > 0.9) limit = Math.min(limit, 9);

@@ -76,6 +76,11 @@ export class Hud {
     this.path = new Path2D();
     track.samples.forEach((p) => this.path.lineTo(...this.toMap(p.x, p.z)));
     this.path.closePath();
+    for (const o of track.rounds) {
+      const [x, y] = this.toMap(o.x, o.z);
+      this.path.moveTo(x + 4, y);
+      this.path.arc(x, y, 4, 0, 7);
+    }
     this.stops = Array.from({ length: CHECKPOINTS }, (_, i) => {
       const p = track.pose(((i + 1) * track.length) / CHECKPOINTS);
       return this.toMap(p.x, p.z);

@@ -1,4 +1,4 @@
-import { CAR, DT, HOP, OIL_GRIP, PICKUP, TRACK, TURBO, type CarSpec } from './config.ts';
+import { CAR, DT, HOP, OIL_GRIP, PICKUP, TURBO, type CarSpec } from './config.ts';
 import type { Track } from './track.ts';
 
 /** Everything a driver can do in one tick. This is all a client would send over the wire. */
@@ -103,7 +103,6 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
 
   c.steer += (clamp(input.steer, -1, 1) - c.steer) * Math.min(1, CAR.steerRate * DT);
   c.drifting = input.drift && vf > 12 && Math.abs(c.steer) > 0.15;
-  c.offroad = Math.abs(c.d) > TRACK.halfWidth + 0.8;
 
   const turbo = c.turbo > 0;
   if (turbo) c.turbo--;
@@ -160,22 +159,20 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
 export function constrainToTrack(c: CarState, track: Track) {
   const old = c.s;
   let p = track.project(c.x, c.z, c.index);
-  const limit = TRACK.wall - CAR.halfWidth;
-  if (Math.abs(p.d) > limit) {
-    const t = track.samples[p.index], side = Math.sign(p.d);
-    const nx = t.tz * side, nz = -t.tx * side; // points into the wall
-    const over = Math.abs(p.d) - limit;
+  const wall = track.wall(c.x, c.z, p, CAR.halfWidth);
+  if (wall) {
+    const { nx, nz, over } = wall, tx = -nz, tz = nx;
     c.x -= nx * over; c.z -= nz * over;
     const vn = c.vx * nx + c.vz * nz;
     if (vn > 0) {
       c.impact = Math.max(c.impact, vn);
       const scrub = 1 - Math.min(0.35, vn * 0.02);
-      const vt = (c.vx * t.tx + c.vz * t.tz) * scrub;
-      c.vx = t.tx * vt - nx * vn * 0.25;
-      c.vz = t.tz * vt - nz * vn * 0.25;
+      const vt = (c.vx * tx + c.vz * tz) * scrub;
+      c.vx = tx * vt - nx * vn * 0.25;
+      c.vz = tz * vt - nz * vn * 0.25;
       // Turn the nose along the wall so a hit doesn't pin the car.
       const dir = Math.sign(vt) || 1;
-      const along = Math.atan2(t.tx * dir, t.tz * dir);
+      const along = Math.atan2(tx * dir, tz * dir);
       if (Math.cos(along - c.heading) > 0) c.heading += angleDiff(along, c.heading) * 0.12;
     }
     p = track.project(c.x, c.z, p.index);
@@ -185,10 +182,11 @@ export function constrainToTrack(c: CarState, track: Track) {
   else if (ds < -track.length / 2) ds += track.length;
   c.progress += ds;
   c.index = p.index; c.s = p.s; c.d = p.d;
+  c.offroad = track.offroad(c.x, c.z, c.d);
 }
 
 export function resetToTrack(c: CarState, track: Track) {
-  const d = clamp(c.d, -4, 4), p = track.pose(c.s, d);
+  const [lo, hi] = track.range(c.s, 3, c.d > 0), d = clamp(c.d, lo, hi), p = track.pose(c.s, d);
   Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90, spin: 0, hop: 0, hopV: 0 });
 }
 

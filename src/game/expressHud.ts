@@ -22,6 +22,8 @@ export class ExpressHud {
   private map = $<HTMLCanvasElement>('map');
   private city!: City;
   private streets!: Path2D;
+  private river?: Path2D;
+  private riverWidth = 0;
   private toMap!: (x: number, z: number) => [number, number];
   private money = 0;
   private messageEnds = 0;
@@ -48,17 +50,24 @@ export class ExpressHud {
     $('message').hidden = $('wrong').hidden = true;
     $('tips').replaceChildren();
     text('boostnote', 'Boost');
-    const size = 208, pad = 12, xs = city.nodes.map((p) => p.x), zs = city.nodes.map((p) => p.z);
+    const size = 208, pad = 12, all = city.streets.flatMap((s) => s.points), xs = all.map((p) => p.x), zs = all.map((p) => p.z);
     const x0 = Math.min(...xs), z0 = Math.min(...zs), k = (size - pad * 2) / (Math.max(...xs) - x0), h = (Math.max(...zs) - z0) * k + pad * 2;
     this.toMap = (x, z) => [pad + (x - x0) * k, pad + (z - z0) * k];
     this.map.width = size * MAP_SCALE;
     this.map.height = Math.ceil(h) * MAP_SCALE;
     this.map.getContext('2d')!.scale(MAP_SCALE, MAP_SCALE);
     this.streets = new Path2D();
-    for (const { a, b } of city.streets) {
-      this.streets.moveTo(...this.toMap(city.nodes[a].x, city.nodes[a].z));
-      this.streets.lineTo(...this.toMap(city.nodes[b].x, city.nodes[b].z));
+    const trace = (path: Path2D, points: { x: number; z: number }[]) => points.forEach((p, i) => path[i ? 'lineTo' : 'moveTo'](...this.toMap(p.x, p.z)));
+    for (const { points } of city.streets) trace(this.streets, points);
+    for (const o of city.rounds) {
+      const [x, y] = this.toMap(o.x, o.z), r = Math.max(4.2, o.r * k);
+      this.streets.moveTo(x + r, y);
+      this.streets.arc(x, y, r, 0, 7);
     }
+    const { river } = city.layout;
+    this.river = river && new Path2D();
+    if (river) trace(this.river!, river.points);
+    this.riverWidth = river ? river.half * 2 * k : 0;
     this.update(world);
   }
 
@@ -190,9 +199,10 @@ export class ExpressHud {
     };
     g.clearRect(0, 0, 400, 400);
     g.lineCap = g.lineJoin = 'round';
+    if (this.river) { g.strokeStyle = 'rgba(88,166,214,.9)'; g.lineWidth = this.riverWidth; g.stroke(this.river); }
     for (const { kind, quad } of city.open) {
       line(quad);
-      g.fillStyle = kind === 'park' ? 'rgba(96,170,80,.85)' : 'rgba(214,204,186,.85)';
+      g.fillStyle = kind === 'park' ? 'rgba(96,170,80,.85)' : kind === 'yard' ? 'rgba(140,140,146,.85)' : 'rgba(214,204,186,.85)';
       g.fill();
     }
     g.strokeStyle = 'rgba(12,17,29,.75)'; g.lineWidth = 8; g.stroke(this.streets);

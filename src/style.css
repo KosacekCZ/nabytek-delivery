@@ -172,7 +172,8 @@ legend { font-size: 14px; font-weight: 500; padding: 0 0 5px; }
 .row input:checked + span { background: var(--navy); color: var(--white); }
 .row input:focus-visible + span { outline: 2px solid var(--navy); outline-offset: 2px; }
 .row svg { width: 100%; height: clamp(34px, 6.6vh, 70px); }
-.row polygon { fill: none; stroke: currentColor; stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.row :is(polygon, circle) { fill: none; stroke: currentColor; stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.row .river { stroke: #7cc0ea; stroke-width: 4px; }
 .color .row i { width: min(24px, 88%); aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 1px rgb(16 24 40 / .15); }
 .color input:checked + span i { box-shadow: 0 0 0 2px var(--white); }
 #stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; margin-top: 10px; font-size: 13px; color: var(--muted); }

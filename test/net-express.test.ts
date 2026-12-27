@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Game } from '../src/net/protocol.ts';
 import { NO_INPUT } from '../src/sim/car.ts';
 import { City } from '../src/sim/city.ts';
-import { createExpress, driveCourier, earned } from '../src/sim/express.ts';
+import { createExpress, driveCourier, earned, type ExpressWorld } from '../src/sim/express.ts';
 import { MAPS } from '../src/sim/maps.ts';
 import { human, network } from './network.ts';
 
@@ -11,9 +11,13 @@ const city = new City(MAPS[0]);
 describe('express over a slow connection', () => {
   const drivers = [human(0), human(1), human(2), human(3)];
   const make = (clock = 3): Game => ({ kind: 'express', level: city, world: createExpress(city, structuredClone(drivers), clock, 11) });
+  const still = [0, 0, 0, 0];
   const drive = (g: Game, seat: number) => {
-    const i = driveCourier(g.world as never, city, 0.75, seat);
-    return { ...i, steer: Math.abs(i.steer) > 0.2 ? Math.sign(i.steer) : 0, brake: i.brake > 0.3 ? 1 : 0 };
+    const i = driveCourier(g.world as never, city, 0.75, seat), car = g.world.cars[seat];
+    // The host's updates overwrite a guest's own count of being stuck, say behind the tall end of a ramp.
+    const busy = Math.hypot(car.vx, car.vz) > 1.5 || (g.world as ExpressWorld).couriers[seat].handling > 0;
+    still[seat] = busy || still[seat] > 120 ? 0 : still[seat] + 1;
+    return { ...i, reset: still[seat] > 100, steer: Math.abs(i.steer) > 0.2 ? Math.sign(i.steer) : 0, brake: i.brake > 0.3 ? 1 : 0 };
   };
 
   it('ends with the same deliveries for everyone, and light messages', { timeout: 90000 }, () => {

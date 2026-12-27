@@ -1,7 +1,7 @@
 import { bounce } from './bounce.ts';
 import type { Body, CarState } from './car.ts';
-import { STREET, type City, type P } from './city.ts';
-import { CHECKPOINTS, TRACK } from './config.ts';
+import type { City, P } from './city.ts';
+import { CHECKPOINTS } from './config.ts';
 import { hash } from './delivery.ts';
 import type { ExpressCar } from './express.ts';
 import type { Thing } from './items.ts';
@@ -40,7 +40,7 @@ export const trackField = (track: Track) => cached(track, () => {
   const nearCheckpoint = (s: number, before: number, after: number) => s % leg < after || s % leg > leg - before;
   // Halfway between two rows of furniture.
   for (let s = 93, row = 0; s < track.length - 40; s += ROW, row++) {
-    if (nearCheckpoint(s, 25, 25)) continue;
+    if (nearCheckpoint(s, 25, 25) || track.onRound(s)) continue;
     const side = hash(row, 41) < 0.5 ? 1 : -1;
     for (const d of [side * 3, side * -3]) {
       const { x, z } = track.pose(s, d);
@@ -52,18 +52,17 @@ export const trackField = (track: Track) => cached(track, () => {
     fixtures.push({ kind, x, z, heading: heading + (d > 0 ? Math.PI : 0) });
   };
   // On the pavement, inside the barrier. Goods are set down just after each checkpoint.
-  for (let s = 8, i = 0; s < track.length - 6; s += 31, i++) if (!nearCheckpoint(s, 3, 24)) add('lamp', s, i % 2 ? 9.4 : -9.4);
-  for (let s = 55, i = 0; s < track.length - 20; s += 124, i++) if (!nearCheckpoint(s, 6, 24)) add('hydrant', s, hash(i, 42) < 0.5 ? 8.7 : -8.7);
+  for (let s = 8, i = 0; s < track.length - 6; s += 31, i++) if (!nearCheckpoint(s, 3, 24) && !track.onRound(s)) add('lamp', s, i % 2 ? 9.4 : -9.4);
+  for (let s = 55, i = 0; s < track.length - 20; s += 124, i++) if (!nearCheckpoint(s, 6, 24) && !track.onRound(s)) add('hydrant', s, hash(i, 42) < 0.5 ? 8.7 : -8.7);
   return {
     boxes, fixtures,
     confine(t, r) {
-      const p = track.project(t.x, t.z, t.at), limit = TRACK.wall - r;
+      const p = track.project(t.x, t.z, t.at), wall = track.wall(t.x, t.z, p, r);
       t.at = p.index;
-      if (Math.abs(p.d) <= limit) return;
-      const { tx, tz } = track.samples[p.index], side = Math.sign(p.d), over = Math.abs(p.d) - limit;
-      t.x -= tz * side * over;
-      t.z += tx * side * over;
-      bounce(t, tz * side, -tx * side);
+      if (!wall) return;
+      t.x -= wall.nx * wall.over;
+      t.z -= wall.nz * wall.over;
+      bounce(t, wall.nx, wall.nz);
     },
     lift: (c) => c.hop,
     launch: (c, speed) => { c.hopV = speed; },
@@ -72,19 +71,19 @@ export const trackField = (track: Track) => cached(track, () => {
 
 export const cityField = (city: City) => cached(city, () => {
   const boxes: Box[] = [], fixtures: Fixture[] = [], seed = city.map.id.length * 13;
-  city.streets.forEach(({ length, tx, tz }, i) => {
-    // Clear of the ramps in the middle and of the stops at 0.3 and 0.7.
+  city.streets.forEach(({ road, wall, lane }, i) => {
+    // Clear of the ramps in the middle and of the stops at 0.23 and 0.77.
     if (hash(seed, i, 43) < 0.7) {
-      const s = length * (hash(seed, i, 44) < 0.5 ? 0.38 : 0.62), d = hash(seed, i, 45) < 0.5 ? STREET.lane : -STREET.lane;
+      const s = city.part(i, hash(seed, i, 44) < 0.5 ? 0.36 : 0.64), d = hash(seed, i, 45) < 0.5 ? lane : -lane;
       boxes.push({ ...city.at(i, s, d), s: 0, d: 0 });
     }
-    const add = (kind: Fixture['kind'], along: number, side: number, d: number) => {
-      const p = city.at(i, along, side * d);
+    const add = (kind: Fixture['kind'], share: number, side: number, d: number) => {
+      const along = city.part(i, share), p = city.at(i, along, side * d);
       if (city.props.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 1.7)) return;
-      fixtures.push({ ...p, kind, heading: Math.atan2(tx, tz) + (side > 0 ? Math.PI : 0) });
+      fixtures.push({ ...p, kind, heading: city.heading(i, along) + (side > 0 ? Math.PI : 0) });
     };
-    [0.18, 0.42, 0.62, 0.85].forEach((share, k) => add('lamp', length * share, (i + k) % 2 ? 1 : -1, STREET.wall - 1.7));
-    if (hash(seed, i, 46) < 0.65) add('hydrant', length * 0.52, hash(seed, i, 47) < 0.5 ? 1 : -1, 8.8);
+    [0.08, 0.4, 0.62, 0.92].forEach((share, k) => add('lamp', share, (i + k) % 2 ? 1 : -1, wall - 1.7));
+    if (hash(seed, i, 46) < 0.65) add('hydrant', 0.52, hash(seed, i, 47) < 0.5 ? 1 : -1, road + 1.8);
   });
   return {
     boxes, fixtures,

@@ -80,17 +80,18 @@ function group(name: string, title: string, items: [value: string, html: string,
     `<label${label ? ` title="${label}"` : ''}><input type="radio" name="${name}" value="${value}"${label ? ` aria-label="${label}"` : ''}${value === current ? ' checked' : ''}><span>${html}</span></label>`).join('')}</div>${extra}</fieldset>`;
 }
 
-function streetPlan({ nodes, streets }: City) {
-  const xs = nodes.map((p) => p.x), zs = nodes.map((p) => p.z), x = Math.min(...xs) - 30, z = Math.min(...zs) - 30;
-  const d = streets.map(({ a, b }) => `M${nodes[a].x.toFixed(0)} ${nodes[a].z.toFixed(0)}L${nodes[b].x.toFixed(0)} ${nodes[b].z.toFixed(0)}`).join('');
-  return `<svg class="plan" viewBox="${x} ${z} ${Math.max(...xs) + 30 - x} ${Math.max(...zs) + 30 - z}" aria-hidden="true"><path d="${d}"/></svg>`;
+function streetPlan({ streets, rounds, layout: { river } }: City) {
+  const all = streets.flatMap((s) => s.points), xs = all.map((p) => p.x), zs = all.map((p) => p.z), x = Math.min(...xs) - 30, z = Math.min(...zs) - 30;
+  const line = (points: { x: number; z: number }[]) => points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(0)} ${p.z.toFixed(0)}`).join('');
+  const d = streets.map((s) => line(s.points)).join('') + rounds.map((o) => `M${o.x + 22} ${o.z}a22 22 0 1 0 -44 0a22 22 0 1 0 44 0`).join('');
+  return `<svg class="plan" viewBox="${x} ${z} ${Math.max(...xs) + 30 - x} ${Math.max(...zs) + 30 - z}" aria-hidden="true">${river ? `<path class="river" d="${line(river.points)}"/>` : ''}<path d="${d}"/></svg>`;
 }
 
 function outline(track: Track) {
   const xs = track.samples.map((p) => p.x), zs = track.samples.map((p) => p.z), pad = 0.08 * Math.max(...xs.map(Math.abs), ...zs.map(Math.abs));
   const x = Math.min(...xs) - pad, z = Math.min(...zs) - pad;
   const points = track.samples.filter((_, i) => i % 6 === 0).map((p) => `${p.x.toFixed(0)},${p.z.toFixed(0)}`).join(' ');
-  return `<svg class="lap" viewBox="${x} ${z} ${Math.max(...xs) + pad - x} ${Math.max(...zs) + pad - z}" aria-hidden="true"><polygon points="${points}"/></svg>`;
+  return `<svg class="lap" viewBox="${x} ${z} ${Math.max(...xs) + pad - x} ${Math.max(...zs) + pad - z}" aria-hidden="true"><polygon points="${points}"/>${track.rounds.map((o) => `<circle cx="${o.x.toFixed(0)}" cy="${o.z.toFixed(0)}" r="34"/>`).join('')}</svg>`;
 }
 
 /** Saved choices, dropping any that no longer exist. */

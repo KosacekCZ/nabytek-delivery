@@ -1,6 +1,6 @@
 import { bounce } from './bounce.ts';
 import { angleDiff, type Body } from './car.ts';
-import { STREET, type City } from './city.ts';
+import { STREET, type City, type P, type Round } from './city.ts';
 import { DT } from './config.ts';
 import { hash } from './delivery.ts';
 
@@ -28,23 +28,29 @@ export interface TrafficCar extends Body {
 export const TRAFFIC = { cars: 84, colors: 7, cruise: 12.5, gap: 8.5 };
 
 const endNode = (city: City, street: number, reverse: boolean) => (reverse ? city.streets[street].a : city.streets[street].b);
-const laneLength = (city: City, street: number) => city.streets[street].length - STREET.trim * 2;
+const laneLength = (city: City, street: number) => { const { length, trim } = city.streets[street]; return length - trim[0] - trim[1]; };
 
 function lanePose(city: City, street: number, reverse: boolean, s: number) {
-  const { length, tx, tz } = city.streets[street], along = STREET.trim + s;
-  const p = city.at(street, reverse ? length - along : along, reverse ? STREET.lane : -STREET.lane);
-  return { ...p, heading: reverse ? Math.atan2(-tx, -tz) : Math.atan2(tx, tz) };
+  const { length, lane, trim } = city.streets[street], along = reverse ? length - trim[1] - s : trim[0] + s;
+  return { ...city.at(street, along, reverse ? lane : -lane), heading: city.heading(street, along) + (reverse ? Math.PI : 0) };
 }
 
 function curve(city: City, c: TrafficCar) {
   const node = endNode(city, c.street, c.reverse), back = city.streets[c.next].b === node;
   const p = lanePose(city, c.street, c.reverse, laneLength(city, c.street)), q = lanePose(city, c.next, back, 0);
-  return { node, back, p, q, length: Math.hypot(q.x - p.x, q.z - p.z) * 1.08 };
+  const path = city.roundAt[node] && city.path(node, c.street, c.next, p, q);
+  return { node, back, p, q, path, length: path ? path.length : Math.hypot(q.x - p.x, q.z - p.z) * 1.08 };
 }
 
 function pose(city: City, c: TrafficCar) {
   if (!c.turning) return lanePose(city, c.street, c.reverse, c.s);
-  const { p, q, length } = curve(city, c), t = Math.min(1, c.s / length), u = 1 - t, k = length * 0.38;
+  const { p, q, path, length } = curve(city, c), t = Math.min(1, c.s / length), u = 1 - t, k = length * 0.38;
+  if (path) {
+    let i = 1;
+    while (i < path.points.length - 1 && path.at[i] < c.s) i++;
+    const a = path.points[i - 1], b = path.points[i], f = Math.min(1, (c.s - path.at[i - 1]) / Math.max(1e-6, path.at[i] - path.at[i - 1]));
+    return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, heading: Math.atan2(b.x - a.x, b.z - a.z) };
+  }
   const bx = p.x + Math.sin(p.heading) * k, bz = p.z + Math.cos(p.heading) * k, cx = q.x - Math.sin(q.heading) * k, cz = q.z - Math.cos(q.heading) * k;
   const at = (a: number, b: number, d: number, e: number) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * d + t * t * t * e;
   const slope = (a: number, b: number, d: number, e: number) => u * u * (b - a) + 2 * u * t * (d - b) + t * t * (e - d);
@@ -77,6 +83,21 @@ export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number
     for (const o of cars) if (o !== self && !o.turning && o.street === street && o.reverse === reverse && o.s > from) gap = Math.min(gap, o.s - from);
     return gap;
   };
+  /** Metres round a roundabout from one place on it to another. */
+  const round = (o: Round, from: P, to: P) => ((Math.atan2(to.x - o.x, to.z - o.z) - Math.atan2(from.x - o.x, from.z - o.z) + Math.PI * 4) % (Math.PI * 2)) * o.r;
+  /** Cars on a roundabout go first, and it never fills up. */
+  const mayEnter = (self: TrafficCar, o: Round) => {
+    const there = cars.filter((c) => c !== self && c.turning && endNode(city, c.street, c.reverse) === o.node);
+    return there.length < Math.max(3, o.r / 4) && there.every((c) => { const to = round(o, c, self); return to > 17 && to < Math.PI * 2 * o.r - 8; });
+  };
+  /** Of the cars waiting at an ordinary junction, the one that has crossed the fewest goes first, so that nobody waits forever. */
+  const first = new Map<number, TrafficCar>();
+  for (const c of cars) {
+    const node = endNode(city, c.street, c.reverse), other = first.get(node);
+    if (c.turning || c.loose || laneLength(city, c.street) - c.s >= 14 || other && other.turns <= c.turns) continue;
+    // Only the car at the head of its lane, and only if there is room for it on the other side.
+    if (room(c, c.street, c.reverse, c.s) === Infinity && room(c, c.next, city.streets[c.next].b === node, -1) >= TRAFFIC.gap + 2) first.set(node, c);
+  }
   cars.forEach((c, id) => {
     if (c.loose > 0) {
       c.loose--;
@@ -94,13 +115,18 @@ export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number
     const lane = laneLength(city, c.street), fx = Math.sin(c.heading), fz = Math.cos(c.heading);
     let gap = Infinity;
     if (c.turning) {
-      const { back } = curve(city, c);
-      gap = room(c, c.next, back, -1) + 6;
+      const { back, node, length } = curve(city, c), o = city.roundAt[node];
+      gap = room(c, c.next, back, -1) + (o ? length - c.s : 6);
+      if (o) for (const other of cars) {
+        if (other === c || !other.turning || endNode(city, other.street, other.reverse) !== node) continue;
+        const to = round(o, c, other);
+        if (to > 0.1 && to < 20) gap = Math.min(gap, to);
+      }
     } else {
       gap = room(c, c.street, c.reverse, c.s);
       const node = endNode(city, c.street, c.reverse), left = lane - c.s;
-      const back = city.streets[c.next].b === node;
-      if (left < 14 && (busy.has(node) || room(c, c.next, back, -1) < TRAFFIC.gap + 2)) gap = Math.min(gap, left + TRAFFIC.gap);
+      const back = city.streets[c.next].b === node, o = city.roundAt[node];
+      if (left < 14 && ((o ? !mayEnter(c, o) : busy.has(node) || (first.get(node) ?? c) !== c) || room(c, c.next, back, -1) < TRAFFIC.gap + 2)) gap = Math.min(gap, left + TRAFFIC.gap);
     }
     for (const player of players) {
       const dx = player.x - c.x, dz = player.z - c.z, along = dx * fx + dz * fz;
@@ -128,12 +154,19 @@ export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number
   });
 }
 
-/** Stop a body of radius `r` at the house fronts. Returns the speed at which it hit them. */
+/** Stop a body of radius `r` at the house fronts and at the islands of roundabouts. Returns the speed at which it hit them. */
 export function keepInside(c: Body, city: City, r: number) {
-  const p = city.nearest(c.x, c.z), limit = STREET.wall - r;
-  if (p.dist <= limit || city.blockAt(c.x, c.z)) return 0;
-  const nx = (c.x - p.x) / p.dist, nz = (c.z - p.z) / p.dist;
-  c.x = p.x + nx * limit;
-  c.z = p.z + nz * limit;
-  return bounce(c, nx, nz);
+  let hit = 0;
+  for (const o of city.rounds) {
+    const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), reach = o.island + r;
+    if (d >= reach || d < 1e-6) continue;
+    c.x = o.x - (dx / d) * reach;
+    c.z = o.z - (dz / d) * reach;
+    hit = bounce(c, dx / d, dz / d);
+  }
+  const { dist, nx, nz } = city.edge(c.x, c.z), over = dist - (STREET.wall - r);
+  if (over <= 0 || city.blockAt(c.x, c.z)) return hit;
+  c.x -= nx * over;
+  c.z -= nz * over;
+  return Math.max(hit, bounce(c, nx, nz));
 }
