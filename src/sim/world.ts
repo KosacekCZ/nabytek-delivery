@@ -7,8 +7,8 @@ import { createItems, stepItems, type ItemEvent, type ItemState } from './items.
 import type { Track } from './track.ts';
 import { WEATHER, type Weather } from './weather.ts';
 
-/** `look` names the character to draw. `model` indexes CAR_SPECS; `skill` indexes the difficulty's skill list. */
-export interface Driver { kind: 'human' | 'ai'; name: string; look: string; color: number; model: number; skill: number }
+/** `look` names the character to draw. `model` indexes CAR_SPECS; `skill` indexes the difficulty's skill list. `gear` is cosmetics to draw. */
+export interface Driver { kind: 'human' | 'ai'; name: string; look: string; color: number; model: number; skill: number; gear?: Partial<Record<string, string>> }
 
 /** `map` is a MapDef id; `difficulty` indexes DIFFICULTIES. */
 export interface RaceSettings { map: string; laps: number; difficulty: number; weather: Weather }

@@ -235,9 +235,8 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 }
 
 /* Playing with friends */
-#friends, #meet button, #inroom button { min-height: 40px; background: var(--white); color: var(--ink); border: 1px solid var(--line); }
-#friends { margin-top: 10px; }
-:is(#friends, #meet button, #inroom button):hover { background: var(--soft); }
+#friends, #opengarage, #meet button, #inroom button { min-height: 40px; background: var(--white); color: var(--ink); border: 1px solid var(--line); }
+:is(#friends, #opengarage, #meet button, #inroom button):hover { background: var(--soft); }
 #menu button:disabled { opacity: .55; cursor: default; }
 #meet { display: grid; grid-template-columns: 1fr auto; gap: 10px 8px; align-items: end; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
 #create { grid-column: 1 / -1; }
@@ -339,3 +338,69 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
   .card { gap: 8px; padding: 14px 18px; } h2 { font-size: 24px; } #table { gap: 3px; } #table li { padding-block: 4px; font-size: 14px; }
 }
 @media (max-width: 760px), (max-height: 520px) { #crew { display: none; } }
+
+/* Garage and crates */
+.extras { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.extras button { padding: 4px 16px; }
+#balance { margin-left: 4px; font-variant-numeric: tabular-nums; }
+legend small { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+fieldset:disabled { opacity: .45; } fieldset:disabled input { cursor: default; }
+#banked { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; text-align: center; color: var(--ink); }
+#banked button { min-height: 38px; padding: 4px 16px; }
+#garage { margin: auto; width: min(980px, calc(100vw - 24px)); max-width: none; height: calc(100vh - 32px); max-height: none; overflow: auto; touch-action: pan-y; border: 0; border-radius: 20px; padding: 0 28px 28px; background: var(--white); color: var(--ink); }
+#garage::backdrop { background: rgb(12 17 29 / .55); }
+#garage button { min-height: 40px; padding: 4px 18px; background: var(--soft); color: var(--ink); }
+#garage button:hover { background: #e4e7ec; }
+#garage button:disabled { cursor: default; }
+#garage :is(.buy, .main) { min-height: 48px; padding: 6px 24px; background: var(--navy); color: var(--white); }
+#garage :is(.buy, .main):hover { background: #1d2939; }
+#garage .buy:disabled { background: var(--soft); color: var(--muted); }
+#garage header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 16px; padding: 18px 0 14px; background: var(--white); }
+#garage header h2 { margin-right: auto; font-size: 30px; }
+#garage .balance { font-size: 22px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.crate { display: flex; align-items: center; gap: 24px; padding: 18px 24px; border-radius: var(--radius); background: var(--soft); }
+.crate img { flex: none; width: 200px; height: 200px; }
+.crate p { margin: 4px 0 12px; font-size: 14px; color: var(--muted); }
+#garage h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.odds { list-style: none; padding: 0; margin-bottom: 14px; display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 6px 28px; font-size: 14px; font-weight: 500; }
+.odds li { padding-left: 18px; background: radial-gradient(circle at 5px 10px, var(--tone) 5px, transparent 5.5px); }
+.odds small { display: block; font-weight: 400; color: var(--muted); }
+.shelf { margin-top: 24px; }
+#garage .shelf h3 small { margin-left: 10px; font-size: 14px; font-weight: 400; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin-top: 10px; }
+.car .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+#garage .tile { display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; padding: 8px 6px 10px; border-radius: 12px; font-size: 14px; line-height: 1.25; white-space: normal; }
+.tile img { width: 100%; max-width: 130px; aspect-ratio: 1; margin: -4px 0; }
+.tile small { font-size: 12px; font-weight: 400; color: var(--muted); }
+#garage .tile[aria-pressed=true] { background: var(--navy); color: var(--white); } .tile[aria-pressed=true] small { color: inherit; }
+/* Things still to be found show as a shape only. */
+#garage .tile:disabled { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+.tile:disabled :is(img, i) { filter: grayscale(1) brightness(1.15); opacity: .3; }
+.tile i { display: grid; place-items: center; width: 84px; height: 84px; margin: 4px 0; border-radius: 12px; background: var(--navy); }
+.tile i::before { content: ""; width: 72px; height: 72px; background: var(--glow); }
+.tile i.flame::before { background: radial-gradient(ellipse 26% 34% at 50% 68%, #fff 30%, transparent 75%), var(--glow); clip-path: path('M36 2C40 18 58 26 58 47A22 22 0 0 1 14 47C14 34 24 30 25 18C31 22 35 13 36 2Z'); }
+.tile i.trail::before { background: linear-gradient(90deg, transparent, var(--glow) 85%); clip-path: path('M0 62C26 60 36 44 66 8L72 22C48 56 32 70 0 66Z'); }
+.tile i.rainbow::before { background: linear-gradient(90deg, transparent, #a03cff 25%, #2f6bff, #1ce4a0, #ffd21c, #ff2d2d); }
+#garage .tile[aria-pressed=true] i { background: #344054; }
+/* While a crate opens, the picture behind the window is the show. */
+#garage.opening { width: 100vw; height: 100vh; display: grid; align-items: end; justify-items: center; overflow: hidden; background: none; color: var(--white); padding: 0 16px max(24px, 4vh); border-radius: 0; cursor: pointer; }
+#garage.opening::backdrop { background: none; }
+#garage:not([open]) { display: none; }
+#garage:focus { outline: none; }
+.skip { font-size: 14px; opacity: .7; }
+.unboxing :is(#menu, .card, .keys, #tools, #toast), .unboxing[data-mode=menu]::after { visibility: hidden; }
+.found { display: grid; justify-items: center; gap: 4px; cursor: default; text-align: center; animation: pop .35s ease-out; text-shadow: 0 2px 14px rgb(12 17 29 / .8); }
+.found > small { padding: 4px 16px; border-radius: 99px; background: var(--tone); color: var(--navy); font-size: 15px; font-weight: 600; text-shadow: none; }
+.found h2 { font-size: clamp(34px, 6vh, 56px); font-weight: 600; }
+.found p { font-size: 17px; }
+.found .pair { flex-wrap: wrap; justify-content: center; margin-top: 14px; }
+#garage .found button { min-height: 48px; background: rgb(255 255 255 / .16); color: var(--white); }
+#garage .found button:hover:not(:disabled) { background: rgb(255 255 255 / .28); }
+#garage .found .main { background: var(--white); color: var(--navy); } #garage .found .main:hover { background: #e4e7ec; }
+#garage .found :disabled { opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .found { animation: none; } }
+@media (max-width: 760px) {
+  #garage { padding: 0 14px 20px; } #garage header h2 { font-size: 24px; } #garage .balance { font-size: 17px; } #garage header { gap: 10px; }
+  .crate { display: grid; justify-items: center; gap: 4px; padding: 14px; } .crate img { width: 150px; height: 150px; } .odds { grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 13px; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; } .car .tiles { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } .crate .buy { width: 100%; }
+}

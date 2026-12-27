@@ -1,3 +1,4 @@
+import type { Gear } from '../game/cosmetics.ts';
 import { angleDiff, NO_INPUT, type CarInput, type CarState } from '../sim/car.ts';
 import type { City } from '../sim/city.ts';
 import { DT } from '../sim/config.ts';
@@ -10,14 +11,14 @@ import type { Weather } from '../sim/weather.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 5;
+export const VERSION = 6;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
 export type Bytes = Uint8Array<ArrayBuffer>;
 
 /** What a player brings to a room. */
-export interface Profile { name: string; look: string; color: number; model: number }
+export interface Profile { name: string; look: string; color: number; model: number; gear?: Gear }
 /** What the host decides for everyone. */
 export interface Shared { game: 'race' | 'express'; map: string; laps: number; clock: number; difficulty: string }
 

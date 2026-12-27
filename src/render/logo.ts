@@ -8,12 +8,10 @@ const WORD = 'M332 181V136L368 177V132M415 181L438 135L461 181M423 167H453M449 1
 export const LOGO_ASPECT = BOX.w / BOX.h;
 const made = new Map<string, THREE.Material>();
 
-/** Shared by all vehicles, so never dispose it. `ink` colours the tile and letters, `cut` the N in the tile. */
-export function logoMaterial(ink: string, cut: string) {
-  const key = ink + cut, known = made.get(key);
-  if (known) return known;
-  const c = document.createElement('canvas'), g = c.getContext('2d')!, k = 1024 / BOX.w;
-  c.width = 1024; c.height = Math.round(BOX.h * k);
+/** Draw the logo with its top left corner at the origin, `width` wide. */
+export function paintLogo(g: CanvasRenderingContext2D, width: number, ink: string, cut: string) {
+  const k = width / BOX.w;
+  g.save();
   g.scale(k, k);
   g.translate(-BOX.x, -BOX.y);
   g.fillStyle = g.strokeStyle = ink;
@@ -25,6 +23,16 @@ export function logoMaterial(ink: string, cut: string) {
   g.stroke(new Path2D(WORD));
   g.strokeStyle = cut;
   g.stroke(new Path2D(TILE_N));
+  g.restore();
+}
+
+/** Shared by all vehicles, so never dispose it. `ink` colours the tile and letters, `cut` the N in the tile. */
+export function logoMaterial(ink: string, cut: string) {
+  const key = ink + cut, known = made.get(key);
+  if (known) return known;
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = Math.round(1024 / LOGO_ASPECT);
+  paintLogo(c.getContext('2d')!, c.width, ink, cut);
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;

@@ -73,7 +73,7 @@ export class ProfileView {
       if (!found) return void (note.textContent = 'That is not a complete profile code. Copy it again.');
       // Say so before another player's totals are lost.
       if (mine && mine.id !== found.profile.id && use.textContent === 'Use code') {
-        note.textContent = `This replaces ${mine.name} on this device with ${found.profile.name}. Best results are kept.`;
+        note.textContent = `This replaces ${mine.name} on this device with ${found.profile.name}, money and garage included. Best results are kept.`;
         use.textContent = 'Replace';
         return;
       }

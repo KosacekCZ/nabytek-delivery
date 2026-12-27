@@ -65,7 +65,7 @@ it('ignores inputs that are out of order or nonsense', () => {
 
 describe('room', () => {
   afterEach(() => { vi.useRealTimers(); });
-  const profile = (name: string): Profile => ({ name, look: 'fringe', color: 1, model: 0 });
+  const profile = (name: string): Profile => ({ name, look: 'fringe', color: 1, model: 0, gear: { rim: 'r2' } });
   const shared: Shared = { game: 'race', map: 'praha', laps: 1, clock: 3, difficulty: 'medium' };
   /** Two ends of a connection within this process. */
   const pair = () => {
@@ -97,6 +97,8 @@ describe('room', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(refused).toEqual(['D: This room is full. It holds 4 players.']);
     expect(guests[1].state?.you).toBe(2);
+    // Everyone sees what the others wear.
+    expect(guests[0].state?.players[2].gear).toEqual({ rim: 'r2' });
     host.start({ shared, drivers: [], seed: 1, night: false, weather: 'snow' }, [0, 1, 2, 3]);
     await flush();
     expect(started).toEqual([[1, 'snow'], [2, 'snow'], [3, 'snow']]);

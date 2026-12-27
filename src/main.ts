@@ -1,11 +1,13 @@
 import './style.css';
 import { Sound } from './game/audio.ts';
 import { ExpressHud } from './game/expressHud.ts';
-import { $, Hud } from './game/hud.ts';
+import { $, formatMoney, Hud } from './game/hud.ts';
 import { LocalInput } from './game/input.ts';
 import { COLORS, OptionsForm } from './game/options.ts';
 import { PEOPLE } from './game/people.ts';
 import { NAME_LENGTH, PlayerProfile } from './game/profile.ts';
+import { cleanGear, COSMETICS, CRATE_PRICE, gearColor } from './game/cosmetics.ts';
+import { Garage } from './game/garage.ts';
 import { ProfileView } from './game/profileView.ts';
 import { RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
@@ -76,6 +78,7 @@ function setMode(next: Mode) {
   document.body.dataset.mode = next;
   const focus = { menu: 'start', paused: 'resume', results: 'again', race: '' }[next];
   if (next === 'menu') measureMenu();
+  if (next === 'results') showBalance();
   sound.music.setQuiet(next === 'paused');
   if (next === 'menu' || next === 'results') {
     sound.music.setHurry(false);
@@ -83,6 +86,14 @@ function setMode(next: Mode) {
   }
   if (focus) $(focus).focus({ preventScroll: true });
   else (document.activeElement as HTMLElement | null)?.blur();
+}
+
+/** What the player has to spend, on the title screen and after a game. */
+function showBalance() {
+  const { balance } = profile.locker, crates = Math.floor(balance / CRATE_PRICE);
+  $('balance').textContent = formatMoney(balance);
+  $('banked').firstElementChild!.textContent = `You have ${formatMoney(balance)}, ${crates ? `enough for ${crates === 1 ? 'a crate' : `${crates} crates`}.` : `${formatMoney(CRATE_PRICE - balance)} short of a crate.`}`;
+  $('spend').textContent = crates ? 'Open a crate' : 'Garage';
 }
 
 /** Tell the title-screen camera which part of the window the options cover. */
@@ -95,17 +106,18 @@ const snapshot = (): Before => play instanceof GuestPlay ? play.before : ({ cars
 
 /** This player as others see them. */
 function myProfile(): Profile {
-  const { driver, car, color } = form.value, person = PEOPLE.find((p) => p.id === driver)!;
-  return { name: profile.name ?? person.name, look: person.look, color, model: CAR_SPECS.findIndex((c) => c.id === car) };
+  const { driver, car, color } = form.value, person = PEOPLE.find((p) => p.id === driver)!, { gear } = profile.locker.data;
+  return { name: profile.name ?? person.name, look: person.look, color: gearColor(gear) ?? color, gear, model: CAR_SPECS.findIndex((c) => c.id === car) };
 }
 
 /** Make sure that what a guest sent describes a driver in this game. */
 function cleanProfile(p: unknown): Profile {
-  const { name, look, color, model } = (p ?? {}) as Partial<Profile>;
+  const { name, look, color, model, gear } = (p ?? {}) as Partial<Profile>;
   const person = PEOPLE.find((x) => x.look === look) ?? PEOPLE[0];
   return {
     name: String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_LENGTH) || person.name, look: person.look,
-    color: COLORS.find(([, c]) => c === color)?.[1] ?? COLORS[0][1], model: clamp(Math.floor(Number(model)) || 0, 0, CAR_SPECS.length - 1),
+    color: [...COLORS.map(([, c]) => c), ...COSMETICS.map((c) => c.value)].find((c) => c !== null && c === color) ?? COLORS[0][1],
+    model: clamp(Math.floor(Number(model)) || 0, 0, CAR_SPECS.length - 1), gear: cleanGear(gear),
   };
 }
 
@@ -117,13 +129,13 @@ const sharedOptions = (): Shared => {
 /** The people playing, each in a colour of their own. In a race the computer fills the places in front of them. */
 function buildDrivers(people: Profile[], game: Shared['game']): Driver[] {
   const taken = new Set<number>(), free = () => COLORS.map(([, c]) => c).find((c) => !taken.has(c) && !people.some((p) => p.color === c))!;
-  const humans = people.map(({ name, look, color, model }, i): Driver => {
+  const humans = people.map(({ name, look, color, model, gear }, i): Driver => {
     // Two called Petr become Petr and Petr 2.
     const same = people.slice(0, i).filter((p) => p.name === name).length;
     if (same) name = `${name} ${same + 1}`;
     const own = taken.has(color) ? free() : color;
     taken.add(own);
-    return { kind: 'human', name, look, color: own, model, skill: 0 };
+    return { kind: 'human', name, look, color: own, model, skill: 0, gear };
   });
   if (game === 'express') return humans;
   const others = PEOPLE.filter((p) => !people.some((h) => h.look === p.look)).map((p) => ({ p, order: Math.random() })).sort((a, b) => a.order - b.order);
@@ -195,6 +207,7 @@ const running = (): Game => (shift ? { kind: 'express', world: shift, level: cit
 
 const FORECAST = { rain: 'Rain: the road is slippery, brake earlier', snow: 'Snow: very little grip, brake much earlier' };
 function begin(start: Start) {
+  garage.close();
   sound.start();
   newGame(start);
   sound.music.setHurry(false);
@@ -344,7 +357,7 @@ function frame(elapsed: number, draw = true) {
     }
     showHud();
   }
-  if (!draw) return;
+  if (!draw || view.renderCrate(Math.min(elapsed, 0.1))) return;
   const shown = play instanceof GuestPlay ? { ...(shift ?? world), ...(shift ? play.shown : { cars: play.shown.cars }) } as World | ExpressWorld : shift ?? world;
   sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible');
   view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase');
@@ -497,8 +510,29 @@ const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => 
 hud = new Hud(icons);
 expressHud = new ExpressHud(icons);
 slot = new ItemSlot(view.itemIcons());
-const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); updateRoom(); measureMenu(); sound.music.prepare(cityTune()); });
-new ProfileView(profile, () => { newGame(); updateRoom(); });
+const form = new OptionsForm($('options'), tracks, cities, portraits, (changed) => {
+  // Picking one of the free colours takes the crate colour off.
+  if (changed === 'color' && profile.locker.data.gear.paint) {
+    profile.locker.wear('paint', null);
+    form.dress(profile.locker.data.gear);
+  }
+  newGame();
+  updateRoom();
+  measureMenu();
+  sound.music.prepare(cityTune());
+});
+const garage = new Garage(profile.locker, view, sound, showGear);
+/** After a change of cosmetics or player. */
+function showGear() {
+  form.dress(profile.locker.data.gear);
+  showBalance();
+  if (mode === 'menu') newGame();
+  updateRoom();
+}
+new ProfileView(profile, showGear);
+form.dress(profile.locker.data.gear);
+for (const id of ['opengarage', 'spend']) $(id).onclick = () => garage.open();
+showBalance();
 newGame();
 setMode('menu');
 $('loading').remove();
@@ -510,7 +544,7 @@ if (import.meta.env.DEV) {
   // Test hook: advance without a draw loop, optionally on autopilot.
   Object.assign(window, {
     game: {
-      get world() { return world; }, get shift() { return shift; }, get city() { return city; }, get mode() { return mode; }, get me() { return me; }, get play() { return play; }, get room() { return room; }, frame, startRace, view,
+      get world() { return world; }, get shift() { return shift; }, get city() { return city; }, get mode() { return mode; }, get me() { return me; }, get play() { return play; }, get room() { return room; }, profile, garage, frame, startRace, view,
       run(ticks: number, auto = true, extra: Partial<CarInput> = {}) {
         for (let i = 0; i < ticks; i++) tick({ ...(auto ? shift ? driveCourier(shift, city, 0.8, me) : driveAi(world, me, track, { grip: 0.92, speed: 1, reaction: 10, greed: 1 }) : input.read()), ...extra });
         showHud();

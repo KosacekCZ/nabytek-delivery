@@ -2,6 +2,7 @@ import { CODE_LENGTH, tidyCode } from '../net/peer.ts';
 import { MAX_PLAYERS } from '../net/protocol.ts';
 import type { RoomState } from '../net/room.ts';
 import { CAR_SPECS } from '../sim/config.ts';
+import { worn } from './cosmetics.ts';
 import { $, el, hex } from './hud.ts';
 
 /** Links to a room look like this: …/?room=ABCDE */
@@ -84,7 +85,7 @@ export class RoomPanel {
         return li;
       }
       li.style.setProperty('--car', hex(p.color));
-      li.append(el('span', '', `${p.name}${i === you ? ' (you)' : ''}`), el('small', '', `${CAR_SPECS[p.model].name}${i === 0 ? ', host' : ''}`));
+      li.append(el('span', '', `${p.name}${i === you ? ' (you)' : ''}`), el('small', '', `${worn(p.gear, 'car')?.name ?? CAR_SPECS[p.model].name}${i === 0 ? ', host' : ''}`));
       return li;
     }));
     $('plan').textContent = host ? players.length === 1 ? 'Send your friends the link or the code.' : 'Start when everyone is here.'

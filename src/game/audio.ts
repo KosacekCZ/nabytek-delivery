@@ -178,6 +178,12 @@ export class Sound {
     else this.tone(330, 0.3, 0.25);
   }
 
+  /** Tape tearing and a chord, with more on top for the best finds. */
+  unbox(best: boolean) {
+    this.sweep(2400, 300, 0.22, 0.25, 'sawtooth');
+    [392, 523, 659, 784, ...(best ? [1047, 1319, 1568] : [])].forEach((f, i) => this.tone(f, 0.7, 0.26, 'triangle', 0.12 + i * 0.08));
+  }
+
   fanfare(win: boolean) {
     (win ? [523, 659, 784, 1047] : [440, 523, 587]).forEach((f, i) => this.tone(f, 0.45, 0.35, 'triangle', i * 0.13));
   }

@@ -45,6 +45,22 @@ browser picks the weather for everyone.
   `src/render/weather.ts`.
 - In the dev build, `game.startRace(false, 'snow')` in the console forces it.
 
+## Money, crates and cosmetics
+
+The money of every finished game, in both modes and with friends, goes to the player's garage. A cardboard crate costs 20 000 Kč
+and holds one item. The chances are 55 % for a colour, 25 % for rims, 15 % for a nitro flame or a trail and 5 % for a special
+vehicle; within these every item is equally likely. An item the player already has pays back 4 000, 6 000, 10 000 or 20 000 Kč.
+Items are only for show: a special vehicle drives like the van picked on the title screen.
+
+- `src/game/cosmetics.ts`: price, chances and the list of items. Ids are places in the lists and are saved in browsers, so add at
+  the end and never reorder. A new special vehicle also needs a body in `src/render/specialCars.ts`, a new rim a style in `rims.ts`.
+- `src/game/locker.ts`: what a player has. It keeps the money earned per device and every crate ever opened. Both only grow, and
+  the balance and items follow from them, so merging an old profile code neither loses nor duplicates anything. Crates are
+  saved before their animation starts.
+- `src/game/garage.ts` is the window, `src/render/unboxing.ts` the animation, `src/render/trail.ts` the trails.
+
+Other players see your items: their ids travel once, with your name and vehicle. They are checked to exist, not to be owned.
+
 ## Layout
 
 - `src/sim/`: the race itself. Fixed 60 Hz, no DOM or Three.js, state is plain JSON.

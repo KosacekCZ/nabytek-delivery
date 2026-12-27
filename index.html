@@ -81,7 +81,7 @@
   <div class="scroll">
     <p class="rules" data-for="race">First to each Dovážka sells their load. Most money wins.</p>
     <p class="rules" data-for="express">Load an order, follow the arrow, beat the clock.</p>
-    <button type="button" id="friends">Play with friends</button>
+    <div class="extras"><button type="button" id="friends">Play with friends</button><button type="button" id="opengarage">Garage <b id="balance"></b></button></div>
     <section id="meet" aria-label="Play with friends" hidden>
       <button type="button" id="create">Create a room</button>
       <label>Room code <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
@@ -107,6 +107,7 @@
   <div><dt>M</dt><dd>Mute</dd></div>
 </dl>
 
+<dialog id="garage" aria-label="Garage"></dialog>
 <dialog id="profile" aria-label="Player profile"></dialog>
 
 <section id="paused" class="card">
@@ -126,6 +127,7 @@
     <div id="sales"></div>
   </div>
   <p id="best"></p>
+  <p id="banked"><span></span> <button type="button" id="spend">Open a crate</button></p>
   <div class="pair"><button id="again" class="go">Play again</button><button id="setup">Change setup</button></div>
 </section>
 <script type="module" src="/src/main.ts"></script>

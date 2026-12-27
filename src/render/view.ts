@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import { COSMETICS, worn, type Cosmetic } from '../game/cosmetics.ts';
 import { angleDiff, forwardSpeed, type CarState } from '../sim/car.ts';
-import { CAR_SPECS } from '../sim/config.ts';
 import { cityField, trackField } from '../sim/field.ts';
 import { ITEM } from '../sim/items.ts';
 import type { Track } from '../sim/track.ts';
@@ -9,7 +9,8 @@ import type { ExpressCar, ExpressWorld } from '../sim/express.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
 import type { Weather } from '../sim/weather.ts';
 import type { World } from '../sim/world.ts';
-import { CarModel } from './carModel.ts';
+import type { CarModel } from './carModel.ts';
+import { carFor } from './driverCar.ts';
 import { Character } from './character.ts';
 import { DeliveryView } from './deliveryView.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
@@ -20,8 +21,11 @@ import { itemModels, ItemsView } from './itemsView.ts';
 import { buildOpenCity } from './openCity.ts';
 import { themeFor, type Theme } from './themes.ts';
 import { Falling, weatherSurfaces } from './weather.ts';
+import { Trail } from './trail.ts';
+import { crateModel, Unboxing, wheelModel } from './unboxing.ts';
 
 const SMOKE = 0xeef1f4;
+const rear = new THREE.Vector3(), across = new THREE.Vector3();
 
 /** What the last tick started from, for blending between ticks. */
 export interface Before { cars: CarState[]; traffic: TrafficCar[] }
@@ -36,6 +40,8 @@ export class View {
   private sun!: THREE.DirectionalLight;
   private dust = new THREE.Color();
   private models: CarModel[] = [];
+  /** Coloured trails, for the vehicles that have one. */
+  private trails: (Trail | undefined)[] = [];
   /** The player's driver, standing by the car on the title screen. */
   private host?: Character;
   private lastSpeed: number[] = [];
@@ -47,6 +53,7 @@ export class View {
   private items!: ItemsView;
   /** Set when it rains or snows. */
   private falling?: Falling;
+  private crate?: Unboxing;
   private animateScenery!: (t: number) => void;
   /** The heading the camera looks along. */
   yaw = 0;
@@ -86,6 +93,40 @@ export class View {
   /** Pictures of each of ITEMS, like the products. */
   itemIcons(size = 128) {
     return this.pictures(itemModels(), size, [2.2, 2.6, 6.2], [0, 0.95, 0], null);
+  }
+
+  /** Pictures of a closed crate, and by id of the colours, rims and special vehicles in it. */
+  cosmeticIcons(size = 200) {
+    const shown = COSMETICS.filter((c) => c.kind === 'paint' || c.kind === 'rim' || c.kind === 'car'), subjects = shown.map((c) => {
+      if (c.kind === 'rim') return wheelModel(c.model, 1.25, 0.95);
+      const car = carFor({ kind: 'human', name: '', look: 'fringe', color: 0, model: 0, skill: 0, gear: { [c.kind]: c.id } });
+      car.tag.sprite.visible = car.driver.root.visible = false;
+      car.root.scale.setScalar(0.62);
+      car.root.position.y = 0.4;
+      car.root.rotation.y = -0.25;
+      return car.root;
+    });
+    const [crate, ...urls] = this.pictures([crateModel(1.1).root, ...subjects], size, [3.6, 3.1, 5.6], [0, 0.95, 0], null);
+    return { crate, items: new Map(shown.map((c, i) => [c.id, urls[i]])) };
+  }
+
+  /** Play the opening of a crate in place of the game. Ends with `closeCrate`. */
+  openCrate(item: Cosmetic, on: Pick<Unboxing, 'onCue'>) {
+    this.closeCrate();
+    this.crate = new Unboxing(item, this.calm);
+    this.crate.onCue = on.onCue;
+  }
+  skipCrate() { this.crate?.skip(); }
+  closeCrate() {
+    this.crate?.dispose();
+    this.crate = undefined;
+  }
+  /** Draws the crate being opened. Returns false if there is none. */
+  renderCrate(dt: number) {
+    if (!this.crate) return false;
+    this.crate.update(dt);
+    this.crate.render(this.renderer, this.camera.aspect);
+    return true;
   }
 
   private pictures(subjects: THREE.Object3D[], size: number, from: [number, number, number], to: [number, number, number], background: number | null) {
@@ -149,6 +190,8 @@ export class View {
     this.host?.dispose();
     this.models.forEach((m) => m.dispose());
     this.models = [];
+    this.trails.forEach((t) => t?.dispose());
+    this.trails = [];
     this.sun.shadow.map?.dispose();
     this.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
@@ -172,8 +215,16 @@ export class View {
   /** Call when a new race or shift starts. `customers` are the looks of the people who order. */
   reset(world: World | ExpressWorld, focus: number, customers: string[] = []) {
     for (const m of this.models) m.dispose();
-    this.models = world.drivers.map((d) => new CarModel(CAR_SPECS[d.model].id, d.color, d.look, d.name.replace(' (you)', ''), this.theme.night));
+    this.models = world.drivers.map((d) => carFor(d, this.theme.night));
     this.models.forEach((m) => this.scene.add(m.root));
+    this.trails.forEach((t) => t?.dispose());
+    this.trails = world.drivers.map((d) => {
+      const item = worn(d.gear, 'trail');
+      if (!item) return undefined;
+      const trail = new Trail(item.value);
+      this.scene.add(trail.mesh);
+      return trail;
+    });
     this.host?.dispose();
     this.host = new Character(world.drivers[focus].look, false);
     this.scene.add(this.host.root);
@@ -258,6 +309,7 @@ export class View {
     const v = forwardSpeed(b), accel = (v - this.lastSpeed[i]) / dt;
     this.lastSpeed[i] = v;
     const grip = Math.min(1, Math.abs(v) / 20);
+    this.trails[i]?.update(rear.set(x - fx * 1.6, y, z - fz * 1.6), across.set(-fz, 0, fx), Math.hypot(b.vx, b.vz), dt);
     m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting, b.turbo > 0);
 
     const flying = b.hop > 0 || air && (b as ExpressCar).air > 0, sliding = !flying && (Math.abs(b.slip) > 5 || b.spin > 0) && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6, { weather } = this.theme;

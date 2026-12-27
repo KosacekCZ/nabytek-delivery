@@ -1,66 +1,13 @@
 import * as THREE from 'three';
+import { BLACK, both, CHROME, frontPane, loft, sidePane, type Body } from './carParts.ts';
 import { Character } from './character.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
 import { headlightGlow } from './headlights.ts';
 import { LOGO_ASPECT, logoMaterial } from './logo.ts';
 import { NameTag } from './nameTag.ts';
-
-/** Cross-section of the shell: half widths at sill, waist and top, with their heights. */
-type Section = [z: number, sill: number, waist: number, top: number, y0: number, y1: number, y2: number];
-
-function loft(sections: Section[], color: THREE.ColorRepresentation) {
-  const rings = sections.map(([z, sill, waist, top, y0, y1, y2]) => [
-    [sill, y0, z], [waist, y1, z], [top, y2, z], [-top, y2, z], [-waist, y1, z], [-sill, y0, z],
-  ]);
-  const pos: number[] = [];
-  const tri = (...p: number[][]) => p.forEach((q) => pos.push(...q));
-  for (let i = 0; i + 1 < rings.length; i++) {
-    const a = rings[i], b = rings[i + 1];
-    for (let j = 0; j < 6; j++) {
-      const k = (j + 1) % 6;
-      tri(a[j], a[k], b[k]);
-      tri(a[j], b[k], b[j]);
-    }
-  }
-  const back = rings[0], front = rings[rings.length - 1];
-  for (let j = 1; j < 5; j++) {
-    tri(back[0], back[j + 1], back[j]);
-    tri(front[0], front[j], front[j + 1]);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return tint(g, color);
-}
-
-interface Body {
-  /** Front pair then rear pair: x, z, radius and width. */
-  wheels: { front: Wheel; rear: Wheel };
-  /** Height of exhausts, and their distance from the centre. */
-  exhaust: [x: number, y: number, z: number];
-  tail: { x: number; y: number; z: number; w: number; h: number };
-  lamp: { x: number; y: number; z: number; w: number; h: number; round?: boolean };
-  /** Height of the logo's middle, and the shell options it has to follow. */
-  logo: { y: number; tall: number; up?: number; cap?: boolean };
-  paint(base: THREE.Color, dark: THREE.Color, stripe: THREE.ColorRepresentation): THREE.BufferGeometry[];
-  trim(): THREE.BufferGeometry[];
-  glass: THREE.BufferGeometry[];
-  /** Where the first row of cargo stands on the roof. */
-  cargo: { y: number; z: number };
-  /** Roof opening the driver looks out of. */
-  hatch: { y: number; z: number };
-}
-interface Wheel { x: number; z: number; r: number; w: number }
-
-const BLACK = 0x1b1d21;
-const both = (make: (side: number) => THREE.BufferGeometry) => [make(1), make(-1)];
-
-/** Flat window or panel, `lean` tipping its top inwards on the sides or backwards at the front. */
-const sidePane = (s: number, x: number, y: number, z: number, h: number, len: number, lean: number, c: THREE.ColorRepresentation = 0xffffff) =>
-  box(0.04, h, len, 0, 0, 0, c).rotateZ(s * lean).translate(s * x, y, z);
-const frontPane = (w: number, h: number, x: number, y: number, z: number, lean: number) =>
-  box(w, h, 0.04, 0, 0, 0, 0xffffff).rotateX(-lean).translate(x, y, z);
+import { wheelGeometry } from './rims.ts';
+import { SPECIAL_BODIES } from './specialCars.ts';
 
 /**
  * The shell every vehicle shares. `up` lifts it on its suspension, `tall` raises the roof, and `cap` paints
@@ -90,9 +37,7 @@ const vanGlass = (up = 0) => [
 const rack = (y: number, c: number) => [
   ...[-1.95, -1.4, -0.85, -0.3].map((z) => box(1.7, 0.06, 0.07, 0, y, z, c)), ...both((s) => box(0.06, 0.12, 1.75, s * 0.82, y + 0.04, -1.13, c)),
 ];
-const CHROME = 0xc9ced6;
-
-/** One entry per CAR_SPECS id: variants of one van. All fill about the same 2.1 x 4.3 m the simulation collides. */
+/** One entry per CAR_SPECS id, all variants of one van, plus the special cars. All fill about the same 2.1 x 4.3 m the simulation collides. */
 const BODIES: Record<string, Body> = {
   // City van: striped, with a black rack
   courier: {
@@ -180,19 +125,16 @@ const BODIES: Record<string, Body> = {
     ],
     glass: vanGlass(0.2),
   },
+  ...SPECIAL_BODIES,
 };
-
-function wheelGeometry({ r, w }: Wheel) {
-  const disc = (radius: number, width: number, sides: number, c: number) =>
-    tint(new THREE.CylinderGeometry(radius, radius, width, sides).rotateZ(Math.PI / 2), c);
-  const parts = [disc(r, w, 18, 0x17181b), disc(r * 0.62, w + 0.015, 12, 0xc9ced6)];
-  for (let i = 0; i < 5; i++) parts.push(box(w + 0.03, r * 0.16, r * 1.08, 0, 0, 0, 0x4b5058).rotateX((i * Math.PI) / 5));
-  return merge(parts);
-}
 
 const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.15 });
 const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
 const glass = new THREE.MeshStandardMaterial({ color: 0x10202c, roughness: 0.08, metalness: 0.6 });
+const clear = new THREE.MeshStandardMaterial({ color: 0x9fc4d4, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
+
+/** Cosmetics from crates. `paint` differs from the driver's colour when someone else in the game has that one. */
+export interface Extras { paint?: number; rim?: string; flame?: number }
 
 export class CarModel {
   readonly root = new THREE.Group();
@@ -202,6 +144,7 @@ export class CarModel {
   private flames: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private travel = 0;
   private cargo = new THREE.Group();
+  private carrier?: THREE.Mesh;
   private loaded = '';
 
   readonly driver: Character;
@@ -209,8 +152,8 @@ export class CarModel {
   /** Roof height, for framing the car. */
   readonly height: number;
 
-  constructor(model: string, color: number, look: string, name: string, private night = false) {
-    const def = BODIES[model], base = new THREE.Color(color);
+  constructor(model: string, color: number, look: string, name: string, private night = false, private extras: Extras = {}) {
+    const def = BODIES[model], base = new THREE.Color(extras.paint ?? color);
     const bright = base.r * 0.3 + base.g * 0.59 + base.b * 0.11 > 0.6;
     const dark = base.clone().multiplyScalar(0.55), stripe = bright ? 0x1b2a3a : 0xf6f3ea;
     const { front, rear } = def.wheels;
@@ -218,16 +161,18 @@ export class CarModel {
     const wells = [front, rear].flatMap((w) => both((s) =>
       tint(new THREE.CylinderGeometry(w.r + 0.08, w.r + 0.08, 0.24, 16).rotateZ(Math.PI / 2).translate(s * (w.x + 0.01), w.r, w.z), 0x0d0e10)));
     const [ex, ey, ez] = def.exhaust;
-    const pipes = both((s) => tint(new THREE.CylinderGeometry(0.08, 0.08, 0.2, 10).rotateX(Math.PI / 2).translate(s * ex, ey, ez), 0x8d9299));
-    const { hatch } = def;
+    const exhausts = def.pipes ?? [1, -1].map((s): [number, number, number, number] => [s * ex, ey, ez, 0.08]);
+    const pipes = exhausts.map(([x, y, z, r]) => tint(new THREE.CylinderGeometry(r, r, 0.2, 10).rotateX(Math.PI / 2).translate(x, y, z), 0x8d9299));
+    const { hatch, seat } = def;
     this.height = hatch.y;
     this.driver = new Character(look, true);
-    this.driver.root.position.set(0, hatch.y + 0.14, hatch.z);
+    if (seat) this.driver.root.position.set(seat.x, seat.y, seat.z);
+    else this.driver.root.position.set(0, hatch.y + 0.14, hatch.z);
     const rim = tint(new THREE.CylinderGeometry(0.42, 0.46, 0.07, 20).translate(0, hatch.y + 0.01, hatch.z), 0x0d0e10);
     this.body.add(this.driver.root);
     const solids = [
       [merge(def.paint(base, dark, stripe)), paint],
-      [merge([...def.trim(), ...wells, ...pipes, rim]), matte],
+      [merge([...def.trim(), ...wells, ...pipes, ...(seat ? [] : [rim])]), matte],
       [merge(def.glass.map((g) => g.clone())), glass],
     ] as const;
     for (const [geo, mat] of solids) {
@@ -236,15 +181,18 @@ export class CarModel {
       m.receiveShadow = true;
       this.body.add(m);
     }
+    if (def.clear) this.body.add(new THREE.Mesh(merge(def.clear.map((g) => g.clone())), clear));
 
     // Logo on both flanks, leaning with the panel. A white van has a dark cap, any other a cream one.
-    const { y, tall, up = 0, cap = false } = def.logo, flank = Math.atan(0.12 / (0.88 + tall));
-    const onLight = cap ? base.r + base.g + base.b <= 2.2 : bright;
-    const ink = onLight ? logoMaterial('#0c111d', '#ffffff') : logoMaterial('#ffffff', '#0c111d');
-    for (const s of [1, -1]) {
-      const w = 1.78, side = new THREE.Mesh(new THREE.PlaneGeometry(w, w / LOGO_ASPECT).rotateY((s * Math.PI) / 2).rotateZ(s * flank), ink);
-      side.position.set(s * (1.02 - (y - up - 1) * Math.tan(flank) + (cap ? 0.03 : 0.014)), y, -1.02);
-      this.body.add(side);
+    if (def.logo) {
+      const { y, tall, up = 0, cap = false } = def.logo, flank = Math.atan(0.12 / (0.88 + tall));
+      const onLight = cap ? base.r + base.g + base.b <= 2.2 : bright;
+      const ink = onLight ? logoMaterial('#0c111d', '#ffffff') : logoMaterial('#ffffff', '#0c111d');
+      for (const s of [1, -1]) {
+        const w = 1.78, side = new THREE.Mesh(new THREE.PlaneGeometry(w, w / LOGO_ASPECT).rotateY((s * Math.PI) / 2).rotateZ(s * flank), ink);
+        side.position.set(s * (1.02 - (y - up - 1) * Math.tan(flank) + (cap ? 0.03 : 0.014)), y, -1.02);
+        this.body.add(side);
+      }
     }
 
     this.tag = new NameTag(name, color);
@@ -252,26 +200,44 @@ export class CarModel {
     this.root.add(this.tag.sprite);
 
     const headlight = new THREE.MeshBasicMaterial({ color: 0xfff6d5 });
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.85, depthWrite: false,
+      // Added light turns pale on a bright road, which would hide a chosen colour.
+      blending: extras.flame === undefined ? THREE.AdditiveBlending : THREE.NormalBlending });
     for (const s of [1, -1]) {
       const { lamp, tail } = def;
-      const l = new THREE.Mesh(lamp.round ? new THREE.CylinderGeometry(lamp.w / 2, lamp.w / 2, 0.12, 20).rotateX(Math.PI / 2) : new THREE.BoxGeometry(lamp.w, lamp.h, 0.12), headlight);
-      l.position.set(s * lamp.x, lamp.y, lamp.z);
-      l.rotation.y = s * 0.2;
-      const t = new THREE.Mesh(new THREE.BoxGeometry(tail.w, tail.h, 0.06), this.brakeLight);
-      t.position.set(s * tail.x, tail.y, tail.z);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.15, 1.3, 10).rotateX(-Math.PI / 2).translate(0, 0, -0.65), flameMat);
-      flame.position.set(s * ex, ey, ez - 0.05);
+      if (lamp) {
+        const l = new THREE.Mesh(lamp.round ? new THREE.CylinderGeometry(lamp.w / 2, lamp.w / 2, 0.12, 20).rotateX(Math.PI / 2) : new THREE.BoxGeometry(lamp.w, lamp.h, 0.12), headlight);
+        l.position.set(s * lamp.x, lamp.y, lamp.z);
+        l.rotation.y = s * 0.2;
+        this.body.add(l);
+      }
+      if (tail) {
+        const t = new THREE.Mesh(new THREE.BoxGeometry(tail.w, tail.h, 0.06), this.brakeLight);
+        t.position.set(s * tail.x, tail.y, tail.z);
+        this.body.add(t);
+      }
+    }
+    if (def.lamps) this.body.add(new THREE.Mesh(merge(def.lamps.map((g) => g.clone())), headlight));
+    if (def.tails) this.body.add(new THREE.Mesh(merge(def.tails.map((g) => g.clone())), this.brakeLight));
+    for (const [x, y, z, r] of exhausts) {
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(r * 1.875, 1.3, 10).rotateX(-Math.PI / 2).translate(0, 0, -0.65), flameMat);
+      flame.position.set(x, y, z - 0.05);
       flame.visible = false;
       this.flames.push(flame);
-      this.body.add(l, t, flame);
+      this.body.add(flame);
     }
     if (night) this.root.add(headlightGlow());
     this.cargo.position.set(0, def.cargo.y, def.cargo.z);
     this.body.add(this.cargo);
+    if (def.carrier) {
+      this.carrier = new THREE.Mesh(merge(def.carrier.map((g) => g.clone())), matte);
+      this.carrier.castShadow = true;
+      this.carrier.visible = false;
+      this.body.add(this.carrier);
+    }
     this.root.add(this.body);
     for (const w of [front, rear]) {
-      const geo = wheelGeometry(w);
+      const geo = wheelGeometry(w, extras.rim, def.rim);
       for (const s of [1, -1]) {
         const pivot = new THREE.Group(), wheel = new THREE.Mesh(geo, matte);
         pivot.position.set(s * w.x, w.r, w.z);
@@ -289,6 +255,7 @@ export class CarModel {
     if (key === this.loaded) return;
     this.loaded = key;
     this.cargo.clear();
+    if (this.carrier) this.carrier.visible = load.length > 0;
     // Tall pieces go to the back of each layer, where they hide less of the driver.
     const height = (kind: number) => {
       furniture[kind].computeBoundingBox();
@@ -329,7 +296,7 @@ export class CarModel {
       f.visible = boosting || turbo;
       const fat = turbo ? 1.8 : 1;
       f.scale.set(fat, fat, (turbo ? 2 : 0.75) + Math.random() * 0.6);
-      f.material.color.setHex(turbo ? 0xff8a2b : 0x7fe9ff);
+      f.material.color.setHex(this.extras.flame ?? (turbo ? 0xff8a2b : 0x7fe9ff));
     }
   }
 }

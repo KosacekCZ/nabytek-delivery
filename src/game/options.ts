@@ -3,7 +3,8 @@ import type { City } from '../sim/city.ts';
 import { CLOCK_CHOICES } from '../sim/express.ts';
 import { MAPS } from '../sim/maps.ts';
 import type { Track } from '../sim/track.ts';
-import { deliveries } from './hud.ts';
+import { worn, type Gear } from './cosmetics.ts';
+import { deliveries, el } from './hud.ts';
 import { PEOPLE } from './people.ts';
 
 export type Game = 'race' | 'express';
@@ -26,7 +27,7 @@ const MOST_SPACE = Math.max(...CAR_SPECS.map((c) => c.capacity));
 export class OptionsForm {
   value: Options;
 
-  constructor(private root: HTMLElement, private tracks: Track[], cities: City[], portraits: string[], onChange: (o: Options) => void) {
+  constructor(private root: HTMLElement, private tracks: Track[], cities: City[], portraits: string[], onChange: (changed: string) => void) {
     this.value = load(tracks);
     const v = this.value;
     root.innerHTML = [
@@ -47,7 +48,7 @@ export class OptionsForm {
       // In a friend's room `value` also holds what they chose, which is not for keeping.
       try { localStorage.setItem(KEY, JSON.stringify({ ...load(tracks), ...change })); } catch { /* storage blocked */ }
       this.showStats();
-      onChange(this.value);
+      onChange(name);
     });
   }
 
@@ -59,6 +60,19 @@ export class OptionsForm {
       if (input) input.checked = true;
     }
     this.showStats();
+  }
+
+  /** Say what the player wears from crates, as it goes over the choices here. */
+  dress(gear: Gear) {
+    const car = worn(gear, 'car'), paint = worn(gear, 'paint');
+    const note = (name: string, title: string, text: string) => {
+      this.root.querySelector(`.${name} legend`)!.replaceChildren(title, ...(text ? [el('small', '', text)] : []));
+    };
+    note('car', 'Vehicle', car ? `Looks like ${car.name}, drives like the one picked here` : '');
+    note('color', 'Colour', paint ? `${paint.name}, from your garage` : car ? `${car.name} has its own` : '');
+    // A special vehicle is repainted in the garage only.
+    this.root.querySelector<HTMLFieldSetElement>('.color')!.disabled = !!car;
+    for (const input of this.root.querySelectorAll<HTMLInputElement>('input[name=color]')) input.checked = !car && !paint && Number(input.value) === this.value.color;
   }
 
   /** Back to this player's own choices. */
