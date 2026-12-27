@@ -29,7 +29,7 @@ In both modes, drive through a bubble to pick up an item and press E (or its but
 
 - Banana peel: whoever hits it spins round. Engine oil: a puddle that takes the grip away and stays.
 - Super nitro: 2.5 seconds, faster than the boost and free of it.
-- Barricade: stops slow vans and costs fast ones most of their speed. Stone figure: a solid object that slides, topples and rolls when hit.
+- Barricade: stops slow vans and costs fast ones most of their speed. Dekorace: a stone figure, a solid object that slides, topples and rolls when hit.
 - Lamp posts fall over. Fire hydrants throw the van that breaks them about 2 m up. Both are back after a minute.
 
 Everything is put down behind the van. In a race the computer drivers use items too. In Express, traffic slips on them and queues behind barricades.
@@ -83,6 +83,8 @@ Other players see your items: their ids travel once, with your name and vehicle.
   `src/render/itemsView.ts`. How the computer uses them: `itemNow` in `src/sim/ai.ts`.
 - Express rules and balance: `EXPRESS` in `src/sim/express.ts`. Street plans: `src/sim/layouts.ts`, as named
   junctions and the streets between them, with roundabouts, open blocks and the river. `src/sim/city.ts` turns a plan into streets, ramps, stops and routes. Traffic: `src/sim/traffic.ts`. Drawing: `src/render/openCity.ts` (static) and `expressView.ts` (moving).
+- Ad posters: pictures in `src/render/posters/`, listed in `src/render/posters.ts`. Those on houses are placed by `houseBuilder` in
+  `city.ts`, the billboards along race tracks by `buildTrackside` in `environment.ts`.
 - Race maps: street corners, roundabouts and cobbles in `src/sim/maps.ts`, colours by day and night in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`,
   the river and bridges in `water.ts`, the middles of roundabouts in `roundabout.ts`.
 

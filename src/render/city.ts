@@ -122,9 +122,10 @@ function gable(w: number, d: number, h: number, y: number, color: number) {
 type House = (x: number, z: number, turn: number, w: number, d: number, floors: number, street: boolean) => void;
 
 /** Returns a function that adds a house to `chunks`. */
-export function houseBuilder({ track, theme }: Site, chunks: Chunks, r: () => number): House {
+export function houseBuilder({ track, theme, posters }: Site, chunks: Chunks, r: () => number): House {
   const { walls, roofs, pitched } = theme.buildings;
   const pick = <T,>(list: T[]) => list[Math.floor(r() * list.length)];
+  let since = 0;
   const place = (x: number, z: number, turn: number) =>
     new THREE.Matrix4().makeRotationY(turn).setPosition(x, track.height(x, z) - 0.2, z);
 
@@ -148,6 +149,11 @@ export function houseBuilder({ track, theme }: Site, chunks: Chunks, r: () => nu
       if (theme.night) chunks.light(m, [glass]);
       else parts.push(glass);
       parts.push(box(w * 0.84, 0.12, 1.5, 0, 0, 0, awning).rotateX(0.32).translate(0, base + 2.75, d / 2 + 0.7), box(1.2, 2.3, 0.16, w * 0.2, base + 1.1, d / 2 + 0.06, 0x5d3b26));
+      // Every few houses an ad, by turns flat on the front and sticking out over the pavement
+      if (++since % 3 === 0 && !posters.near(x, z, 16)) {
+        if (since % 2) posters.onHouse(m, w, d / 2, base + FLOOR + 0.6, top - 0.4);
+        else posters.sign(m, d / 2, base + FLOOR + 0.7);
+      }
     }
     chunks.solid(m, parts);
   };
@@ -179,7 +185,7 @@ export function buildCity(site: Site) {
   // Street trees on the pavement
   for (let s = 14, i = 0; s < track.length; s += 23, i++) {
     const p = track.pose(s, (i % 2 ? 1 : -1) * 13.6);
-    if (distance(p.x, p.z) > 13 && dry(site, p.x, p.z, 3)) trees.push({ x: p.x, z: p.z, size: 0.62 + r() * 0.2 });
+    if (distance(p.x, p.z) > 13 && !site.posters.near(p.x, p.z, 10) && dry(site, p.x, p.z, 3)) trees.push({ x: p.x, z: p.z, size: 0.62 + r() * 0.2 });
   }
   plantTrees(site, trees);
   return buildLandmarks(site);

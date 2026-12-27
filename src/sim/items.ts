@@ -11,7 +11,7 @@ export const ITEMS = [
   { id: 'oil', name: 'Engine oil', weight: 9 },
   { id: 'nitro', name: 'Super nitro', weight: 11 },
   { id: 'barricade', name: 'Barricade', weight: 8 },
-  { id: 'stone', name: 'Stone figure', weight: 9 },
+  { id: 'stone', name: 'Dekorace', weight: 9 },
 ] as const;
 export const [BANANA, OIL, NITRO, BARRICADE, STONE] = ITEMS.map((_, i) => i);
 

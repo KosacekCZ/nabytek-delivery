@@ -4,6 +4,7 @@ import type { River } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { buildCity } from './city.ts';
 import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
+import { Posters } from './posters.ts';
 import { buildIslands } from './roundabout.ts';
 import type { Theme } from './themes.ts';
 import { asRoad } from './weather.ts';
@@ -14,7 +15,7 @@ export type Surface = (x: number, z: number) => number;
 export type Ground = (x: number, z: number, dist: number) => THREE.Color;
 /** A road that scenery is placed along: a race track, or the outer streets of the open city. */
 export type Road = Pick<Track, 'map' | 'length' | 'pose' | 'height'>;
-export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds; river?: River }
+export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds; river?: River; posters: Posters }
 export interface Bounds { x0: number; x1: number; z0: number; z1: number; cx: number; cz: number }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -60,7 +61,7 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, theme: Theme,
   };
   const { river } = track.map, sides = sideStreets(track);
   const surface: Surface = (x, z) => track.height(x, z) + (river ? riverBed(river.bank(x, z)) : 0);
-  const site: Site = { scene, track, theme, distance, surface, ground: groundColor(theme), bounds, river };
+  const site: Site = { scene, track, theme, distance, surface, ground: groundColor(theme), bounds, river, posters: new Posters() };
 
   scene.fog = new THREE.Fog(theme.sky.horizon, ...theme.fog);
   buildSky(site);
@@ -70,7 +71,9 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, theme: Theme,
   buildRounds(site, track, sides);
   buildBridge(site, track.length, (s, d) => track.pose(s, d), TRACK.wall + 1.2, true);
   buildTrackside(site, track);
-  return buildCity(site);
+  const animate = buildCity(site);
+  site.posters.build(scene, theme);
+  return animate;
 }
 
 interface SideStreet { from: { x: number; z: number }; to: { x: number; z: number } }
@@ -371,7 +374,8 @@ export function anchor(track: Road, s: number, d: number) {
   return g;
 }
 
-function buildTrackside({ scene, theme }: Site, track: Track) {
+function buildTrackside(site: Site, track: Track) {
+  const { scene, theme, posters } = site;
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), [main, accent, third] = theme.wall;
   const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
   const solid = (parts: THREE.BufferGeometry[]) => {
@@ -411,15 +415,13 @@ function buildTrackside({ scene, theme }: Site, track: Track) {
   }
   scene.add(solid(chevrons));
 
-  const ads: [string, string, string][] = [['NÁBYTEK.CZ', '#e23222', '#fff6df'], ['KVALITNÍ NÁBYTEK', '#1d4f9c', '#ffffff'], ['NÁBYTEK.CZ', '#ffc928', '#09283a']];
-  for (let i = 0; i < 12; i++) {
-    const s = ((i + 0.45) / 12) * track.length, side = i % 2 ? 1 : -1;
+  // Billboards on the straights, turned back towards oncoming cars and in to the road
+  const count = Math.round(track.length / 170);
+  for (let i = 0; i < count; i++) {
+    const s = ((i + 0.45) / count) * track.length, side = i % 2 ? 1 : -1, wide = i % 4 < 2;
     if (Math.abs(track.at(Math.round(s / track.step)).k) > 0.004 || track.onRound(s, 6)) continue;
-    const g = anchor(track, s, side * 14.6), [text, bg, fg] = ads[i % ads.length], sign = banner(text, bg, fg, 8, 2.4, theme.night);
-    sign.position.set(0, 4.9, 0);
-    g.add(sign, solid([box(8.3, 2.7, 0.24, 0, 4.9, -0.16, 0xf7f5ee), box(0.35, 4.2, 0.35, 0, 1.6, -0.2, 0x6c747c)]));
-    // Face back towards oncoming cars, angled in to the road.
-    g.rotation.y += Math.PI + side * 0.5;
-    scene.add(g);
+    const { x, z, heading } = track.pose(s, side * 13.4);
+    if (!dry(site, x, z, 3)) continue;
+    posters.billboard(m.makeRotationY(heading + Math.PI + side * (wide ? 0.7 : 0.5)).setPosition(x, track.height(x, z), z), wide);
   }
 }

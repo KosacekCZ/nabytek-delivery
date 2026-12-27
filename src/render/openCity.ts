@@ -3,6 +3,7 @@ import { RAMP, STREET, type City } from '../sim/city.ts';
 import { buildBlocks, buildLandmarks, Chunks, houseBuilder, instanced, plantTrees, type Tree } from './city.ts';
 import { banner, buildSky, buildTerrain, dry, groundColor, type Road, type Site } from './environment.ts';
 import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
+import { Posters } from './posters.ts';
 import { buildIslands } from './roundabout.ts';
 import type { Theme } from './themes.ts';
 import { buildBridge, buildRiver, riverBed } from './water.ts';
@@ -25,7 +26,7 @@ export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
   const { river } = city.layout;
   const site: Site = {
     scene, track: outerStreets(city), theme, distance: city.distance, river, surface: (x, z) => city.height(x, z) + (river ? riverBed(river.bank(x, z)) : 0), ground: groundColor(theme),
-    bounds: { x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 },
+    posters: new Posters(), bounds: { x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2 },
   };
   scene.fog = new THREE.Fog(theme.sky.horizon, ...theme.fog);
   buildSky(site);
@@ -47,6 +48,7 @@ export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
   plantTrees(site, [...trees, ...avenue]);
   city.obstacles.forEach((o) => { if (o.kind === 'fountain') buildFountain(site, o.x, o.z); });
   buildSolids(site, city);
+  site.posters.build(scene, theme);
   return animate;
 }
 
@@ -240,7 +242,7 @@ function avenueTrees(site: Site, city: City, lots: Lot[]) {
     if (kind !== 'avenue') return;
     for (const side of [1, -1]) for (let s = 16; s < length - 12; s += 13) {
       const p = city.at(i, s, side * (wall + 3));
-      if (city.distance(p.x, p.z) < STREET.wall + 2 || !dry(site, p.x, p.z, 4) || lots.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < l.d / 2 + 1)) continue;
+      if (city.distance(p.x, p.z) < STREET.wall + 2 || !dry(site, p.x, p.z, 4) || site.posters.near(p.x, p.z, 11) || lots.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < l.d / 2 + 1)) continue;
       trees.push({ ...p, size: 0.8 + ((s * 7 + i) % 5) * 0.06 });
     }
   });
