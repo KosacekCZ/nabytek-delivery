@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BLACK, both, CHROME, frontPane, loft, sidePane, type Body } from './carParts.ts';
-import { Character } from './character.ts';
+import { Character, type Worn } from './character.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
 import { headlightGlow } from './headlights.ts';
@@ -134,7 +134,7 @@ const glass = new THREE.MeshStandardMaterial({ color: 0x10202c, roughness: 0.08,
 const clear = new THREE.MeshStandardMaterial({ color: 0x9fc4d4, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
 
 /** Cosmetics from crates. `paint` differs from the driver's colour when someone else in the game has that one. */
-export interface Extras { paint?: number; rim?: string; flame?: number }
+export interface Extras extends Worn { paint?: number; rim?: string; flame?: number }
 
 export class CarModel {
   readonly root = new THREE.Group();
@@ -165,7 +165,7 @@ export class CarModel {
     const pipes = exhausts.map(([x, y, z, r]) => tint(new THREE.CylinderGeometry(r, r, 0.2, 10).rotateX(Math.PI / 2).translate(x, y, z), 0x8d9299));
     const { hatch, seat } = def;
     this.height = hatch.y;
-    this.driver = new Character(look, true);
+    this.driver = new Character(look, true, extras);
     if (seat) this.driver.root.position.set(seat.x, seat.y, seat.z);
     else this.driver.root.position.set(0, hatch.y + 0.14, hatch.z);
     const rim = tint(new THREE.CylinderGeometry(0.42, 0.46, 0.07, 20).translate(0, hatch.y + 0.01, hatch.z), 0x0d0e10);

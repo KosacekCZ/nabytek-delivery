@@ -4,7 +4,7 @@ import { COSMETICS, CRATE_PRICE, KINDS, RARITIES, type Cosmetic, type Kind } fro
 import { $, el, formatMoney, hex } from './hud.ts';
 import type { Locker, Opening } from './locker.ts';
 
-const KIND_NAMES: Record<Kind, string> = { car: 'Special vehicle', paint: 'Colour', rim: 'Rims', flame: 'Nitro flame', trail: 'Trail' };
+const KIND_NAMES: Record<Kind, string> = { car: 'Special vehicle', paint: 'Colour', rim: 'Rims', flame: 'Nitro flame', trail: 'Trail', hat: 'Hat', glasses: 'Glasses' };
 
 /** The window where crates are opened and their contents put on. */
 export class Garage {

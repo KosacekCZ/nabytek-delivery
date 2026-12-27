@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { RARITIES, type Cosmetic } from '../game/cosmetics.ts';
+import { RARITIES, type Cosmetic, type Kind } from '../game/cosmetics.ts';
+import { accessoryModel } from './accessories.ts';
 import { carFor } from './driverCar.ts';
 import type { CarModel } from './carModel.ts';
 import { random } from './geo.ts';
@@ -169,6 +170,7 @@ export class Unboxing {
   private build() {
     const { subject, item } = this, { kind } = subject;
     if (kind === 'rim') return void item.add(wheelModel(subject.model, 0.72, 0));
+    if (kind === 'hat' || kind === 'glasses') return void item.add(accessoryModel(kind, subject.model, 0.95));
     this.car = carFor({ kind: 'human', name: '', look: 'fringe', color: 0xf1f3f4, model: 0, skill: 0, gear: { [kind]: subject.id } });
     this.car.tag.sprite.visible = this.car.driver.root.visible = false;
     if (kind === 'trail') {
@@ -262,7 +264,7 @@ export class Unboxing {
     }
     item.scale.setScalar(Math.max(0.01, grown));
     // Flames are at the back, so show that side first.
-    item.rotation.y = turn + (kind === 'flame' ? 2.4 : kind === 'rim' ? 0.45 : -0.75);
+    item.rotation.y = turn + (({ flame: 2.4, rim: 0.45, hat: -0.35, glasses: -0.35 } as Partial<Record<Kind, number>>)[kind] ?? -0.75);
     car?.animate(dt, kind === 'flame' ? 12 : 0, 0, 0, 0, false, false, kind === 'flame');
   }
 

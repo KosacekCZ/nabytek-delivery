@@ -1,7 +1,7 @@
 /** Everything a crate can hold. Items are only for show and never change how a vehicle drives. */
 export const CRATE_PRICE = 50000;
 
-export type Kind = 'paint' | 'rim' | 'flame' | 'trail' | 'car';
+export type Kind = 'paint' | 'rim' | 'flame' | 'trail' | 'car' | 'hat' | 'glasses';
 export interface Rarity { name: string; color: number; chance: number; /** Share of the crate's price paid back for a piece already owned. */ refund: number }
 /** Chances are in percent and add up to 100. */
 export const RARITIES = {
@@ -12,7 +12,7 @@ export const RARITIES = {
 } satisfies Record<string, Rarity>;
 export type RarityId = keyof typeof RARITIES;
 
-/** `value` is a colour, or null for a rainbow. `model` names a rim style or a car body. */
+/** `value` is a colour, or null for a rainbow. `model` names a rim style, a car body, a hat or glasses. */
 export interface Cosmetic { id: string; kind: Kind; name: string; rarity: RarityId; value: number | null; model: string }
 
 export const KINDS: Record<Kind, { title: string; letter: string; rarity: RarityId }> = {
@@ -21,6 +21,8 @@ export const KINDS: Record<Kind, { title: string; letter: string; rarity: Rarity
   rim: { title: 'Rims', letter: 'r', rarity: 'uncommon' },
   flame: { title: 'Nitro flames', letter: 'f', rarity: 'rare' },
   trail: { title: 'Trails', letter: 't', rarity: 'rare' },
+  hat: { title: 'Hats', letter: 'h', rarity: 'uncommon' },
+  glasses: { title: 'Glasses', letter: 'g', rarity: 'uncommon' },
 };
 
 type Row = [name: string, value: number | null, model?: string];
@@ -43,6 +45,14 @@ const LISTS: Record<Kind, Row[]> = {
     ['Azure', 0x1a9cff], ['Blue', 0x2448ff], ['Indigo', 0x5a28ff], ['Violet', 0x9a2cff], ['Magenta', 0xf01cff], ['Pink', 0xff4fa8], ['Rose', 0xff8f9c], ['White', 0xf4f8ff],
   ],
   trail: [['Red', 0xff2d2d], ['Orange', 0xff8a1c], ['Gold', 0xffd21c], ['Lime', 0x8df01c], ['Cyan', 0x1ce4f0], ['Blue', 0x2f6bff], ['Violet', 0xa03cff], ['Rainbow', null]],
+  hat: [
+    ['Courier cap', null, 'cap'], ['Bobble hat', null, 'bobble'], ['Hard hat', null, 'hardhat'], ['Cowboy hat', null, 'cowboy'],
+    ['Top hat', null, 'tophat'], ['Crown', null, 'crown'], ['Traffic cone', null, 'cone'], ['Lampshade', null, 'lampshade'],
+  ],
+  glasses: [
+    ['Aviators', null, 'aviator'], ['Round glasses', null, 'round'], ['Thick frames', null, 'thick'], ['Hearts', null, 'heart'],
+    ['Stars', null, 'star'], ['3D glasses', null, 'cinema'], ['Ski goggles', null, 'goggles'], ['Pixel shades', null, 'pixel'],
+  ],
 };
 
 export const COSMETICS: Cosmetic[] = (Object.keys(KINDS) as Kind[]).flatMap((kind) => LISTS[kind].map(([name, value, model = ''], i) => (

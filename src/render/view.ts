@@ -10,7 +10,8 @@ import type { TrafficCar } from '../sim/traffic.ts';
 import type { Weather } from '../sim/weather.ts';
 import type { World } from '../sim/world.ts';
 import type { CarModel } from './carModel.ts';
-import { carFor } from './driverCar.ts';
+import { carFor, onHead } from './driverCar.ts';
+import { accessoryModel } from './accessories.ts';
 import { Character } from './character.ts';
 import { DeliveryView } from './deliveryView.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
@@ -95,10 +96,16 @@ export class View {
     return this.pictures(itemModels(), size, [2.2, 2.6, 6.2], [0, 0.95, 0], null);
   }
 
-  /** Pictures of a closed crate, and by id of the colours, rims and special vehicles in it. */
+  /** Pictures of a closed crate, and by id of everything in it but flames and trails. */
   cosmeticIcons(size = 200) {
-    const shown = COSMETICS.filter((c) => c.kind === 'paint' || c.kind === 'rim' || c.kind === 'car'), subjects = shown.map((c) => {
+    const shown = COSMETICS.filter((c) => c.kind !== 'flame' && c.kind !== 'trail'), subjects = shown.map((c) => {
       if (c.kind === 'rim') return wheelModel(c.model, 1.25, 0.95);
+      if (c.kind === 'hat' || c.kind === 'glasses') {
+        const thing = accessoryModel(c.kind, c.model, 1.6);
+        thing.position.y = 0.95;
+        thing.rotation.y = 0.42;
+        return thing;
+      }
       const car = carFor({ kind: 'human', name: '', look: 'fringe', color: 0, model: 0, skill: 0, gear: { [c.kind]: c.id } });
       car.tag.sprite.visible = car.driver.root.visible = false;
       car.root.scale.setScalar(0.62);
@@ -226,7 +233,7 @@ export class View {
       return trail;
     });
     this.host?.dispose();
-    this.host = new Character(world.drivers[focus].look, false);
+    this.host = new Character(world.drivers[focus].look, false, onHead(world.drivers[focus]));
     this.scene.add(this.host.root);
     this.lastSpeed = world.cars.map(() => 0);
     this.yaw = world.cars[focus].heading;

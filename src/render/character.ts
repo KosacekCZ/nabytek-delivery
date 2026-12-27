@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { accessoryGeometry, accessoryMaterial, underHat } from './accessories.ts';
 import { box, merge, tint } from './geo.ts';
 
 type V3 = [number, number, number];
@@ -149,7 +150,7 @@ const LOOKS: Record<string, Look> = {
 const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
 const HEAD = 0.34;
 
-function headGeometry(look: Look) {
+function headGeometry(look: Look, hat: boolean) {
   const { skin, hair, brow } = look, blush = new THREE.Color(skin).lerp(new THREE.Color(0xe8705a), 0.22).getHex();
   const parts = [ball([0, 0, 0], [0.88, 1.02, 0.92], skin, [0, 0, 0], 26), ball([0, -0.14, 0.93], [0.11, 0.13, 0.13], blush)];
   for (const s of [1, -1]) {
@@ -167,7 +168,7 @@ function headGeometry(look: Look) {
   } else {
     parts.push(tint(new THREE.TorusGeometry(0.27, 0.024, 6, 16, Math.PI * 0.6).rotateZ(Math.PI * 1.2).translate(0, -0.21, 0.835), 0x9c4a3e));
   }
-  parts.push(...look.head(hair, skin));
+  parts.push(...look.head(hair, skin).map((g) => hat ? underHat(g) : g));
   return merge(parts).scale(HEAD, HEAD, HEAD).translate(0, HEAD * 1.12, 0);
 }
 
@@ -197,15 +198,22 @@ function legGeometry(look: Look) {
   return merge(parts);
 }
 
+/** What a driver has on their head: models of hats and glasses in accessories.ts. */
+export interface Worn { hat?: string; glasses?: string }
+
 /** Cartoon driver with the neck at the origin, facing +z. */
 export class Character {
   static readonly NECK_HEIGHT = 1.19;
   readonly root = new THREE.Group();
   readonly head: THREE.Mesh;
 
-  constructor(id: string, seated: boolean) {
+  constructor(id: string, seated: boolean, worn: Worn = {}) {
     const look = LOOKS[id];
-    this.head = new THREE.Mesh(headGeometry(look), material);
+    this.head = new THREE.Mesh(headGeometry(look, !!worn.hat), material);
+    for (const kind of ['hat', 'glasses'] as const) {
+      const model = worn[kind];
+      if (model) this.head.add(new THREE.Mesh(accessoryGeometry(kind, model).scale(HEAD, HEAD, HEAD).translate(0, HEAD * 1.12, 0), accessoryMaterial));
+    }
     this.root.add(this.head, new THREE.Mesh(torsoGeometry(look, seated), material));
     if (!seated) this.root.add(new THREE.Mesh(legGeometry(look), material));
     this.root.traverse((o) => { o.castShadow = o.receiveShadow = true; });

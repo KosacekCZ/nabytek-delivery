@@ -21,7 +21,7 @@ const things = (p: PlayerProfile) => ({ balance: p.locker.balance, opened: [...p
 
 test('the catalogue is what was ordered', () => {
   const count = (kind: Kind) => COSMETICS.filter((c) => c.kind === kind).length;
-  expect((Object.keys(KINDS) as Kind[]).map((k) => [k, count(k)])).toEqual([['car', 6], ['paint', 16], ['rim', 8], ['flame', 16], ['trail', 8]]);
+  expect((Object.keys(KINDS) as Kind[]).map((k) => [k, count(k)])).toEqual([['car', 6], ['paint', 16], ['rim', 8], ['flame', 16], ['trail', 8], ['hat', 8], ['glasses', 8]]);
   expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(COSMETICS.length);
   expect(Object.values(RARITIES).reduce((s, r) => s + r.chance, 0)).toBe(100);
 });
