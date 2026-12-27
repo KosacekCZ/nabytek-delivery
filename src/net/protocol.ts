@@ -6,10 +6,11 @@ import { stepExpress, type Courier, type ExpressCar, type ExpressEvent, type Exp
 import type { ItemState, Thing } from '../sim/items.ts';
 import type { Track } from '../sim/track.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
+import type { Weather } from '../sim/weather.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 4;
+export const VERSION = 5;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
@@ -21,7 +22,7 @@ export interface Profile { name: string; look: string; color: number; model: num
 export interface Shared { game: 'race' | 'express'; map: string; laps: number; clock: number; difficulty: string }
 
 /** Everything needed to set up the same game on every computer. `you` is the receiver's place in `drivers`. */
-export interface Start { shared: Shared; drivers: Driver[]; you: number; seed: number; night: boolean }
+export interface Start { shared: Shared; drivers: Driver[]; you: number; seed: number; night: boolean; weather: Weather }
 
 export type ToHost =
   | { t: 'hello'; v: number; me: Profile }

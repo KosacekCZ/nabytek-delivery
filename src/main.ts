@@ -26,6 +26,7 @@ import { createExpress, driveCourier, earned, ranking, stepExpress, type Express
 import { BANANA, NITRO, OIL, type ItemEvent } from './sim/items.ts';
 import { MAPS } from './sim/maps.ts';
 import { Track } from './sim/track.ts';
+import { weatherFor, type Weather } from './sim/weather.ts';
 import { createWorld, standings, stepWorld, type Driver, type World } from './sim/world.ts';
 
 const RIVAL_COLORS = [0x1d6fe0, 0xffc21a, 0x12b3a0];
@@ -135,41 +136,42 @@ function buildDrivers(people: Profile[], game: Shared['game']): Driver[] {
 }
 
 /** What to play next, seen by the player at `index` among `people`. */
-function plan(people: Profile[], night: boolean): Start {
+function plan(people: Profile[], night: boolean, weather: Weather): Start {
   const shared = sharedOptions(), drivers = buildDrivers(people, shared.game);
-  return { shared, drivers, you: drivers.length - people.length, seed: Math.floor(Math.random() * 1e6), night };
+  return { shared, drivers, you: drivers.length - people.length, seed: Math.floor(Math.random() * 1e6), night, weather };
 }
 
-/** Set up whichever mode is chosen. The title screen is always by day. */
-function newGame(start = plan([myProfile()], false)) {
+/** Set up whichever mode is chosen. The title screen is always by day, and dry. */
+function newGame(start = plan([myProfile()], false, 'clear')) {
   play = null;
   me = start.you;
+  sound.weather = start.weather;
   if (start.shared.game === 'express') newShift(start);
   else newWorld(start);
 }
 
 /** The colleagues who are not driving are the customers. */
-function newShift({ shared, drivers, seed, night }: Start) {
+function newShift({ shared, drivers, seed, night, weather }: Start) {
   const others = PEOPLE.filter((p) => p.look !== drivers[me].look);
   city = cities.find((c) => c.map.id === shared.map)!;
-  shift = createExpress(city, drivers, shared.clock, seed);
+  shift = createExpress(city, drivers, shared.clock, seed, weather);
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
-  view.load(city, night);
+  view.load(city, night, weather);
   view.reset(shift, me, others.map((p) => p.look));
   expressHud.begin(shift, me, city, others.map((p) => ({ name: p.name, face: portraits[PEOPLE.indexOf(p)] })));
   $('count').textContent = '';
 }
 
-function newWorld({ shared: { map, laps, difficulty }, drivers, night }: Start) {
+function newWorld({ shared: { map, laps, difficulty }, drivers, night, weather }: Start) {
   shift = null;
   track = tracks.find((t) => t.map.id === map)!;
-  world = createWorld(track, drivers.map((d, i) => (i === me ? { ...d, name: `${d.name} (you)` } : d)), laps, DIFFICULTIES.findIndex((d) => d.id === difficulty));
+  world = createWorld(track, drivers.map((d, i) => (i === me ? { ...d, name: `${d.name} (you)` } : d)), laps, DIFFICULTIES.findIndex((d) => d.id === difficulty), weather);
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
   best = room ? null : bestEarnings(map, laps);
   record = false;
-  view.load(track, night);
+  view.load(track, night, weather);
   view.reset(world, me);
   hud.setTrack(track);
   hud.update(world, me, track);
@@ -179,11 +181,11 @@ function newWorld({ shared: { map, laps, difficulty }, drivers, night }: Start) 
 /** Each city has its own tune, in both modes. */
 const cityTune = () => form.value.map as TuneId;
 
-/** Half of all races and shifts are at night. */
-function startRace(night = Math.random() < 0.5) {
+/** Half of all races and shifts are at night. The weather is rolled separately. */
+function startRace(night = Math.random() < 0.5, weather = weatherFor(Math.random())) {
   if (room instanceof GuestRoom) return; // The host starts for everyone.
-  if (!(room instanceof HostRoom)) return begin(plan([myProfile()], night));
-  const host = room, { players } = host.state, start = plan(players, night), { you, ...common } = start;
+  if (!(room instanceof HostRoom)) return begin(plan([myProfile()], night, weather));
+  const host = room, { players } = host.state, start = plan(players, night, weather), { you, ...common } = start;
   host.start(common, players.map((_, i) => you + i));
   begin(start);
   play = new HostPlay(running(), me, (snap) => host.broadcast(snap));
@@ -191,6 +193,7 @@ function startRace(night = Math.random() < 0.5) {
 
 const running = (): Game => (shift ? { kind: 'express', world: shift, level: city } : { kind: 'race', world, level: track });
 
+const FORECAST = { rain: 'Rain: the road is slippery, brake earlier', snow: 'Snow: very little grip, brake much earlier' };
 function begin(start: Start) {
   sound.start();
   newGame(start);
@@ -198,6 +201,7 @@ function begin(start: Start) {
   void sound.music.play(cityTune(), true);
   input.clear();
   setMode('race');
+  if (start.weather !== 'clear') toast(FORECAST[start.weather], true);
   counted = (shift ?? world).raceTick;
   hud.countdown(shift ?? world, sound);
 }
@@ -395,8 +399,10 @@ function keepGoing() {
   lastFrame = now;
 }
 
-function toast(message: string) {
+/** `high` keeps it clear of the panels at the bottom, which are in use during a game. */
+function toast(message: string, high = false) {
   $('toast').textContent = message;
+  $('toast').classList.toggle('high', high);
   $('toast').hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);

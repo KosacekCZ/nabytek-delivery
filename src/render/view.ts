@@ -7,6 +7,7 @@ import type { Track } from '../sim/track.ts';
 import { City } from '../sim/city.ts';
 import type { ExpressCar, ExpressWorld } from '../sim/express.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
+import type { Weather } from '../sim/weather.ts';
 import type { World } from '../sim/world.ts';
 import { CarModel } from './carModel.ts';
 import { Character } from './character.ts';
@@ -18,6 +19,7 @@ import { ExpressView } from './expressView.ts';
 import { itemModels, ItemsView } from './itemsView.ts';
 import { buildOpenCity } from './openCity.ts';
 import { themeFor, type Theme } from './themes.ts';
+import { Falling, weatherSurfaces } from './weather.ts';
 
 const SMOKE = 0xeef1f4;
 
@@ -43,6 +45,8 @@ export class View {
   private delivery?: DeliveryView;
   private express?: ExpressView;
   private items!: ItemsView;
+  /** Set when it rains or snows. */
+  private falling?: Falling;
   private animateScenery!: (t: number) => void;
   /** The heading the camera looks along. */
   yaw = 0;
@@ -105,11 +109,11 @@ export class View {
   }
 
   /** Swap in the scenery for a race track or an open city, by day or night. */
-  load(level: Track | City, night = false) {
-    if (this.level === level && this.theme.night === night) return;
+  load(level: Track | City, night = false, weather: Weather = 'clear') {
+    if (this.level === level && this.theme.night === night && this.theme.weather === weather) return;
     if (this.scene) this.unload();
     this.level = level;
-    const theme = this.theme = themeFor(level.map.id, night);
+    const theme = this.theme = themeFor(level.map.id, night, weather);
     this.scene = new THREE.Scene();
     // Smoke and dust are drawn unlit, so darken them here.
     this.dust.set(theme.dust).multiplyScalar(night ? 0.3 : 1);
@@ -127,8 +131,10 @@ export class View {
     cam.right = cam.top = 70;
     cam.near = 1; cam.far = 340;
     this.animateScenery = level instanceof City ? buildOpenCity(this.scene, level, theme) : buildEnvironment(this.scene, level, theme, this.renderer.capabilities.getMaxAnisotropy());
+    weatherSurfaces(this.scene, theme);
+    this.falling = weather === 'clear' ? undefined : new Falling(this.scene, weather, night, this.calm ? 0.35 : 1);
     this.smoke = new Smoke(this.scene);
-    this.skids = new SkidMarks(this.scene);
+    this.skids = new SkidMarks(this.scene, weather === 'snow');
     this.delivery = level instanceof City ? undefined : new DeliveryView(this.scene, level);
     this.express = level instanceof City ? new ExpressView(this.scene, level, night) : undefined;
     this.items = new ItemsView(this.scene, level instanceof City ? cityField(level) : trackField(level), (x, z) => (level instanceof City ? level.ground(x, z) : level.height(x, z)), theme);
@@ -212,6 +218,7 @@ export class View {
       root.localToWorld(this.beam.position.set(0, 3.2, 1));
       root.localToWorld(this.beam.target.position.set(0, 0, 26));
     }
+    this.falling?.update(this.camera, dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -221,6 +228,7 @@ export class View {
     if (this.slowFrames > 60 && this.ratio > 0.75) {
       this.ratio = Math.max(0.75, this.ratio * 0.8);
       this.slowFrames = 0;
+      this.falling?.thin();
       this.resize();
     }
   }
@@ -252,12 +260,14 @@ export class View {
     const grip = Math.min(1, Math.abs(v) / 20);
     m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting, b.turbo > 0);
 
-    const flying = b.hop > 0 || air && (b as ExpressCar).air > 0, sliding = !flying && (Math.abs(b.slip) > 5 || b.spin > 0) && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6;
+    const flying = b.hop > 0 || air && (b as ExpressCar).air > 0, sliding = !flying && (Math.abs(b.slip) > 5 || b.spin > 0) && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6, { weather } = this.theme;
     for (const side of [0.9, -0.9]) {
       const wx = x - fx * 1.3 + fz * side, wz = z - fz * 1.3 - fx * side, wy = ground(wx, wz);
-      if (sliding && !b.offroad) this.skids.mark(`${i}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
+      // Every wheel leaves a rut in snow.
+      if ((sliding || weather === 'snow' && !flying && Math.abs(v) > 1) && !b.offroad) this.skids.mark(`${i}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
       else this.skids.lift(`${i}${side}`);
       if ((sliding || dusty) && Math.random() < dt * 28) this.smoke.emit(wx, wy + 0.25, wz, dusty ? this.dust : this.smokeColor, dusty ? 0.5 : 0.35);
+      else if (weather !== 'clear' && !flying && v > 14 && Math.random() < dt * v * 0.3) this.smoke.emit(wx, wy + 0.15, wz, weather === 'rain' ? this.water : this.dust, weather === 'rain' ? 0.2 : 0.26);
     }
   }
 

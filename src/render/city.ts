@@ -257,7 +257,7 @@ export function buildLamps(scene: THREE.Scene, theme: Theme, poles: THREE.Matrix
   g.fillStyle = glow;
   g.fillRect(0, 0, 128, 128);
   layers.push(instanced(scene, new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(4.5, 0.12, 0),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -4 }), poles, false));
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: theme.weather === 'clear' || theme.night ? 0.55 : 0.22, polygonOffset: true, polygonOffsetFactor: -4 }), poles, false));
   return layers;
 }
 

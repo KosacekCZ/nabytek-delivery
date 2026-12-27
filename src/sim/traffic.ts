@@ -3,6 +3,7 @@ import { angleDiff, type Body } from './car.ts';
 import { STREET, type City, type P, type Round } from './city.ts';
 import { DT } from './config.ts';
 import { hash } from './delivery.ts';
+import { WEATHER, type Weather } from './weather.ts';
 
 /** A car going about its day. It follows lanes until something hits it, slides, then finds its way back. */
 export interface TrafficCar extends Body {
@@ -76,7 +77,8 @@ export function createTraffic(city: City, seed: number, clear: number): TrafficC
   });
 }
 
-export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number; z: number }[], seed: number) {
+export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number; z: number }[], seed: number, weather: Weather = 'clear') {
+  const feel = WEATHER[weather];
   const busy = new Set(cars.filter((c) => c.turning).map((c) => endNode(city, c.street, c.reverse)));
   const room = (self: TrafficCar, street: number, reverse: boolean, from: number) => {
     let gap = Infinity;
@@ -101,7 +103,7 @@ export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number
   cars.forEach((c, id) => {
     if (c.loose > 0) {
       c.loose--;
-      const v = Math.hypot(c.vx, c.vz), keep = v > 0.1 ? Math.max(0, v - 13 * DT) / v : 0;
+      const v = Math.hypot(c.vx, c.vz), keep = v > 0.1 ? Math.max(0, v - 13 * feel.brake * DT) / v : 0;
       c.vx *= keep; c.vz *= keep; c.spin *= 0.97;
       c.x += c.vx * DT; c.z += c.vz * DT; c.heading += c.spin * DT;
       keepInside(c, city, 1.05);
@@ -132,8 +134,8 @@ export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number
       const dx = player.x - c.x, dz = player.z - c.z, along = dx * fx + dz * fz;
       if (along > 0 && along < 16 && Math.abs(dx * fz - dz * fx) < 2.3) gap = Math.min(gap, along);
     }
-    const want = Math.max(0, Math.min(c.turning ? 7.5 : TRAFFIC.cruise + (id % 4), (gap - TRAFFIC.gap) * 1.4));
-    c.speed += Math.max(-22 * DT, Math.min(6 * DT, want - c.speed));
+    const want = Math.max(0, Math.min(c.turning ? 7.5 : (TRAFFIC.cruise + (id % 4)) * feel.traffic, (gap - TRAFFIC.gap) * 1.4));
+    c.speed += Math.max(-22 * feel.brake * DT, Math.min(6 * feel.accel * DT, want - c.speed));
     c.s += c.speed * DT;
 
     if (!c.turning && c.s >= lane) {

@@ -1,3 +1,5 @@
+import type { Weather } from '../sim/weather.ts';
+
 export interface Theme {
   sky: { top: number; horizon: number };
   sun: { color: number; intensity: number; dir: [number, number, number] };
@@ -16,6 +18,7 @@ export interface Theme {
   lit: boolean;
   /** Moon and stars, headlights and lit signs. */
   night: boolean;
+  weather: Weather;
   buildings: {
     /** Plaster or brick colours. */
     walls: number[];
@@ -27,7 +30,7 @@ export interface Theme {
   };
 }
 
-const DAY: Record<string, Theme> = {
+const DAY: Record<string, Omit<Theme, 'weather'>> = {
   // Old town on a clear day: pastel plaster and red tiles
   praha: {
     sky: { top: 0x2a7fd4, horizon: 0xd3ecf6 },
@@ -76,8 +79,35 @@ const NIGHT: Record<string, Pick<Theme, 'sky' | 'cloud' | 'fog'>> = {
   ostrava: { sky: { top: 0x0a0a18, horizon: 0x57383f }, cloud: 0x4a3140, fog: [160, 700] },
 };
 
-export const themeFor = (map: string, night: boolean): Theme => (night ? {
-  ...DAY[map], ...NIGHT[map], lit: true, night: true,
-  sun: { color: 0xa9c1ff, intensity: 1.3, dir: DAY[map].sun.dir },
-  hemi: { sky: 0x7f97d8, ground: 0x4a4658, intensity: 1.6 },
-} : DAY[map]);
+type Air = Pick<Theme, 'sky' | 'sun' | 'hemi' | 'fog' | 'cloud'>;
+/** The air under heavy cloud. The sun keeps its place, so that shadows still fall the same way. */
+const OVERCAST: Record<'rain' | 'snow', { day: Air; night: Air }> = {
+  rain: {
+    day: { sky: { top: 0x55636f, horizon: 0x98a4ac }, sun: { color: 0xd5dee6, intensity: 0.9, dir: [0, 1, 0] }, hemi: { sky: 0xc6d1da, ground: 0x8d8a86, intensity: 2.1 }, fog: [50, 460], cloud: 0x74808a },
+    night: { sky: { top: 0x060a12, horizon: 0x222e3f }, sun: { color: 0xa9c1ff, intensity: 0.6, dir: [0, 1, 0] }, hemi: { sky: 0x7f97c8, ground: 0x4a4658, intensity: 1.6 }, fog: [45, 420], cloud: 0x1d2736 },
+  },
+  snow: {
+    day: { sky: { top: 0x93a6b8, horizon: 0xd3dce4 }, sun: { color: 0xf4f3ff, intensity: 1.15, dir: [0, 1, 0] }, hemi: { sky: 0xdfe9f5, ground: 0xb4bcc6, intensity: 1.85 }, fog: [45, 400], cloud: 0xb9c6d1 },
+    night: { sky: { top: 0x0b1120, horizon: 0x38455f }, sun: { color: 0xb4c6ff, intensity: 0.7, dir: [0, 1, 0] }, hemi: { sky: 0x8299cc, ground: 0x565a70, intensity: 1.35 }, fog: [40, 380], cloud: 0x2c374c },
+  },
+};
+
+/** Mix a little of one colour into another. */
+const mix = (a: number, b: number, share: number) =>
+  [16, 8, 0].reduce((sum, s) => sum + (Math.round(((a >> s) & 255) * (1 - share) + ((b >> s) & 255) * share) << s), 0);
+
+export function themeFor(map: string, night: boolean, weather: Weather = 'clear'): Theme {
+  const day = DAY[map], theme: Theme = night ? {
+    ...day, ...NIGHT[map], lit: true, night: true, weather,
+    sun: { color: 0xa9c1ff, intensity: 1.3, dir: day.sun.dir },
+    hemi: { sky: 0x7f97d8, ground: 0x4a4658, intensity: 1.6 },
+  } : { ...day, weather };
+  if (weather === 'clear') return theme;
+  const air = OVERCAST[weather][night ? 'night' : 'day'];
+  return {
+    // Windows and street lamps come on under dark clouds. Each city keeps a hint of its own sky.
+    ...theme, ...air, lit: true, sun: { ...air.sun, dir: day.sun.dir },
+    sky: { top: mix(air.sky.top, theme.sky.top, 0.15), horizon: mix(air.sky.horizon, theme.sky.horizon, 0.15) },
+    dust: weather === 'snow' ? 0xeff4f9 : theme.dust,
+  };
+}

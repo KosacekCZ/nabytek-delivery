@@ -34,6 +34,17 @@ In both modes, drive through a bubble to pick up an item and press E (or its but
 
 Everything is put down behind the van. In a race the computer drivers use items too. In Express, traffic slips on them and queues behind barricades.
 
+## Weather
+
+Half of all races and shifts are dry, a quarter have rain and a quarter have snow, whatever the time of day. In both modes, rain and
+more so snow lengthen braking, lower the speed a bend can be taken at and let the van slide further. Computer drivers and traffic
+slow down to match. Express gives more time for a delivery, and more time on the clock for each one. With friends, the host's
+browser picks the weather for everyone.
+
+- Chances and handling: `src/sim/weather.ts`. Skies: `OVERCAST` in `src/render/themes.ts`. Drops, flakes, wet and snowy surfaces:
+  `src/render/weather.ts`.
+- In the dev build, `game.startRace(false, 'snow')` in the console forces it.
+
 ## Layout
 
 - `src/sim/`: the race itself. Fixed 60 Hz, no DOM or Three.js, state is plain JSON.

@@ -5,12 +5,13 @@ import { collect, deliver, type DeliveryEvent, type PickupState, type Sale } fro
 import { trackField } from './field.ts';
 import { createItems, stepItems, type ItemEvent, type ItemState } from './items.ts';
 import type { Track } from './track.ts';
+import { WEATHER, type Weather } from './weather.ts';
 
 /** `look` names the character to draw. `model` indexes CAR_SPECS; `skill` indexes the difficulty's skill list. */
 export interface Driver { kind: 'human' | 'ai'; name: string; look: string; color: number; model: number; skill: number }
 
 /** `map` is a MapDef id; `difficulty` indexes DIFFICULTIES. */
-export interface RaceSettings { map: string; laps: number; difficulty: number }
+export interface RaceSettings { map: string; laps: number; difficulty: number; weather: Weather }
 
 /** Full race state as plain data. `structuredClone(world)` or JSON is a complete snapshot. */
 export interface World {
@@ -32,11 +33,11 @@ export interface World {
 }
 
 /** Drivers are listed in grid order, front first. */
-export function createWorld(track: Track, drivers: Driver[], laps = 1, difficulty = 1): World {
+export function createWorld(track: Track, drivers: Driver[], laps = 1, difficulty = 1, weather: Weather = 'clear'): World {
   return {
     tick: 0,
     raceTick: -COUNTDOWN_TICKS,
-    settings: { map: track.map.id, laps, difficulty },
+    settings: { map: track.map.id, laps, difficulty, weather },
     drivers,
     pickups: track.slots.map(() => ({ gen: 0, readyAt: 0 })),
     items: createItems(trackField(track)),
@@ -65,7 +66,7 @@ export function stepWorld(world: World, inputs: (CarInput | undefined)[], track:
     return inputs[i] ?? NO_INPUT;
   });
   const before = world.cars.map((c) => c.progress);
-  world.cars.forEach((c, i) => stepCar(c, applied[i], CAR_SPECS[world.drivers[i].model], track.map.grip, () => resetToTrack(c, track)));
+  world.cars.forEach((c, i) => stepCar(c, applied[i], CAR_SPECS[world.drivers[i].model], track.map.grip, WEATHER[world.settings.weather], () => resetToTrack(c, track)));
   for (let i = 0; i < world.cars.length; i++) {
     for (let j = i + 1; j < world.cars.length; j++) {
       // One may be flying over the other.

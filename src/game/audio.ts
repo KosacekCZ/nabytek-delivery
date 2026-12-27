@@ -1,4 +1,5 @@
 import { forwardSpeed, type CarState } from '../sim/car.ts';
+import type { Weather } from '../sim/weather.ts';
 import { Music } from './music.ts';
 
 /** Synthesised engine, tyre, boost and signal sounds. Call `start` from a click. */
@@ -11,6 +12,9 @@ export class Sound {
   private engine!: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private tyres!: GainNode;
   private rush!: GainNode;
+  private rain!: GainNode;
+  private wind!: GainNode;
+  weather: Weather = 'clear';
   muted = false;
   readonly music = new Music();
 
@@ -54,6 +58,8 @@ export class Sound {
       };
       this.tyres = noise(1150, 5);
       this.rush = noise(520, 0.6);
+      this.rain = noise(2400, 0.35);
+      this.wind = noise(330, 1.4);
       this.music.connect(ctx, this.master);
     } catch {
       this.ctx = undefined; // No audio device: play silently.
@@ -91,7 +97,10 @@ export class Sound {
     this.engine.filter.frequency.setTargetAtTime(350 + revs * 1100 + throttle * 700, t, 0.05);
     this.engine.gain.gain.setTargetAtTime(active ? 0.1 + throttle * 0.09 : 0, t, 0.06);
     const slide = active && !car.offroad ? Math.min(1, Math.max(0, Math.abs(car.slip) - 4) / 8) : 0;
-    this.tyres.gain.setTargetAtTime(slide * 0.28, t, 0.05);
+    // Tyres hiss on a wet road rather than screech, and are quiet on snow.
+    this.tyres.gain.setTargetAtTime(slide * { clear: 0.28, rain: 0.16, snow: 0.05 }[this.weather], t, 0.05);
+    this.rain.gain.setTargetAtTime(active && this.weather === 'rain' ? 0.1 + v * 0.0012 : 0, t, 0.3);
+    this.wind.gain.setTargetAtTime(active && this.weather === 'snow' ? 0.2 + Math.sin(t * 0.7) * 0.08 + v * 0.002 : 0, t, 0.3);
     this.rush.gain.setTargetAtTime(active ? (car.turbo ? 0.9 : car.boosting ? 0.5 : 0) + (car.offroad ? Math.min(v / 60, 0.35) : 0) + v * 0.0015 : 0, t, 0.08);
   }
 

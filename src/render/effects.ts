@@ -63,13 +63,14 @@ export class SkidMarks {
   private last = new Map<string, THREE.Vector3[]>();
   private geo = new THREE.BufferGeometry();
 
-  constructor(scene: THREE.Scene) {
+  /** `snow` makes them look like ruts. */
+  constructor(scene: THREE.Scene, snow = false) {
     const index: number[] = [];
     for (let i = 0; i < MARKS; i++) index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.geo.setIndex(index);
     const mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({
-      color: 0x101114, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2,
+      color: snow ? 0x4c535c : 0x101114, transparent: true, opacity: snow ? 0.42 : 0.38, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2,
     }));
     mesh.frustumCulled = false;
     scene.add(mesh);

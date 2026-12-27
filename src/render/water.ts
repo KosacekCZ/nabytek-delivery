@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { P } from '../sim/city.ts';
 import type { Site } from './environment.ts';
 import { box, merge, Quads, tint } from './geo.ts';
+import { weatherproof } from './weather.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** How far the water and the river bed are below the banks. */
@@ -30,7 +31,7 @@ export function buildRiver({ scene, river, theme }: Site) {
       strip(quay, side * (half + 1), level - 0.08, side * (half + 8), level - 0.08, paving);
     }
   }
-  const material = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 90, specular: 0x9fd0e8 });
+  const material = weatherproof(new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, shininess: 90, specular: 0x9fd0e8 }));
   if (theme.lit) material.color.setScalar(theme.night ? 0.55 : 0.8);
   const surface = new THREE.Mesh(water.build(), material), walls = new THREE.Mesh(quay.build(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   surface.receiveShadow = walls.receiveShadow = true;

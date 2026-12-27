@@ -82,14 +82,14 @@ describe('room', () => {
 
   it('lets friends in up to the limit, starts everyone, and tells who left', async () => {
     vi.useFakeTimers();
-    const host = open(), left: string[] = [], refused: string[] = [], started: number[] = [];
+    const host = open(), left: string[] = [], refused: string[] = [], started: unknown[][] = [];
     host.onLeave = (name, place) => left.push(`${name}@${place}`);
     const guests = ['A', 'B', 'C', 'D'].map((name) => {
       const { a, b } = pair();
       host.accept(a);
       const g = new GuestRoom('ABCDE', profile(name), b);
       g.onEnd = (r) => refused.push(`${name}: ${r}`);
-      g.onStart = (s) => started.push(s.you);
+      g.onStart = (s) => started.push([s.you, s.weather]);
       return g;
     });
     await flush();
@@ -97,9 +97,9 @@ describe('room', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(refused).toEqual(['D: This room is full. It holds 4 players.']);
     expect(guests[1].state?.you).toBe(2);
-    host.start({ shared, drivers: [], seed: 1, night: false }, [0, 1, 2, 3]);
+    host.start({ shared, drivers: [], seed: 1, night: false, weather: 'snow' }, [0, 1, 2, 3]);
     await flush();
-    expect(started).toEqual([1, 2, 3]);
+    expect(started).toEqual([[1, 'snow'], [2, 'snow'], [3, 'snow']]);
     guests[1].close();
     await flush();
     expect(left).toEqual(['B@2']);

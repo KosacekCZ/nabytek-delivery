@@ -1,5 +1,6 @@
 import { CAR, DT, HOP, OIL_GRIP, PICKUP, TURBO, type CarSpec } from './config.ts';
 import type { Track } from './track.ts';
+import type { RoadFeel } from './weather.ts';
 
 /** Everything a driver can do in one tick. This is all a client would send over the wire. */
 export interface CarInput {
@@ -81,8 +82,8 @@ export function maxYawRate(speed: number, drift: boolean, grip: number) {
   return Math.min(CAR.maxYaw, v / CAR.minRadius, (CAR.latGrip * grip) / Math.max(v, 1)) * (drift ? CAR.driftYaw : 1);
 }
 
-/** `surface` is the share of dry-road grip. `reset` puts the car back on the road. */
-export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: number, reset: () => void) {
+/** `surface` is the share of normal grip that the road gives, before the weather. `reset` puts the car back on the road. */
+export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: number, feel: RoadFeel, reset: () => void) {
   c.impact = 0;
   if (c.resetCooldown > 0) c.resetCooldown--;
   if (input.reset && c.resetCooldown === 0) reset();
@@ -95,7 +96,7 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
     c.oil--;
   }
 
-  const grip = spec.grip * surface;
+  const grip = spec.grip * surface * feel.grip;
 
   let fx = Math.sin(c.heading), fz = Math.cos(c.heading);
   let vf = c.vx * fx + c.vz * fz;
@@ -113,11 +114,11 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
   c.boost = Math.min(1, c.boost);
 
   const top = (turbo ? TURBO.topSpeed : c.boosting ? CAR.boostTopSpeed : CAR.topSpeed) * spec.topSpeed;
-  const power = CAR.accel * spec.accel + (turbo ? TURBO.accel : c.boosting ? CAR.boostAccel : 0);
+  const power = CAR.accel * spec.accel * feel.accel + (turbo ? TURBO.accel : c.boosting ? CAR.boostAccel : 0);
   const ratio = Math.max(0, vf) / top;
   vf += clamp(input.throttle, 0, 1) * power * (1 - ratio * ratio) * DT;
   if (input.brake > 0) {
-    if (vf > 0.5) vf = Math.max(0, vf - CAR.brake * input.brake * DT);
+    if (vf > 0.5) vf = Math.max(0, vf - CAR.brake * feel.brake * input.brake * DT);
     else vf = Math.max(-CAR.reverseMax, vf - CAR.reverseAccel * input.brake * DT);
   }
   if (input.throttle < 0.05) vf -= vf * CAR.drag * 3 * DT;
@@ -138,7 +139,7 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
   vf = wx * fx + wz * fz;
   vl = wx * fz - wz * fx;
   const before = vl * vl;
-  vl *= Math.exp(-(c.drifting ? CAR.driftGripRate : CAR.gripRate) * surface * DT);
+  vl *= Math.exp(-(c.drifting ? CAR.driftGripRate * feel.drift : CAR.gripRate * feel.slide) * surface * DT);
   if (c.drifting) vf = Math.sqrt(vf * vf + CAR.driftKeep * (before - vl * vl));
   c.slip = vl;
 

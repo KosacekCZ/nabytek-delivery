@@ -6,6 +6,7 @@ import { BARRICADE, createItems, STONE, stepItems, type ItemEvent, type ItemStat
 import { hash, kindAt, loadValue } from './delivery.ts';
 import { bounce } from './bounce.ts';
 import { createTraffic, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
+import { WEATHER, type Weather } from './weather.ts';
 import type { Driver } from './world.ts';
 
 /** Rules and balance of the Express mode. Times are in seconds, money in Kč. */
@@ -93,7 +94,7 @@ export interface Courier {
 export interface ExpressWorld {
   tick: number;
   raceTick: number;
-  settings: { map: string; clock: number; seed: number };
+  settings: { map: string; clock: number; seed: number; weather: Weather };
   drivers: Driver[];
   /** `drivers`, `cars` and `couriers` hold one entry per player. */
   cars: ExpressCar[];
@@ -112,10 +113,10 @@ export interface ExpressWorld {
 
 export const SMASH_TICKS = 25 * TICK_RATE;
 
-export function createExpress(city: City, drivers: Driver[], clock: number, seed: number): ExpressWorld {
+export function createExpress(city: City, drivers: Driver[], clock: number, seed: number, weather: Weather = 'clear'): ExpressWorld {
   const { start } = city, { lane } = city.streets[start];
   const world: ExpressWorld = {
-    tick: 0, raceTick: -COUNTDOWN_TICKS, settings: { map: city.map.id, clock, seed }, drivers,
+    tick: 0, raceTick: -COUNTDOWN_TICKS, settings: { map: city.map.id, clock, seed, weather }, drivers,
     // Side by side in pairs, all facing the same way.
     cars: drivers.map((_, i) => {
       const along = city.part(start, 0.45) - Math.floor(i / 2) * 9, p = city.at(start, along, i % 2 ? lane : -lane);
@@ -183,7 +184,7 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
   world.events = [];
   // Traffic queues at whatever stands in the road.
   const blocks = world.items.things.filter((t) => t.kind === STONE || t.kind === BARRICADE && t.hp > 0);
-  moveTraffic(world.traffic, city, [...world.cars, ...blocks], world.settings.seed);
+  moveTraffic(world.traffic, city, [...world.cars, ...blocks], world.settings.seed, world.settings.weather);
   if (world.raceTick <= 0) return;
 
   world.couriers.forEach((me, id) => {
@@ -239,7 +240,7 @@ function hold(world: ExpressWorld, id: number, city: City) {
     const share = order.left / order.limit, rating = RATINGS.findIndex((r) => share >= r.left);
     const delivery = { who: order.who, load: order.load, rating, fee: Math.round((order.fee * order.condition * RATINGS[rating].bonus) / 10) * 10 };
     // Time gets scarcer the longer the shift lasts.
-    const seconds = world.settings.clock ? 0 : Math.round(RATINGS[rating].time * Math.max(0.5, 1 - me.deliveries.length * 0.025));
+    const seconds = world.settings.clock ? 0 : Math.round(RATINGS[rating].time * WEATHER[world.settings.weather].patience * Math.max(0.5, 1 - me.deliveries.length * 0.025));
     me.deliveries.push(delivery);
     world.clock += seconds * TICK_RATE;
     world.events.push({ car: id, type: 'deliver', delivery, seconds });
@@ -250,11 +251,11 @@ function hold(world: ExpressWorld, id: number, city: City) {
   }
   const i = offerAt(world, id, city);
   if (i < 0) return;
-  const [offer] = world.offers.splice(i, 1), limit = Math.round((EXPRESS.baseTime + offer.distance / EXPRESS.pace) * TICK_RATE);
+  const [offer] = world.offers.splice(i, 1), limit = Math.round((EXPRESS.baseTime + offer.distance / EXPRESS.pace) * WEATHER[world.settings.weather].patience * TICK_RATE);
   me.order = { ...offer, left: limit, limit, condition: 1 };
   car.load = [...offer.load];
   world.offers.push(newOffer(world, id, city, false));
-  const seconds = world.settings.clock ? 0 : EXPRESS.loadTime[offer.tier];
+  const seconds = world.settings.clock ? 0 : Math.round(EXPRESS.loadTime[offer.tier] * WEATHER[world.settings.weather].patience);
   world.clock += seconds * TICK_RATE;
   world.events.push({ car: id, type: 'load', order: { ...me.order }, seconds });
 }
@@ -267,7 +268,7 @@ function drive(world: ExpressWorld, id: number, input: CarInput, city: City) {
   // No grip in the air: coast, with a little say in where the nose points.
   if (car.air) input = { ...NO_INPUT, use: input.use, throttle: 0.1, steer: input.steer * 0.3 };
   car.d = 0;
-  stepCar(car, input, spec, city.map.grip, () => putOnRoad(car, city));
+  stepCar(car, input, spec, city.map.grip, WEATHER[world.settings.weather], () => putOnRoad(car, city));
   car.offroad = !car.air && city.blockAt(car.x, car.z)?.kind === 'park' && city.distance(car.x, car.z, true) > STREET.wall;
   let hit = keepInside(car, city, CAR.halfWidth);
   for (const o of city.obstacles) {
@@ -412,7 +413,7 @@ export function destination(world: ExpressWorld, city: City, id = 0): Spot {
 
 /** Autopilot for tests and development. `pace` 0..1 is how close it drives to the limit. */
 export function driveCourier(world: ExpressWorld, city: City, pace = 0.8, id = 0): CarInput {
-  const car = world.cars[id], spot = destination(world, city, id), { points, length } = city.route(car.x, car.z, spot), v = forwardSpeed(car);
+  const car = world.cars[id], spot = destination(world, city, id), { points, length } = city.route(car.x, car.z, spot), v = forwardSpeed(car), feel = WEATHER[world.settings.weather];
   const straight = Math.hypot(spot.x - car.x, spot.z - car.z);
   const aim = length < 30 ? spot : City.along(points, 9 + Math.max(0, v) * 0.35);
   // Keep right, so as not to meet every car head on.
@@ -424,10 +425,10 @@ export function driveCourier(world: ExpressWorld, city: City, pace = 0.8, id = 0
   let p = points[0], q = City.along(points, 8);
   for (let left = 0; left < Math.min(90, length - 16); left += 8) {
     const r = City.along(points, left + 16), bend = Math.abs(angleDiff(Math.atan2(r.x - q.x, r.z - q.z), Math.atan2(q.x - p.x, q.z - p.z)));
-    if (bend > 0.15) limit = Math.min(limit, Math.sqrt((pace * Math.min(50, 19 / Math.sqrt(bend))) ** 2 + 40 * pace * Math.max(0, left - 6)));
+    if (bend > 0.15) limit = Math.min(limit, Math.sqrt((pace * Math.min(50, 19 * Math.sqrt(feel.grip / bend))) ** 2 + 40 * feel.brake * pace * Math.max(0, left - 6)));
     p = q; q = r;
   }
-  limit = Math.min(limit, Math.sqrt(9 + 46 * pace * Math.max(0, Math.min(length, straight) - 4)));
+  limit = Math.min(limit, Math.sqrt(9 + 46 * feel.brake * pace * Math.max(0, Math.min(length, straight) - 4)));
   if (Math.abs(error) > 0.9) limit = Math.min(limit, 9);
   car.stuckTicks = Math.abs(v) < 1.5 && world.couriers[id].handling === 0 ? car.stuckTicks + 1 : 0;
   return {

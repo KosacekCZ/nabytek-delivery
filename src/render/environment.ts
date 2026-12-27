@@ -6,6 +6,7 @@ import { buildCity } from './city.ts';
 import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
 import { buildIslands } from './roundabout.ts';
 import type { Theme } from './themes.ts';
+import { asRoad } from './weather.ts';
 import { buildBridge, buildRiver, riverBed } from './water.ts';
 
 export type Distance = (x: number, z: number) => number;
@@ -102,14 +103,15 @@ export function buildSky({ scene, theme }: Site) {
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
         top: { value: new THREE.Color(theme.sky.top) }, horizon: { value: new THREE.Color(theme.sky.horizon) },
-        sun: { value: new THREE.Vector3(...theme.sun.dir).normalize() }, night: { value: theme.night ? 1 : 0 },
+        sun: { value: new THREE.Vector3(...theme.sun.dir).normalize() }, night: { value: theme.night ? 1 : 0 }, covered: { value: theme.weather === 'clear' ? 0 : 1 },
       },
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `uniform vec3 top, horizon, sun; uniform float night; varying vec3 d;
+      fragmentShader: `uniform vec3 top, horizon, sun; uniform float night, covered; varying vec3 d;
         float hash(vec3 p){ p = fract(p * vec3(.1031, .1130, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
         void main(){ vec3 n = normalize(d); float s = max(dot(n, sun), 0.);
           vec3 c = mix(horizon, top, pow(clamp(n.y, 0., 1.), .5));
-          if (night < .5) c += vec3(1., .93, .75) * (pow(s, 900.) * 3. + pow(s, 12.) * .22);
+          if (covered > .5) {}
+          else if (night < .5) c += vec3(1., .93, .75) * (pow(s, 900.) * 3. + pow(s, 12.) * .22);
           else {
             // Moon with a halo, and one star in a few cells of a grid
             c += vec3(.95, .97, 1.) * smoothstep(.9988, .9992, s) + vec3(.35, .45, .7) * pow(s, 60.) * .35;
@@ -227,7 +229,7 @@ function buildRoad({ scene, theme, ground, river }: Site, track: Track, anisotro
   // The ribbon is 14 m wide and 24 m to a repeat.
   stones.repeat.set(3.5, 6);
   for (const { kind, start, count } of runs) road.addGroup(start, count, kind);
-  const roadMesh = new THREE.Mesh(road, [new THREE.MeshStandardMaterial({ map: roadTexture(theme.road, anisotropy), roughness: 0.88 }), new THREE.MeshStandardMaterial({ map: stones, roughness: 0.92, color: 0xb0a698 })]);
+  const roadMesh = new THREE.Mesh(road, [{ map: roadTexture(theme.road, anisotropy), roughness: 0.88 }, { map: stones, roughness: 0.92, color: 0xb0a698 }].map((m) => asRoad(new THREE.MeshStandardMaterial(m))));
   roadMesh.receiveShadow = true;
   scene.add(roadMesh);
 
@@ -336,7 +338,7 @@ function buildRounds(site: Site, track: Track, sides: SideStreet[]) {
     for (const d of [-6, 0]) strip(wall + 0.5, l, d, d + 6, 0.06, road);
     for (let s = wall + 6; s < l - 4; s += 8) strip(s, s + 3.6, -0.11, 0.11, 0.09, white);
   }
-  const mesh = new THREE.Mesh(q.build(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+  const mesh = new THREE.Mesh(q.build(), asRoad(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
   mesh.receiveShadow = true;
   scene.add(mesh);
   buildIslands(site, track.rounds, TRACK.island);

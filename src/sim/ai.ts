@@ -4,6 +4,7 @@ import { hash, kindAt, slotsAhead, wants } from './delivery.ts';
 import { trackField } from './field.ts';
 import { BANANA, BARRICADE, ITEM, NITRO, OIL } from './items.ts';
 import { CATALOG } from './catalog.ts';
+import { WEATHER } from './weather.ts';
 import type { World } from './world.ts';
 import type { Track } from './track.ts';
 
@@ -11,7 +12,8 @@ import type { Track } from './track.ts';
 export function driveAi(world: World, id: number, track: Track, skill: Skill): CarInput {
   const car = world.cars[id];
   const spec = CAR_SPECS[world.drivers[id].model];
-  const carGrip = spec.grip * track.map.grip;
+  const feel = WEATHER[world.settings.weather], braking = 22 * feel.brake;
+  const carGrip = spec.grip * track.map.grip * feel.grip;
   const { catchUp, ease, share } = DIFFICULTIES[world.settings.difficulty];
   const v = forwardSpeed(car);
 
@@ -79,11 +81,11 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
   const pace = Math.min(1.02, skill.speed + band + push * 0.3);
   const grip = CAR.latGrip * carGrip * Math.min(0.95, skill.grip * (1 + band) + push);
   let limit = CAR.boostTopSpeed * spec.topSpeed;
-  const range = Math.ceil((v * v) / (2 * 22) / track.step) + 4;
+  const range = Math.ceil((v * v) / (2 * braking) / track.step) + 4;
   const n = track.samples.length;
   for (let i = 0; i < range; i++) {
     const corner2 = grip / Math.max(1e-4, track.racingLine.curvature[(car.index + i) % n]);
-    limit = Math.min(limit, Math.sqrt(corner2 + 2 * 22 * i * track.step));
+    limit = Math.min(limit, Math.sqrt(corner2 + 2 * braking * i * track.step));
   }
   const straight = limit > CAR.topSpeed * spec.topSpeed && Math.abs(error) < 0.08;
   const boost = car.boost > (car.boosting ? 0.05 : 0.75) && straight && band > -0.03 && !blocked;

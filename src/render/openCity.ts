@@ -6,6 +6,7 @@ import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
 import { buildIslands } from './roundabout.ts';
 import type { Theme } from './themes.ts';
 import { buildBridge, buildRiver, riverBed } from './water.ts';
+import { asRoad } from './weather.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** Heights of the flat layers above the terrain, lowest first. */
@@ -158,7 +159,8 @@ function paveStreets({ scene, theme }: Site, city: City) {
     const map = name === 'cobble' ? cobbleTexture() : null;
     // Laid out by place on the map, so that streets and junctions match.
     if (map) geo.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: pos.count }, (_, k) => [pos.getX(k) / 5, pos.getZ(k) / 5]).flat(), 2));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -i, polygonOffsetUnits: -i * 2 }));
+    const material = new THREE.MeshLambertMaterial({ map, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -i, polygonOffsetUnits: -i * 2 });
+    const mesh = new THREE.Mesh(geo, name === 'block' || name === 'pavement' ? material : asRoad(material));
     mesh.receiveShadow = true;
     scene.add(mesh);
   });
