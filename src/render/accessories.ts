@@ -7,6 +7,7 @@ import { box, merge, tint } from './geo.ts';
  * Hats are drawn level with their edge at `RIM`, then tilted back. Hair above that line is flattened by `underHat`.
  */
 type Parts = THREE.BufferGeometry[];
+type V3 = [number, number, number];
 const RIM = 0.36, TILT = 0.2;
 
 /** Smooth shading again after points of a tinted part were moved. */
@@ -125,6 +126,36 @@ const HATS: Record<string, () => Parts> = {
       tint(new THREE.SphereGeometry(0.1, 12, 8).translate(0, RIM + 1.27, 0), 0xb98a3c),
     ];
   },
+  // An umbrella on a headband.
+  umbrella: () => {
+    const panels = 8, colors = [0x2fbf4a, 0x2440a8, 0xf5d020, 0xd3202f], wide = 2.15, top = RIM + 1.5, white = 0xf5f4ef, grey = 0xa7adb5, parts: Parts = [];
+    /** A point on a rib, from the top (0) to its tip (1). */
+    const rib = (i: number, t: number, under = 0): V3 => {
+      const a = ((i - 0.5) / panels) * Math.PI * 2;
+      return [Math.sin(a) * wide * t, top - 0.8 * t ** 1.7 - under, Math.cos(a) * wide * t];
+    };
+    for (let i = 0; i < panels; i++) {
+      const g = new THREE.PlaneGeometry(1, 1, 8, 10), at = g.attributes.position;
+      for (let k = 0; k < at.count; k++) {
+        // Cloth is straight between two ribs, and its edge is cut in a little.
+        const u = at.getX(k) + 0.5, t = 0.5 - at.getY(k), cut = t * (1 - 0.32 * u * (1 - u) * t ** 3), a = rib(i, cut), b = rib(i + 1, cut);
+        at.setXYZ(k, a[0] + (b[0] - a[0]) * u, a[1], a[2] + (b[2] - a[2]) * u);
+      }
+      parts.push(smooth(tint(g, colors[i % 4])));
+      for (let k = 0; k < 4; k++) parts.push(bar(rib(i, k / 4, 0.025), rib(i, (k + 1) / 4, 0.025), 0.014, grey));
+      parts.push(tint(new THREE.SphereGeometry(0.05, 8, 6).translate(...rib(i, 1.01, 0.01)), white));
+    }
+    parts.push(
+      tint(new THREE.CylinderGeometry(0.06, 0.09, 0.24, 12).translate(0, top + 0.1, 0), white), tint(new THREE.SphereGeometry(0.075, 12, 8).translate(0, top + 0.24, 0), white),
+      lathe([[1.0, RIM - 0.02], [1.035, RIM], [1.02, RIM + 0.2], [0.985, RIM + 0.22]], white),
+    );
+    // Four stays hold it up, clipped to the band.
+    for (const x of [1, -1]) for (const z of [1, -1]) {
+      parts.push(bar([x * 0.71, RIM + 0.1, z * 0.71], [x * 0.3, top - 0.1, z * 0.3], 0.03, grey));
+      parts.push(tint(new THREE.BoxGeometry(0.2, 0.26, 0.06).rotateY(Math.atan2(x, z)).translate(x * 0.725, RIM + 0.1, z * 0.725), white));
+    }
+    return parts;
+  },
 };
 
 type Outline = [number, number][];
@@ -153,7 +184,7 @@ function pair(outline: Outline, frame: number, lens: number | null | [number, nu
   parts.push(bar([-0.13, y + 0.07, 1.03], [0.13, y + 0.07, 1.03], 0.026, frame));
   return parts;
 }
-function bar(from: [number, number, number], to: [number, number, number], r: number, color: number) {
+function bar(from: V3, to: V3, r: number, color: number) {
   const a = new THREE.Vector3(...from), d = new THREE.Vector3(...to).sub(a), length = d.length();
   return tint(new THREE.CylinderGeometry(r, r, length, 8).translate(0, length / 2, 0)
     .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(...from), color);

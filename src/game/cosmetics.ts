@@ -1,14 +1,16 @@
 /** Everything a crate can hold. Items are only for show and never change how a vehicle drives. */
 export const CRATE_PRICE = 50000;
+/** Share of the crate's price paid back for an item already owned. */
+export const REFUND = 0.5;
 
 export type Kind = 'paint' | 'rim' | 'flame' | 'trail' | 'car' | 'hat' | 'glasses';
-export interface Rarity { name: string; color: number; chance: number; /** Share of the crate's price paid back for a piece already owned. */ refund: number }
+export interface Rarity { name: string; color: number; chance: number }
 /** Chances are in percent and add up to 100. */
 export const RARITIES = {
-  common: { name: 'Common', color: 0x98a2b3, chance: 55, refund: 0.2 },
-  uncommon: { name: 'Uncommon', color: 0x19c37d, chance: 25, refund: 0.3 },
-  rare: { name: 'Rare', color: 0x3b82f6, chance: 15, refund: 0.5 },
-  super: { name: 'Super rare', color: 0xffc928, chance: 5, refund: 1 },
+  common: { name: 'Common', color: 0x98a2b3, chance: 55 },
+  uncommon: { name: 'Uncommon', color: 0x19c37d, chance: 25 },
+  rare: { name: 'Rare', color: 0x3b82f6, chance: 15 },
+  super: { name: 'Super rare', color: 0xffc928, chance: 5 },
 } satisfies Record<string, Rarity>;
 export type RarityId = keyof typeof RARITIES;
 
@@ -48,6 +50,7 @@ const LISTS: Record<Kind, Row[]> = {
   hat: [
     ['Courier cap', null, 'cap'], ['Bobble hat', null, 'bobble'], ['Hard hat', null, 'hardhat'], ['Cowboy hat', null, 'cowboy'],
     ['Top hat', null, 'tophat'], ['Crown', null, 'crown'], ['Traffic cone', null, 'cone'], ['Lampshade', null, 'lampshade'],
+    ['Umbrella hat', null, 'umbrella'],
   ],
   glasses: [
     ['Aviators', null, 'aviator'], ['Round glasses', null, 'round'], ['Thick frames', null, 'thick'], ['Hearts', null, 'heart'],

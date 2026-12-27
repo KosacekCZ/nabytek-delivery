@@ -59,7 +59,7 @@ export class Garage {
       li.style.setProperty('--tone', hex(r.color));
       return li;
     }));
-    about.append(el('h3', '', 'Cardboard crate'), el('p', '', 'What is inside? You find out when you open it. If you have it already, you get part of the price back.'), odds, this.buyButton());
+    about.append(el('h3', '', 'Cardboard crate'), el('p', '', 'What is inside? You find out when you open it. If you have it already, you get half of the price back.'), odds, this.buyButton());
     crate.append(picture, about);
     this.dialog.replaceChildren(top, crate, ...(Object.keys(KINDS) as Kind[]).flatMap((kind) => this.shelf(kind) ?? []), ...this.secrets());
   }

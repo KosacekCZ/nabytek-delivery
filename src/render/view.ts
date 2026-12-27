@@ -101,7 +101,7 @@ export class View {
     const shown = COSMETICS.filter((c) => c.kind !== 'flame' && c.kind !== 'trail'), subjects = shown.map((c) => {
       if (c.kind === 'rim') return wheelModel(c.model, 1.25, 0.95);
       if (c.kind === 'hat' || c.kind === 'glasses') {
-        const thing = accessoryModel(c.kind, c.model, 1.6);
+        const thing = accessoryModel(c.kind, c.model, 1.45);
         thing.position.y = 0.95;
         thing.rotation.y = 0.42;
         return thing;

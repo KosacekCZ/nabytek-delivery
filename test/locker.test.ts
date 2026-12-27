@@ -21,7 +21,7 @@ const things = (p: PlayerProfile) => ({ balance: p.locker.balance, opened: [...p
 
 test('the catalogue is what was ordered', () => {
   const count = (kind: Kind) => COSMETICS.filter((c) => c.kind === kind).length;
-  expect((Object.keys(KINDS) as Kind[]).map((k) => [k, count(k)])).toEqual([['car', 6], ['paint', 16], ['rim', 8], ['flame', 16], ['trail', 8], ['hat', 8], ['glasses', 8]]);
+  expect((Object.keys(KINDS) as Kind[]).map((k) => [k, count(k)])).toEqual([['car', 6], ['paint', 16], ['rim', 8], ['flame', 16], ['trail', 8], ['hat', 9], ['glasses', 8]]);
   expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(COSMETICS.length);
   expect(Object.values(RARITIES).reduce((s, r) => s + r.chance, 0)).toBe(100);
 });
@@ -62,7 +62,7 @@ test('crates cost money, pay back duplicates and survive a reload', () => {
   p.add({ money: 60 * CRATE_PRICE });
   const openings = Array.from({ length: 60 }, () => p.locker.open()!), had = new Set<string>();
   for (const { item, refund } of openings) {
-    expect(refund).toBe(had.has(item.id) ? RARITIES[item.rarity].refund * CRATE_PRICE : 0);
+    expect(refund).toBe(had.has(item.id) ? CRATE_PRICE / 2 : 0);
     had.add(item.id);
   }
   expect(p.locker.balance).toBe(expected(p, openings));
@@ -99,6 +99,22 @@ test('crates opened at the first price keep it', () => {
     const q = new PlayerProfile();
     for (const c of codes) q.use(PlayerProfile.read(c)!);
     expect(q.locker.balance).toBe(left);
+  }
+});
+
+test('duplicates found before the refund was a flat half keep theirs', () => {
+  // At 50 000 each: a colour twice, a special vehicle three times. The last one is from now on.
+  const old = ['aaaaaaac0', 'bbbbbbbc0', 'cccccccs0', 'ddddddds0'], tags = old.map((e) => e.slice(0, 7));
+  const saved = { earned: { abcdefgh: 1000000 }, opened: old.join(''), paid: { 50000: tags.join('') }, gear: {} };
+  const load = (locker: object) => {
+    device();
+    localStorage.setItem('coral-circuit.locker', JSON.stringify(locker));
+    return new PlayerProfile().locker;
+  };
+  expect(load(saved).balance).toBe(1000000 - 4 * 50000 + 10000 + 50000);
+  for (const opened of [[...old, 'eeeeeees0'], ['eeeeeees0', ...old]]) {
+    const locker = load({ ...saved, opened: opened.join(''), paid: { 50000: [...tags, 'eeeeeee'].join('') }, half: 'eeeeeee' });
+    expect(locker.balance).toBe(1000000 - 5 * 50000 + 10000 + 50000 + 25000);
   }
 });
 

@@ -52,14 +52,14 @@ taking part, less for driving under 60 % of a race or making fewer than two deli
 game (`src/game/pay.ts`). The money on screen and the records are the full amounts. A cardboard crate costs 50 000 Kč
 and holds one item. The chances are 55 % for a colour, 25 % for rims, a hat or
 glasses, 15 % for a nitro flame or a trail and 5 % for a special
-vehicle; within these every item is equally likely. An item the player already has pays back 20, 30, 50 or 100 % of the price.
+vehicle; within these every item is equally likely. An item the player already has pays back half of the price.
 The garage keeps the rest a secret: until an item is
 found it only counts towards its rarity. Items are only for show: a special vehicle drives like the van picked on the title screen.
 
 - `src/game/cosmetics.ts`: price, chances and the list of items. Ids are places in the lists and are saved in browsers, so add at
   the end and never reorder. A new special vehicle also needs a body in `src/render/specialCars.ts`, a new rim a style in `rims.ts`,
   a new hat or glasses a model in `accessories.ts`. A driver wears one of each.
-- `src/game/locker.ts`: what a player has. It keeps the money earned per device and every crate ever opened with its price. These only grow, and
+- `src/game/locker.ts`: what a player has. It keeps the money earned per device and every crate ever opened with its price and refund terms. These only grow, and
   the balance and items follow from them, so merging an old profile code neither loses nor duplicates anything. Crates are
   saved before their animation starts.
 - `src/game/garage.ts` is the window, `src/render/unboxing.ts` the animation, `src/render/trail.ts` the trails.
