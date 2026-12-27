@@ -3,8 +3,8 @@ import type { ToGuest, ToHost } from './protocol.ts';
 import type { Link } from './room.ts';
 
 /**
- * Connects browsers directly to each other (WebRTC). The free public PeerJS service only introduces them:
- * it learns the room code and network addresses, and the game itself does not pass through it.
+ * Connects browsers to each other (WebRTC), with PeerJS's default public servers. They introduce the players, so they
+ * learn the room code and network addresses, and relay the encrypted game data where a direct connection fails.
  */
 const PREFIX = 'nabytek-delivery-';
 /** No letters or digits that are easily mixed up. */
