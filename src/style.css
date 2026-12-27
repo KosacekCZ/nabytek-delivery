@@ -221,6 +221,7 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
   #target { top: 176px; width: 236px; padding: 9px 12px; } #target p { font-size: 14px; } #distance { font-size: 22px; } #hud #rival { font-size: 13px; }
   #message { top: 290px; padding-inline: 18px; } #message b { font-size: 19px; } #message.won b { font-size: 30px; }
   #sales ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { padding: 20px 16px; }
+  [data-mode=race] #music { display: none; } /* No room beside the standings; it is on the pause screen. */
   #tools { right: 12px; top: 12px; gap: 6px; } #tools button { padding: 6px 13px; font-size: 14px; }
   .row { gap: 4px; } .row span { font-size: 13px; padding: 4px 1px; } #stats { font-size: 12px; column-gap: 12px; }
   .touch #map { top: 64px; right: 12px; width: 96px; }

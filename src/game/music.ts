@@ -1,0 +1,98 @@
+import { TUNES, type TuneId } from './score.ts';
+import { renderTune } from './synth.ts';
+
+const KEY = 'coral-circuit.music';
+const LEVEL = 0.42; // under the engine and the pickup sounds
+const KEEP = 3; // rendered tunes held in memory, about 14 MB each
+
+/** Plays one looping tune at a time, rendering each when it is first needed. */
+export class Music {
+  on = true;
+  private ready = new Map<TuneId, Promise<AudioBuffer>>();
+  private wanted?: TuneId;
+  private playing?: { id: TuneId; src: AudioBufferSourceNode; gain: GainNode };
+  private ctx?: AudioContext;
+  private duck!: BiquadFilterNode;
+  private level!: GainNode;
+  private quiet = false;
+  private rate = 1;
+
+  constructor() {
+    try { this.on = localStorage.getItem(KEY) !== 'off'; } catch { /* storage blocked */ }
+  }
+
+  /** Call once there is an audio context, which needs a click or key press first. */
+  connect(ctx: AudioContext, out: AudioNode) {
+    if (this.ctx) return;
+    this.ctx = ctx;
+    this.duck = ctx.createBiquadFilter();
+    this.duck.type = 'lowpass';
+    this.duck.frequency.value = 16000;
+    this.level = ctx.createGain();
+    this.level.gain.value = LEVEL;
+    this.duck.connect(this.level).connect(out);
+    this.setQuiet(this.quiet);
+    if (this.wanted) void this.play(this.wanted);
+  }
+
+  /** Start rendering a tune that will be wanted soon. */
+  prepare(id: TuneId) {
+    if (!this.on) return;
+    const known = this.ready.get(id);
+    this.ready.delete(id);
+    this.ready.set(id, known ?? renderTune(TUNES[id]));
+    for (const old of this.ready.keys()) {
+      if (this.ready.size <= KEEP) break;
+      this.ready.delete(old);
+    }
+  }
+
+  /** Fade over to a tune. Does nothing if it is already playing, unless `restart`. */
+  async play(id: TuneId, restart = false) {
+    this.wanted = id;
+    if (!this.on || (!restart && this.playing?.id === id)) return;
+    this.prepare(id);
+    if (!this.ctx) return;
+    this.stop();
+    let buffer: AudioBuffer;
+    try { buffer = await this.ready.get(id)!; } catch { return void this.ready.delete(id); }
+    // Something else may have been asked for while this was rendering.
+    if (this.wanted !== id || !this.on || this.playing) return;
+    const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+    src.buffer = buffer;
+    src.loop = true;
+    src.playbackRate.value = this.rate;
+    src.connect(gain).connect(this.duck);
+    src.start();
+    this.playing = { id, src, gain };
+  }
+
+  private stop() {
+    if (!this.playing || !this.ctx) return;
+    const { src, gain } = this.playing, t = this.ctx.currentTime;
+    gain.gain.setTargetAtTime(0, t, 0.12);
+    src.stop(t + 0.8);
+    this.playing = undefined;
+  }
+
+  /** Muffled and low while paused. */
+  setQuiet(quiet: boolean) {
+    this.quiet = quiet;
+    if (!this.ctx) return;
+    this.duck.frequency.setTargetAtTime(quiet ? 500 : 16000, this.ctx.currentTime, 0.08);
+    this.level.gain.setTargetAtTime(quiet ? LEVEL * 0.6 : LEVEL, this.ctx.currentTime, 0.08);
+  }
+
+  /** Speed up, and rise in pitch, for a finish. */
+  setHurry(hurry: boolean) {
+    this.rate = hurry ? 1.06 : 1;
+    if (this.playing && this.ctx) this.playing.src.playbackRate.setTargetAtTime(this.rate, this.ctx.currentTime, 0.15);
+  }
+
+  toggle() {
+    this.on = !this.on;
+    try { localStorage.setItem(KEY, this.on ? 'on' : 'off'); } catch { /* storage blocked */ }
+    if (!this.on) this.stop();
+    else if (this.wanted) void this.play(this.wanted);
+  }
+}

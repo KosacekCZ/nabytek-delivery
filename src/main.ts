@@ -6,6 +6,7 @@ import { LocalInput } from './game/input.ts';
 import { COLORS, OptionsForm } from './game/options.ts';
 import { PEOPLE } from './game/people.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
+import type { TuneId } from './game/score.ts';
 import { View, type Before } from './render/view.ts';
 import { driveAi } from './sim/ai.ts';
 import type { CarInput } from './sim/car.ts';
@@ -56,6 +57,11 @@ function setMode(next: Mode) {
   document.body.dataset.mode = next;
   const focus = { menu: 'start', paused: 'resume', results: 'again', race: '' }[next];
   if (next === 'menu') measureMenu();
+  sound.music.setQuiet(next === 'paused');
+  if (next === 'menu' || next === 'results') {
+    sound.music.setHurry(false);
+    void sound.music.play(next);
+  }
   if (focus) $(focus).focus({ preventScroll: true });
   else (document.activeElement as HTMLElement | null)?.blur();
 }
@@ -117,9 +123,14 @@ function newWorld() {
   $('count').textContent = '';
 }
 
+/** Each city has its own tune, and the Express mode has one for all of them. */
+const raceTune = (): TuneId => (form.value.game === 'express' ? 'express' : (form.value.map as TuneId));
+
 function startRace() {
   sound.start();
   newGame();
+  sound.music.setHurry(false);
+  void sound.music.play(raceTune(), true);
   input.clear();
   setMode('race');
   hud.countdown(shift ?? world, sound);
@@ -141,6 +152,7 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'smash') sound.hit(5);
   }
   expressHud.react(s);
+  if (s.clock < 1200 !== before < 1200) sound.music.setHurry(s.clock < 1200);
   // The last ten seconds tick.
   if (!s.over && s.clock < 600 && Math.ceil(before / 60) !== Math.ceil(s.clock / 60)) sound.tone(s.clock < 240 ? 988 : 740, 0.09, 0.25);
   if (s.over && !wasOver) {
@@ -182,6 +194,7 @@ function tick(control: CarInput) {
 function startLap(lap: number) {
   if (lap > world.settings.laps) return;
   hud.announce(lap === world.settings.laps ? 'Final lap' : `Lap ${lap}`);
+  if (lap === world.settings.laps) sound.music.setHurry(true);
   clearTextAt = world.tick + 80;
 }
 
@@ -228,6 +241,16 @@ $('restart').onclick = startRace;
 $('resume').onclick = () => setMode('race');
 const pause = () => { if (mode === 'race') { input.clear(); setMode('paused'); } };
 $('pause').onclick = pause;
+const showMusic = () => { $('music').textContent = sound.music.on ? 'Music on' : 'Music off'; };
+$('music').onclick = () => {
+  sound.start();
+  sound.music.toggle();
+  showMusic();
+  $('music').blur();
+};
+showMusic();
+// Browsers allow sound only after the first click or key press.
+for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () => sound.start(), { once: true });
 $('mute').onclick = () => {
   sound.setMuted(!sound.muted);
   $('mute').textContent = sound.muted ? 'Sound off' : 'Sound on';
@@ -239,8 +262,12 @@ addEventListener('keydown', (e) => {
     if (mode === 'paused') setMode('race');
     else pause();
   } else if (e.code === 'KeyM') $('mute').click();
+  else if (e.code === 'KeyN') $('music').click();
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+  sound.setHidden(document.hidden);
+});
 addEventListener('blur', pause);
 document.body.classList.toggle('touch', input.touch);
 addEventListener('pointerdown', (e) => {
@@ -252,10 +279,11 @@ addEventListener('pointerdown', (e) => {
 const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => p.look));
 hud = new Hud(icons);
 expressHud = new ExpressHud(icons);
-const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); measureMenu(); });
+const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); measureMenu(); sound.music.prepare(raceTune()); });
 newGame();
 setMode('menu');
 $('loading').remove();
+sound.music.prepare(raceTune());
 
 if (import.meta.env.DEV) {
   // Test hook: advance without a draw loop, optionally on autopilot.

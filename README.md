@@ -41,6 +41,12 @@ an open city. Three.js, TypeScript, Vite.
 
 `npm test` checks that every map is drivable, the cars stay within 4% of each other, and each difficulty feels different.
 
+## Music
+
+The soundtrack is written as text in `src/game/score.ts`: chords, melodies and drum patterns for each tune. `src/game/synth.ts`
+renders a tune when it is first needed, and `src/game/music.ts` plays it. There are no audio files. One tune each for the menu,
+Praha, Brno, Ostrava, the Express mode and the results.
+
 ## Adding multiplayer
 
 `stepWorld(world, inputs, track)` is the only thing that advances a race, and `CarInput` is all a player sends.

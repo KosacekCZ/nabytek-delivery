@@ -1,4 +1,5 @@
 import { forwardSpeed, type CarState } from '../sim/car.ts';
+import { Music } from './music.ts';
 
 /** Synthesised engine, tyre, boost and signal sounds. Call `start` from a click. */
 export class Sound {
@@ -8,6 +9,7 @@ export class Sound {
   private tyres!: GainNode;
   private rush!: GainNode;
   muted = false;
+  readonly music = new Music();
 
   start() {
     if (this.ctx) return void this.ctx.resume();
@@ -46,6 +48,7 @@ export class Sound {
       };
       this.tyres = noise(1150, 5);
       this.rush = noise(520, 0.6);
+      this.music.connect(ctx, this.master);
     } catch {
       this.ctx = undefined; // No audio device: play silently.
     }
@@ -54,6 +57,12 @@ export class Sound {
   setMuted(muted: boolean) {
     this.muted = muted;
     if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
+  }
+
+  /** Silence everything while the page is in the background. */
+  setHidden(hidden: boolean) {
+    if (!this.ctx) return;
+    void (hidden ? this.ctx.suspend() : this.ctx.resume());
   }
 
   /** `throttle` revs the engine on the grid too. */
