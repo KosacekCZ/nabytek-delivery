@@ -15,6 +15,8 @@ interface Look {
   legs: number;
   shorts?: boolean;
   shoes: number;
+  /** Heavier build: belly, wider torso and legs, fuller cheeks and a double chin. */
+  chubby?: boolean;
   /** Clothing details, on a torso about 0.6 wide with the neck at the origin. */
   outfit(): THREE.BufferGeometry[];
 }
@@ -44,7 +46,7 @@ const fullBeard = (color: number) => {
   return tint(g, color);
 };
 /** Small light print on the chest. */
-const print = (w: number, h: number, x: number, y: number, color: number) => box(w, h, 0.02, x, y, 0.2, color);
+const print = (w: number, h: number, x: number, y: number, color: number, z = 0.2) => box(w, h, 0.02, x, y, z, color);
 
 const LOOKS: Record<string, Look> = {
   // Dark straight hair with a long fringe, white printed tee, black shorts
@@ -101,8 +103,8 @@ const LOOKS: Record<string, Look> = {
       ]),
       stubble(new THREE.Color(skin).lerp(new THREE.Color(h), 0.16).getHex()),
     ],
-    top: 0x202328, sleeves: 'short', legs: 0x34507a, shoes: 0xf5f4ef,
-    outfit: () => [print(0.24, 0.025, 0, -0.18, 0xf5f4ef), print(0.18, 0.025, 0.02, -0.225, 0xf5f4ef), print(0.26, 0.025, 0, -0.27, 0xf5f4ef)],
+    top: 0x202328, sleeves: 'short', legs: 0x34507a, shoes: 0xf5f4ef, chubby: true,
+    outfit: () => [print(0.24, 0.025, 0, -0.18, 0xf5f4ef, 0.235), print(0.18, 0.025, 0.02, -0.225, 0xf5f4ef, 0.243), print(0.26, 0.025, 0, -0.27, 0xf5f4ef, 0.262)],
   },
   // Short brown hair brushed up at the front, light stubble, navy dotted shirt
   quiff: {
@@ -162,6 +164,11 @@ function headGeometry(look: Look, hat: boolean) {
       ball([s * 0.32, 0.36, 0.83], [0.17, 0.042, 0.05], brow, [0, s * 0.35, -s * 0.1]),
     );
   }
+  if (look.chubby) {
+    // Below the eyes and ears only, so hats and glasses sit as on everyone else.
+    const jaw = new THREE.Color(skin).lerp(new THREE.Color(hair), 0.16).getHex();
+    parts.push(ball([0, -0.34, 0.05], [0.99, 0.6, 0.8], skin, [0, 0, 0], 26), ball([0, -0.76, 0.16], [0.64, 0.3, 0.56], jaw, [0, 0, 0], 20));
+  }
   if (look.smile === 'open') {
     const half = (r: number, z: number, c: number) => tint(new THREE.CircleGeometry(r, 18, Math.PI, Math.PI).scale(1, 0.72, 1).translate(0, -0.37, z), c);
     parts.push(half(0.3, 0.862, 0x8f2f2a), half(0.265, 0.872, 0xffffff));
@@ -173,26 +180,27 @@ function headGeometry(look: Look, hat: boolean) {
 }
 
 function torsoGeometry(look: Look, seated: boolean) {
-  const { top, skin } = look, parts = [
+  const { top, skin, chubby } = look, wide = chubby && !seated ? 0.05 : 0, parts = [
     tint(new THREE.CylinderGeometry(0.1, 0.11, 0.16, 12).translate(0, 0.02, 0), skin),
-    tint(new THREE.CapsuleGeometry(0.21, 0.24, 5, 16).scale(1.22, 1, 0.95).translate(0, -0.28, 0), top),
+    tint(new THREE.CapsuleGeometry(0.21, 0.24, 5, 16).scale(chubby ? 1.42 : 1.22, 1, chubby ? 1.08 : 0.95).translate(0, -0.28, 0), top),
+    ...(chubby ? [ball([0, -0.37, 0.04], [0.325, 0.25, 0.24], top, [0, 0, 0], 22)] : []),
     ...look.outfit(),
   ];
   for (const s of [1, -1]) {
-    const shoulder: V3 = [s * 0.27, -0.13, 0];
+    const shoulder: V3 = [s * (0.27 + wide), -0.13, 0];
     // Hands on the wheel when driving, relaxed at the sides when standing.
-    const elbow: V3 = seated ? [s * 0.36, -0.3, 0.14] : [s * 0.37, -0.34, 0.02];
-    const hand: V3 = seated ? [s * 0.17, -0.22, 0.38] : [s * 0.38, -0.54, 0.09];
-    parts.push(limb(shoulder, elbow, 0.078, top), limb(elbow, hand, look.sleeves === 'long' ? 0.068 : 0.054, look.sleeves === 'long' ? top : skin), ball(hand, [0.078, 0.078, 0.078], skin));
+    const elbow: V3 = seated ? [s * (0.36 + wide), -0.3, 0.14] : [s * (0.37 + wide * 1.6), -0.34, 0.02];
+    const hand: V3 = seated ? [s * 0.17, -0.22, 0.38] : [s * (0.38 + wide * 1.8), -0.54, 0.09];
+    parts.push(limb(shoulder, elbow, chubby ? 0.092 : 0.078, top), limb(elbow, hand, (look.sleeves === 'long' ? 0.068 : 0.054) + wide * 0.2, look.sleeves === 'long' ? top : skin), ball(hand, [0.078, 0.078, 0.078], skin));
   }
   return merge(parts);
 }
 
 function legGeometry(look: Look) {
-  const parts = [ball([0, -0.55, 0], [0.24, 0.12, 0.19], look.legs)];
+  const wide = look.chubby ? 0.025 : 0, parts = [ball([0, -0.55, 0], [0.24 + wide * 2, 0.12, 0.19 + wide * 2], look.legs)];
   for (const s of [1, -1]) {
-    const hip: V3 = [s * 0.12, -0.6, 0], knee: V3 = [s * 0.13, -0.84, 0.02], foot: V3 = [s * 0.14, -1.08, 0];
-    parts.push(limb(hip, knee, 0.105, look.legs), limb(knee, foot, look.shorts ? 0.062 : 0.085, look.shorts ? look.skin : look.legs));
+    const hip: V3 = [s * (0.12 + wide), -0.6, 0], knee: V3 = [s * (0.13 + wide), -0.84, 0.02], foot: V3 = [s * 0.14, -1.08, 0];
+    parts.push(limb(hip, knee, 0.105 + wide, look.legs), limb(knee, foot, look.shorts ? 0.062 : 0.085, look.shorts ? look.skin : look.legs));
     parts.push(ball([s * 0.14, -1.13, 0.05], [0.09, 0.065, 0.16], look.shoes));
   }
   return merge(parts);
