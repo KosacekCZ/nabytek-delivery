@@ -345,8 +345,8 @@ $('music').onclick = () => {
   $('music').blur();
 };
 showMusic();
-// Browsers allow sound only after the first click or key press.
-for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () => sound.start(), { once: true });
+// Browsers allow sound only after a click or key press, and may stop it again later.
+for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () => sound.start());
 $('mute').onclick = () => {
   sound.setMuted(!sound.muted);
   $('mute').textContent = sound.muted ? 'Sound off' : 'Sound on';

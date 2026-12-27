@@ -2,7 +2,7 @@ import { TUNES, type TuneId } from './score.ts';
 import { renderTune } from './synth.ts';
 
 const KEY = 'coral-circuit.music';
-const LEVEL = 0.42; // under the engine and the pickup sounds
+const LEVEL = 1; // a little above the engine, below the pickup sounds
 const KEEP = 3; // rendered tunes held in memory, about 14 MB each
 
 /** Plays one looping tune at a time, rendering each when it is first needed. */
@@ -55,7 +55,10 @@ export class Music {
     if (!this.ctx) return;
     this.stop();
     let buffer: AudioBuffer;
-    try { buffer = await this.ready.get(id)!; } catch { return void this.ready.delete(id); }
+    try { buffer = await this.ready.get(id)!; } catch (error) {
+      console.error('Could not render the music', error);
+      return void this.ready.delete(id);
+    }
     // Something else may have been asked for while this was rendering.
     if (this.wanted !== id || !this.on || this.playing) return;
     const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
