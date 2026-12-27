@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nábytek delivery</title>
+<meta name="claude:search" content="A 3D arcade furniture delivery race played in the browser. Race three computer-driven vans through Czech cities, load beds, tables and chairs on the way, and be first to each checkpoint to sell everything on board. The most money wins. Pick the driver, map, vehicle, colour, number of laps and rival difficulty, then drive with the keyboard or touch.">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+</head>
+<body data-mode="menu">
+<canvas id="stage" aria-label="Race view"></canvas>
+<p id="loading">Loading the city…</p>
+
+<div id="hud">
+  <div id="wallet">
+    <div id="rank"><b id="place">4</b><i id="suffix">th</i><b id="money"></b></div>
+    <ol id="board" aria-label="Standings by money"></ol>
+  </div>
+  <div id="target">
+    <div id="pips" aria-hidden="true"></div>
+    <p><span id="goal"></span> <b id="distance"></b></p>
+    <small id="rival"></small>
+  </div>
+  <canvas id="map" aria-label="Track map"></canvas>
+  <div id="dash">
+    <p><b id="speed">0</b> km/h</p>
+    <div id="boost"><div id="fill"></div></div>
+    <small id="boostnote">Boost</small>
+  </div>
+  <div id="cargo">
+    <p><span>On board</span> <b id="value"></b></p>
+    <ol id="slots" aria-label="Furniture on board"></ol>
+    <small id="note"></small>
+  </div>
+  <div id="message" role="status" hidden><b id="headline"></b><span id="detail"></span></div>
+  <p id="wrong" hidden>Wrong way</p>
+  <p id="count" aria-live="assertive"></p>
+</div>
+
+<div id="pads">
+  <div><button data-pad="left" aria-label="Steer left">◀</button><button data-pad="right" aria-label="Steer right">▶</button></div>
+  <div><button data-pad="down">Brake</button><button data-pad="drift">Drift</button><button data-pad="boost">Boost</button></div>
+</div>
+
+<div id="tools"><button id="pause">Pause</button><button id="mute">Sound on</button></div>
+
+<form id="menu">
+  <svg class="logo" viewBox="44 60 812 188" role="img" aria-label="Nábytek">
+    <rect x="44" y="60" width="191" height="188" rx="44"/>
+    <path class="n" d="M119 181V136L160 177V132"/>
+    <path d="M332 181V136L368 177V132M415 181L438 135L461 181M423 167H453M449 133H468M509 156H524a10 10 0 0 0 0-20H509V177H527a10 10 0 0 0 0-21M581 132L600 158L619 132M600 157V181M658 136H697M677 136V181M768 136H742V177H768M742 156H764M815 132V181M849 132L818 159M828 151L850 181"/>
+  </svg>
+  <h1>Nábytek delivery</h1>
+  <div class="scroll">
+    <p class="rules">First to each Dovážka sells their load. Most money wins.</p>
+    <div id="options"></div>
+    <p class="taps">You accelerate automatically. Hold Drift in corners to charge your boost.</p>
+  </div>
+  <button id="start" class="go">Zaplatit dopravu (600 Kč)</button>
+</form>
+<dl class="keys">
+  <div><dt>WASD or arrows</dt><dd>Drive</dd></div>
+  <div><dt>Space</dt><dd>Drift, charges boost</dd></div>
+  <div><dt>Shift</dt><dd>Boost</dd></div>
+  <div><dt>R</dt><dd>Back on track</dd></div>
+</dl>
+
+<section id="paused" class="card">
+  <h2>Paused</h2>
+  <button id="resume" class="go">Resume</button>
+  <div class="pair"><button id="restart">Restart race</button><button id="quit">Change setup</button></div>
+</section>
+
+<section id="results" class="card">
+  <h2 id="verdict"></h2>
+  <p id="earned"></p>
+  <div class="report">
+    <ol id="table"></ol>
+    <div id="sales"></div>
+  </div>
+  <p id="best"></p>
+  <div class="pair"><button id="again" class="go">Race again</button><button id="setup">Change setup</button></div>
+</section>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

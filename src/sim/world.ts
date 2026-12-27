@@ -1,0 +1,81 @@
+import { driveAi } from './ai.ts';
+import { collideCars, constrainToTrack, NO_INPUT, spawnCar, stepCar, type CarInput, type CarState } from './car.ts';
+import { CAR_SPECS, COUNTDOWN_TICKS, DIFFICULTIES } from './config.ts';
+import { collect, deliver, type DeliveryEvent, type PickupState, type Sale } from './delivery.ts';
+import type { Track } from './track.ts';
+
+/** `look` names the character to draw. `model` indexes CAR_SPECS; `skill` indexes the difficulty's skill list. */
+export interface Driver { kind: 'human' | 'ai'; name: string; look: string; color: number; model: number; skill: number }
+
+/** `map` is a MapDef id; `difficulty` indexes DIFFICULTIES. */
+export interface RaceSettings { map: string; laps: number; difficulty: number }
+
+/** Full race state as plain data. `structuredClone(world)` or JSON is a complete snapshot. */
+export interface World {
+  tick: number;
+  /** Ticks since the green light; negative during the countdown. */
+  raceTick: number;
+  settings: RaceSettings;
+  drivers: Driver[];
+  cars: CarState[];
+  /** One entry per track.slots. */
+  pickups: PickupState[];
+  /** Sales log: entry i is the car that reached checkpoint i first, counted over all laps. */
+  sales: Sale[];
+  /** Set once the last checkpoint is claimed: there is nothing left to earn. */
+  over: boolean;
+  /** What happened this tick, for sound and messages. */
+  events: DeliveryEvent[];
+}
+
+/** Drivers are listed in grid order, front first. */
+export function createWorld(track: Track, drivers: Driver[], laps = 1, difficulty = 1): World {
+  return {
+    tick: 0,
+    raceTick: -COUNTDOWN_TICKS,
+    settings: { map: track.map.id, laps, difficulty },
+    drivers,
+    pickups: track.slots.map(() => ({ gen: 0, readyAt: 0 })),
+    sales: [],
+    over: false,
+    events: [],
+    cars: drivers.map((_, i) => spawnCar(track, -7 - i * 7, i % 2 ? -2.8 : 2.8)),
+  };
+}
+
+/**
+ * Advance one tick. `inputs` holds one entry per human slot; AI slots ignore theirs.
+ * Mutates `world` and depends on nothing else, so a server or a rollback client can run it as is.
+ */
+export function stepWorld(world: World, inputs: (CarInput | undefined)[], track: Track) {
+  world.tick++;
+  world.raceTick++;
+  world.events = [];
+  if (world.raceTick <= 0) return;
+
+  // Decide every input before moving any car, so slot order gives no advantage.
+  const applied = world.cars.map((_, i) => {
+    const driver = world.drivers[i];
+    if (driver.kind === 'ai' || world.over) return driveAi(world, i, track, DIFFICULTIES[world.settings.difficulty].skills[driver.skill]);
+    return inputs[i] ?? NO_INPUT;
+  });
+  const before = world.cars.map((c) => c.progress);
+  world.cars.forEach((c, i) => stepCar(c, applied[i], CAR_SPECS[world.drivers[i].model], track));
+  for (let i = 0; i < world.cars.length; i++) {
+    for (let j = i + 1; j < world.cars.length; j++) collideCars(world.cars[i], world.cars[j]);
+  }
+  for (const c of world.cars) constrainToTrack(c, track);
+  if (world.over) return;
+  collect(world, track);
+  deliver(world, before, track);
+}
+
+/** Car ids by earnings, most first; level cars rank by position on the road. */
+export function standings(world: World): number[] {
+  return world.cars.map((_, i) => i).sort((a, b) => world.cars[b].money - world.cars[a].money || world.cars[b].progress - world.cars[a].progress);
+}
+
+/** Car ids by position on the road. */
+export function roadOrder(world: World): number[] {
+  return world.cars.map((_, i) => i).sort((a, b) => world.cars[b].progress - world.cars[a].progress);
+}

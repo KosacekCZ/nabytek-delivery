@@ -1,0 +1,246 @@
+import * as THREE from 'three';
+import { angleDiff, forwardSpeed, type CarState } from '../sim/car.ts';
+import { CAR_SPECS } from '../sim/config.ts';
+import type { Track } from '../sim/track.ts';
+import type { World } from '../sim/world.ts';
+import { CarModel } from './carModel.ts';
+import { Character } from './character.ts';
+import { DeliveryView } from './deliveryView.ts';
+import { furniture, furnitureMaterial } from './furniture.ts';
+import { SkidMarks, Smoke } from './effects.ts';
+import { buildEnvironment } from './environment.ts';
+import { THEMES } from './themes.ts';
+
+const SMOKE = new THREE.Color(0xeef1f4);
+
+/** Draws a World. Reads simulation state and never writes to it. */
+export class View {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1800);
+  /** Part of the window the title screen's options cover, in pixels. */
+  menuInset = { left: 0, bottom: 0 };
+  private scene!: THREE.Scene;
+  private sun!: THREE.DirectionalLight;
+  private dust = new THREE.Color();
+  private models: CarModel[] = [];
+  /** The player's driver, standing by the car on the title screen. */
+  private host?: Character;
+  private lastSpeed: number[] = [];
+  private smoke!: Smoke;
+  private skids!: SkidMarks;
+  private delivery!: DeliveryView;
+  private animateScenery!: (t: number) => void;
+  private yaw = 0;
+  private shake = 0;
+  private time = 0;
+  private slowFrames = 0;
+  private ratio = Math.min(devicePixelRatio, 2);
+  private track!: Track;
+  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    addEventListener('resize', () => this.resize());
+    this.resize();
+  }
+
+  /** Head-and-shoulders pictures of the drivers, as data URLs. */
+  portraits(looks: string[], size = 160) {
+    return this.pictures(looks.map((look) => new Character(look, false).root), size, [0.55, 0.42, 2.35], [0, 0.3, 0], 0x8fd6ee);
+  }
+
+  /** Pictures of each CATALOG product on a transparent ground, as data URLs. */
+  productIcons(size = 112) {
+    return this.pictures(furniture.map((geo) => new THREE.Mesh(geo, furnitureMaterial)), size, [3.6, 3.1, 5.6], [0, 0.95, 0], null);
+  }
+
+  private pictures(subjects: THREE.Object3D[], size: number, from: [number, number, number], to: [number, number, number], background: number | null) {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, 0.1, 20), key = new THREE.DirectionalLight(0xffffff, 2.4);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(size, size, false);
+    if (background !== null) scene.background = new THREE.Color(background);
+    key.position.set(1, 1.5, 2);
+    scene.add(key, new THREE.HemisphereLight(0xffffff, 0xd8c0a8, 2.1));
+    camera.position.set(...from);
+    camera.lookAt(...to);
+    const urls = subjects.map((o) => {
+      scene.add(o);
+      renderer.render(scene, camera);
+      scene.remove(o);
+      return renderer.domElement.toDataURL();
+    });
+    renderer.dispose();
+    renderer.forceContextLoss();
+    return urls;
+  }
+
+  /** Swap in the scenery for a track. */
+  load(track: Track) {
+    if (this.track === track) return;
+    if (this.scene) this.unload();
+    this.track = track;
+    const theme = THEMES[track.map.id];
+    this.scene = new THREE.Scene();
+    this.dust.set(theme.dust);
+    this.sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
+    this.scene.add(new THREE.HemisphereLight(theme.hemi.sky, theme.hemi.ground, theme.hemi.intensity), this.sun, this.sun.target);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.normalBias = 0.05;
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -70;
+    cam.right = cam.top = 70;
+    cam.near = 1; cam.far = 340;
+    this.animateScenery = buildEnvironment(this.scene, track, this.renderer.capabilities.getMaxAnisotropy());
+    this.smoke = new Smoke(this.scene);
+    this.skids = new SkidMarks(this.scene);
+    this.delivery = new DeliveryView(this.scene, track);
+  }
+
+  private unload() {
+    this.host?.dispose();
+    this.models.forEach((m) => m.dispose());
+    this.models = [];
+    this.sun.shadow.map?.dispose();
+    this.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      o.geometry.dispose();
+      if (o.material.map) o.material.map.dispose();
+      if (o.material.emissiveMap) o.material.emissiveMap.dispose();
+      o.material.dispose();
+    });
+  }
+
+  private resize() {
+    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setSize(innerWidth, innerHeight, false);
+    this.camera.aspect = innerWidth / innerHeight;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Call when a new race starts. */
+  reset(world: World, focus: number) {
+    for (const m of this.models) m.dispose();
+    this.models = world.drivers.map((d) => new CarModel(CAR_SPECS[d.model].id, d.color, d.look, d.name.replace(' (you)', '')));
+    this.models.forEach((m) => this.scene.add(m.root));
+    this.host?.dispose();
+    this.host = new Character(world.drivers[focus].look, false);
+    this.scene.add(this.host.root);
+    this.lastSpeed = world.cars.map(() => 0);
+    this.yaw = world.cars[focus].heading;
+    this.shake = 0;
+    this.smoke.clear();
+    this.skids.clear();
+    this.delivery.reset();
+  }
+
+  /** `alpha` blends from the previous tick to the current one; `dt` is 0 while paused. */
+  render(prev: CarState[], world: World, alpha: number, dt: number, focus: number, mode: 'orbit' | 'chase') {
+    this.time += dt;
+    this.animateScenery(this.time);
+    world.cars.forEach((car, i) => this.placeCar(i, prev[i], car, alpha, dt));
+    this.models.forEach((m, i) => { m.root.visible = mode === 'chase' || i === focus; });
+    this.models[focus].driver.root.visible = mode === 'chase';
+    this.host!.root.visible = mode === 'orbit';
+    world.cars.forEach((car, i) => this.models[i].carry(car.load));
+    this.delivery.update(world, focus, this.time);
+    this.smoke.update(dt);
+
+    const target = this.models[focus].root.position;
+    if (mode === 'orbit') this.showcase(world.cars[focus], target);
+    else this.chase(world.cars[focus], target, dt, this.models[focus].height);
+
+    this.models.forEach((m) => {
+      m.tag.sprite.visible = mode === 'chase';
+      m.tag.fit(this.camera);
+    });
+
+    this.sun.target.position.copy(target);
+    this.sun.position.set(...THEMES[this.track.map.id].sun.dir).normalize().multiplyScalar(155).add(target);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Drop resolution on machines that can't hold the frame rate. Give it real frame times. */
+  adaptQuality(frame: number) {
+    this.slowFrames = Math.max(0, this.slowFrames + (frame > 0.024 ? 1 : -1));
+    if (this.slowFrames > 60 && this.ratio > 0.75) {
+      this.ratio = Math.max(0.75, this.ratio * 0.8);
+      this.slowFrames = 0;
+      this.resize();
+    }
+  }
+
+  private placeCar(i: number, a: CarState, b: CarState, alpha: number, dt: number) {
+    const m = this.models[i], mix = (p: number, q: number) => p + (q - p) * alpha;
+    const ground = (gx: number, gz: number) => this.track.height(gx, gz);
+    const x = mix(a.x, b.x), z = mix(a.z, b.z), heading = a.heading + angleDiff(b.heading, a.heading) * alpha;
+    const fx = Math.sin(heading), fz = Math.cos(heading), y = ground(x, z) + 0.03;
+    const front = ground(x + fx * 1.3, z + fz * 1.3), back = ground(x - fx * 1.3, z - fz * 1.3);
+    const left = ground(x + fz * 0.9, z - fx * 0.9), right = ground(x - fz * 0.9, z + fx * 0.9);
+    m.root.position.set(x, y, z);
+    m.root.rotation.set(-Math.atan2(front - back, 2.6), heading, Math.atan2(left - right, 1.8), 'YXZ');
+    if (dt === 0) return;
+
+    const v = forwardSpeed(b), accel = (v - this.lastSpeed[i]) / dt;
+    this.lastSpeed[i] = v;
+    const grip = Math.min(1, Math.abs(v) / 20);
+    m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting);
+
+    const sliding = Math.abs(b.slip) > 5 && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6;
+    for (const side of [0.9, -0.9]) {
+      const wx = x - fx * 1.3 + fz * side, wz = z - fz * 1.3 - fx * side, wy = ground(wx, wz);
+      if (sliding && !b.offroad) this.skids.mark(`${i}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
+      else this.skids.lift(`${i}${side}`);
+      if ((sliding || dusty) && Math.random() < dt * 28) this.smoke.emit(wx, wy + 0.25, wz, dusty ? this.dust : SMOKE, dusty ? 0.5 : 0.35);
+    }
+  }
+
+  private chase(car: CarState, target: THREE.Vector3, dt: number, roof: number) {
+    if (this.camera.view?.enabled) this.camera.clearViewOffset();
+    const speed = Math.hypot(car.vx, car.vz), v = forwardSpeed(car);
+    // Trail between nose and travel direction, so a drift shows the side of the car.
+    const travel = v > 6 ? Math.atan2(car.vx, car.vz) : car.heading;
+    const aim = car.heading + angleDiff(travel, car.heading) * 0.55;
+    this.yaw += angleDiff(aim, this.yaw) * (1 - Math.exp(-7 * dt));
+    const portrait = this.camera.aspect < 1;
+    const back = (portrait ? 9 : 6.8) + speed * 0.018, up = (portrait ? 3 : 1.9) + roof;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const x = target.x - fx * back, z = target.z - fz * back;
+    this.camera.position.set(x, Math.max(target.y + up, this.track.height(x, z) + 1.4), z);
+    this.shake = Math.max(this.shake * Math.exp(-7 * dt), this.calm ? 0 : Math.min(0.5, car.impact * 0.03));
+    if (dt > 0) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shake;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake;
+    }
+    this.camera.lookAt(target.x + fx * 7, target.y + 0.35 + roof * 0.6, target.z + fz * 7);
+    const fov = (portrait ? 68 : 60) + (this.calm ? 0 : Math.min(speed, 64) * 0.2 + (car.boosting ? 5 : 0));
+    if (Math.abs(fov - this.camera.fov) > 0.01) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** Title-screen shot: circle the player's car, centred in the space the options leave free. */
+  private showcase(car: CarState, target: THREE.Vector3) {
+    const host = this.host!, hx = Math.sin(car.heading), hz = Math.cos(car.heading), side = 1.2, ahead = 2.9;
+    const x = target.x + hx * ahead + hz * side, z = target.z + hz * ahead - hx * side;
+    const bounce = this.calm ? 0 : Math.abs(Math.sin(this.time * 2.4)) * 0.035;
+    host.root.position.set(x, this.track.height(x, z) + 0.03 + Character.NECK_HEIGHT + bounce, z);
+    host.root.rotation.y = car.heading + 0.8;
+    host.head.rotation.z = this.calm ? 0 : Math.sin(this.time * 1.2) * 0.07;
+
+    const w = innerWidth, h = innerHeight, { left, bottom } = this.menuInset;
+    const free = Math.min((w - left) / Math.max(h - bottom, 1), 1.5), fill = (h - bottom) / h;
+    const angle = car.heading + (this.calm ? 0.95 : 0.95 + Math.sin(this.time * 0.22) * 0.55);
+    // Widen the lens rather than back away, or the camera ends up inside the trackside scenery.
+    const r = 9.4, zoom = Math.min(1, free / 1.25) * fill;
+    this.camera.position.set(target.x + Math.sin(angle) * r, target.y + 1 + r * 0.2, target.z + Math.cos(angle) * r);
+    this.camera.lookAt(target.x, target.y + 1.05, target.z);
+    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(21)) / zoom));
+    this.camera.setViewOffset(w, h, -left / 2, bottom / 2, w, h);
+  }
+}

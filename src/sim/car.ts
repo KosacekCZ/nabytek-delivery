@@ -1,0 +1,188 @@
+import { CAR, DT, PICKUP, TRACK, type CarSpec } from './config.ts';
+import type { Track } from './track.ts';
+
+/** Everything a driver can do in one tick. This is all a client would send over the wire. */
+export interface CarInput {
+  throttle: number; // 0..1
+  brake: number; // 0..1, reverses once stopped
+  steer: number; // -1 left .. 1 right
+  drift: boolean;
+  boost: boolean;
+  reset: boolean;
+}
+
+export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false };
+
+/** Plain data only, so a snapshot is a JSON copy. Forward is (sin heading, cos heading). */
+export interface CarState {
+  x: number; z: number; heading: number;
+  vx: number; vz: number;
+  steer: number;
+  boost: number;
+  boosting: boolean; drifting: boolean; offroad: boolean;
+  /** Sideways speed, positive to the left. */
+  slip: number;
+  /** Strength of this tick's hardest hit, for sound and camera shake. */
+  impact: number;
+  index: number; s: number; d: number;
+  /** Unwrapped distance from the start line; negative on the grid. */
+  progress: number;
+  /** Checkpoints crossed since the start, over all laps. */
+  passed: number;
+  /** Furniture on board, as CATALOG indexes. */
+  load: number[];
+  /** Ticks left of slowing down to unload after a sale. */
+  unloading: number;
+  money: number;
+  sold: number;
+  /** Checkpoints reached first. */
+  wins: number;
+  stuckTicks: number;
+  resetCooldown: number;
+  /** Lateral shift an AI driver is using to get round traffic. */
+  dodge: number;
+}
+
+export function spawnCar(track: Track, s: number, d: number): CarState {
+  const p = track.pose(s, d);
+  const wrapped = track.wrap(s);
+  return {
+    x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, boost: 0.35,
+    boosting: false, drifting: false, offroad: false, slip: 0, impact: 0,
+    index: Math.round(wrapped / track.step) % track.samples.length, s: wrapped, d,
+    progress: s, passed: 0, load: [], unloading: 0, money: 0, sold: 0, wins: 0, stuckTicks: 0, resetCooldown: 0, dodge: 0,
+  };
+}
+
+export function forwardSpeed(c: CarState) {
+  return c.vx * Math.sin(c.heading) + c.vz * Math.cos(c.heading);
+}
+
+/** Yaw rate at full lock for a given speed; `grip` is a multiple of normal road grip. */
+export function maxYawRate(speed: number, drift: boolean, grip: number) {
+  const v = Math.abs(speed);
+  return Math.min(CAR.maxYaw, v / CAR.minRadius, (CAR.latGrip * grip) / Math.max(v, 1)) * (drift ? CAR.driftYaw : 1);
+}
+
+export function stepCar(c: CarState, input: CarInput, spec: CarSpec, track: Track) {
+  const grip = spec.grip * track.map.grip;
+  c.impact = 0;
+  if (c.resetCooldown > 0) c.resetCooldown--;
+  if (input.reset && c.resetCooldown === 0) resetToTrack(c, track);
+
+  let fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+  let vf = c.vx * fx + c.vz * fz;
+  let vl = c.vx * fz - c.vz * fx;
+
+  c.steer += (clamp(input.steer, -1, 1) - c.steer) * Math.min(1, CAR.steerRate * DT);
+  c.drifting = input.drift && vf > 12 && Math.abs(c.steer) > 0.15;
+  c.offroad = Math.abs(c.d) > TRACK.halfWidth + 0.8;
+
+  c.boosting = input.boost && c.boost > 0 && vf > 3;
+  if (c.boosting) c.boost = Math.max(0, c.boost - CAR.boostDrain * DT);
+  else c.boost += CAR.boostRegen * DT;
+  if (c.drifting && Math.abs(vl) > 3) c.boost += CAR.driftCharge * spec.charge * DT;
+  c.boost = Math.min(1, c.boost);
+
+  const top = (c.boosting ? CAR.boostTopSpeed : CAR.topSpeed) * spec.topSpeed;
+  const power = CAR.accel * spec.accel + (c.boosting ? CAR.boostAccel : 0);
+  const ratio = Math.max(0, vf) / top;
+  vf += clamp(input.throttle, 0, 1) * power * (1 - ratio * ratio) * DT;
+  if (input.brake > 0) {
+    if (vf > 0.5) vf = Math.max(0, vf - CAR.brake * input.brake * DT);
+    else vf = Math.max(-CAR.reverseMax, vf - CAR.reverseAccel * input.brake * DT);
+  }
+  if (input.throttle < 0.05) vf -= vf * CAR.drag * 3 * DT;
+  if (c.offroad && vf > CAR.grassTopSpeed) vf = Math.max(CAR.grassTopSpeed, vf - CAR.grassDrag * DT);
+
+  if (c.unloading > 0) {
+    c.unloading--;
+    if (vf > PICKUP.unloadSpeed) vf = Math.max(PICKUP.unloadSpeed, vf - CAR.brake * DT);
+  }
+
+  // Steering right lowers the heading (y-up, right-handed axes).
+  c.heading -= c.steer * maxYawRate(vf, c.drifting, grip) * Math.sign(vf) * DT;
+
+  // Rotate the body under its velocity, then scrub off the sideways part.
+  const wx = fx * vf + fz * vl, wz = fz * vf - fx * vl;
+  fx = Math.sin(c.heading); fz = Math.cos(c.heading);
+  vf = wx * fx + wz * fz;
+  vl = wx * fz - wz * fx;
+  const before = vl * vl;
+  vl *= Math.exp(-(c.drifting ? CAR.driftGripRate : CAR.gripRate) * track.map.grip * DT);
+  if (c.drifting) vf = Math.sqrt(vf * vf + CAR.driftKeep * (before - vl * vl));
+  c.slip = vl;
+
+  c.vx = fx * vf + fz * vl;
+  c.vz = fz * vf - fx * vl;
+  c.x += c.vx * DT;
+  c.z += c.vz * DT;
+}
+
+/** Update track position and progress, and keep the car inside the barriers. */
+export function constrainToTrack(c: CarState, track: Track) {
+  const old = c.s;
+  let p = track.project(c.x, c.z, c.index);
+  const limit = TRACK.wall - CAR.halfWidth;
+  if (Math.abs(p.d) > limit) {
+    const t = track.samples[p.index], side = Math.sign(p.d);
+    const nx = t.tz * side, nz = -t.tx * side; // points into the wall
+    const over = Math.abs(p.d) - limit;
+    c.x -= nx * over; c.z -= nz * over;
+    const vn = c.vx * nx + c.vz * nz;
+    if (vn > 0) {
+      c.impact = Math.max(c.impact, vn);
+      const scrub = 1 - Math.min(0.35, vn * 0.02);
+      const vt = (c.vx * t.tx + c.vz * t.tz) * scrub;
+      c.vx = t.tx * vt - nx * vn * 0.25;
+      c.vz = t.tz * vt - nz * vn * 0.25;
+      // Turn the nose along the wall so a hit doesn't pin the car.
+      const dir = Math.sign(vt) || 1;
+      const along = Math.atan2(t.tx * dir, t.tz * dir);
+      if (Math.cos(along - c.heading) > 0) c.heading += angleDiff(along, c.heading) * 0.12;
+    }
+    p = track.project(c.x, c.z, p.index);
+  }
+  let ds = p.s - old;
+  if (ds > track.length / 2) ds -= track.length;
+  else if (ds < -track.length / 2) ds += track.length;
+  c.progress += ds;
+  c.index = p.index; c.s = p.s; c.d = p.d;
+}
+
+export function resetToTrack(c: CarState, track: Track) {
+  const d = clamp(c.d, -4, 4), p = track.pose(c.s, d);
+  Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90 });
+}
+
+/** Two circles per car, equal masses. */
+export function collideCars(a: CarState, b: CarState) {
+  if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36) return;
+  const r = CAR.halfWidth, off = CAR.halfLength - r;
+  for (const i of [-off, off]) for (const j of [-off, off]) {
+    let nx = b.x + Math.sin(b.heading) * j - a.x - Math.sin(a.heading) * i;
+    let nz = b.z + Math.cos(b.heading) * j - a.z - Math.cos(a.heading) * i;
+    const dist = Math.hypot(nx, nz);
+    if (dist >= 2 * r || dist < 1e-6) continue;
+    nx /= dist; nz /= dist;
+    const push = (2 * r - dist) / 2;
+    a.x -= nx * push; a.z -= nz * push;
+    b.x += nx * push; b.z += nz * push;
+    const rel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
+    if (rel <= 0) continue;
+    const impulse = rel * 0.65;
+    a.vx -= nx * impulse; a.vz -= nz * impulse;
+    b.vx += nx * impulse; b.vz += nz * impulse;
+    a.impact = Math.max(a.impact, rel);
+    b.impact = Math.max(b.impact, rel);
+  }
+}
+
+export function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+export function angleDiff(a: number, b: number) {
+  const d = a - b;
+  return Math.atan2(Math.sin(d), Math.cos(d));
+}

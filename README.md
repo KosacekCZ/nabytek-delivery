@@ -1,0 +1,39 @@
+# Nábytek delivery
+
+3D arcade delivery race through three cities against three AI vans. Three.js, TypeScript, Vite.
+
+    npm install
+    npm run dev      # dev server
+    npm test         # headless simulation tests
+    npm run build    # dist/index.html, a single self-contained file
+
+## Rules
+
+- Drive through furniture to load it. A full vehicle swaps its cheapest piece for a pricier one.
+- There are 5 checkpoints per lap, the last at the finish. Only the first player to reach each one sells, and sells
+  everything on board. The others keep their load for the next checkpoint.
+- Most money wins. The race ends when the last checkpoint is sold.
+
+## Layout
+
+- `src/sim/`: the race itself. Fixed 60 Hz, no DOM or Three.js, state is plain JSON.
+- `src/render/`: draws a `World` with interpolation; never writes to it.
+- `src/game/`: keyboard and touch input, HUD, audio.
+- `src/main.ts`: modes and the fixed-step loop.
+
+## Changing content
+
+- Driver names: `src/game/people.ts`. Their models: `src/render/character.ts`.
+- Products, prices and weights: `src/sim/catalog.ts`. Their models: `src/render/furniture.ts`, same order.
+- Delivery rules: `src/sim/delivery.ts`, with `CHECKPOINTS` and `PICKUP` in `src/sim/config.ts`.
+- Car handling, capacity and AI difficulty: `src/sim/config.ts`. Car bodies: `src/render/carModel.ts`, same ids.
+- Maps: street corners in `src/sim/maps.ts`, colours in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`.
+
+`npm test` checks that every map is drivable, the cars stay within 4% of each other, and each difficulty feels different.
+
+## Adding multiplayer
+
+`stepWorld(world, inputs, track)` is the only thing that advances a race, and `CarInput` is all a player sends.
+Any slot in the driver list can be `human` or `ai`, so a Node server can run `src/sim` as the authority, broadcast
+snapshots, and hand empty slots to AI. Clients can predict their own car by replaying unacknowledged inputs on the
+latest snapshot. `Math.sin` and friends may differ slightly between JS engines, so use snapshots rather than lockstep.

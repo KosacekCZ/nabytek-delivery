@@ -1,0 +1,107 @@
+import { forwardSpeed, type CarState } from '../sim/car.ts';
+
+/** Synthesised engine, tyre, boost and signal sounds. Call `start` from a click. */
+export class Sound {
+  private ctx?: AudioContext;
+  private master!: GainNode;
+  private engine!: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
+  private tyres!: GainNode;
+  private rush!: GainNode;
+  muted = false;
+
+  start() {
+    if (this.ctx) return void this.ctx.resume();
+    try {
+      const ctx = (this.ctx = new AudioContext());
+      this.master = ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.5;
+      this.master.connect(ctx.destination);
+
+      const filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+      filter.type = 'lowpass';
+      gain.gain.value = 0;
+      const osc = (type: OscillatorType) => {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.connect(filter);
+        o.start();
+        return o;
+      };
+      this.engine = { a: osc('sawtooth'), b: osc('square'), filter, gain };
+      filter.connect(gain).connect(this.master);
+
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const noise = (freq: number, q: number) => {
+        const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), g = ctx.createGain();
+        src.buffer = buffer;
+        src.loop = true;
+        band.type = 'bandpass';
+        band.frequency.value = freq;
+        band.Q.value = q;
+        g.gain.value = 0;
+        src.connect(band).connect(g).connect(this.master);
+        src.start();
+        return g;
+      };
+      this.tyres = noise(1150, 5);
+      this.rush = noise(520, 0.6);
+    } catch {
+      this.ctx = undefined; // No audio device: play silently.
+    }
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
+  }
+
+  /** `throttle` revs the engine on the grid too. */
+  update(car: CarState, throttle: number, active: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, v = Math.abs(forwardSpeed(car));
+    const gears = [0, 13, 23, 34, 45, 80];
+    const g = gears.findIndex((top) => v < top) - 1;
+    const revs = v < 1 ? 0.15 + throttle * 0.5 : 0.35 + (0.65 * (v - gears[g])) / (gears[g + 1] - gears[g]);
+    const hz = 48 + revs * 105 + g * 7;
+    this.engine.a.frequency.setTargetAtTime(hz, t, 0.04);
+    this.engine.b.frequency.setTargetAtTime(hz / 2, t, 0.04);
+    this.engine.filter.frequency.setTargetAtTime(350 + revs * 1100 + throttle * 700, t, 0.05);
+    this.engine.gain.gain.setTargetAtTime(active ? 0.1 + throttle * 0.09 : 0, t, 0.06);
+    const slide = active && !car.offroad ? Math.min(1, Math.max(0, Math.abs(car.slip) - 4) / 8) : 0;
+    this.tyres.gain.setTargetAtTime(slide * 0.28, t, 0.05);
+    this.rush.gain.setTargetAtTime(active ? (car.boosting ? 0.5 : 0) + (car.offroad ? Math.min(v / 60, 0.35) : 0) + v * 0.0015 : 0, t, 0.08);
+  }
+
+  tone(freq: number, length: number, volume = 0.3, type: OscillatorType = 'triangle', delay = 0) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + length);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + length);
+  }
+
+  hit(strength: number) {
+    this.tone(70 + Math.random() * 30, 0.16, Math.min(0.6, strength * 0.04), 'square');
+  }
+
+  /** Rises as the vehicle fills up. */
+  pickup(count: number) {
+    this.tone(520 + count * 70, 0.12, 0.28);
+    this.tone(780 + count * 105, 0.16, 0.22, 'triangle', 0.07);
+  }
+
+  /** Cash register, or a flat note for arriving empty. */
+  sale(paid: boolean) {
+    if (paid) [1319, 1760, 2093].forEach((f, i) => this.tone(f, 0.4, 0.26, 'triangle', i * 0.09));
+    else this.tone(330, 0.3, 0.25);
+  }
+
+  fanfare(win: boolean) {
+    (win ? [523, 659, 784, 1047] : [440, 523, 587]).forEach((f, i) => this.tone(f, 0.45, 0.35, 'triangle', i * 0.13));
+  }
+}
