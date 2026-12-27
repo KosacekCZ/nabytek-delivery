@@ -12,7 +12,7 @@ const shift = (city: City, pace: number, clock: number, seed: number) => {
 /** One test file per city calls this, so the cities run in parallel. */
 export function checkBalance(map: number) {
   const city = new City(MAPS[map]);
-  it(`${city.map.name}: a shift rewards good driving`, { timeout: 60000 }, () => {
+  it(`${city.map.name}: a shift rewards good driving`, () => {
     const mean = (pace: number, clock: number) => {
       const runs = [1, 2, 3, 4].map((seed) => shift(city, pace, clock, seed));
       const avg = (f: (r: (typeof runs)[0]) => number) => runs.reduce((s, r) => s + f(r), 0) / runs.length;

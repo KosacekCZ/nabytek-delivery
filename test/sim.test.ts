@@ -60,7 +60,7 @@ describe.each(tracks.map((t, i) => [t.map.name, t, BEFORE[i]] as const))('%s', (
     expect(Math.max(...times) / Math.min(...times)).toBeLessThan(1.04);
   });
 
-  it('gives each difficulty a different fight', { timeout: 30000 }, () => {
+  it('gives each difficulty a different fight', () => {
     const rank: Record<string, number[]> = {}, wins: Record<string, number[]> = {};
     DIFFICULTIES.forEach((d, level) => {
       for (const [who, skill] of Object.entries(PLAYERS)) {

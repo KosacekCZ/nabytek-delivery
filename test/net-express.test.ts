@@ -20,7 +20,7 @@ describe('express over a slow connection', () => {
     return { ...i, reset: still[seat] > 100, steer: Math.abs(i.steer) > 0.2 ? Math.sign(i.steer) : 0, brake: i.brake > 0.3 ? 1 : 0 };
   };
 
-  it('ends with the same deliveries for everyone, and light messages', { timeout: 90000 }, () => {
+  it('ends with the same deliveries for everyone, and light messages', () => {
     const n = network(make, 0, [1, 2, 3], drive);
     n.run(60 * 190, () => n.host.game.world.over && n.guests.every((g) => g.game.world.over));
     // A van that was unloading when time ran out still finishes.

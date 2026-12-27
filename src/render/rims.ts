@@ -6,6 +6,13 @@ const CHROME = 0xd5dae1, STEEL = 0x9aa1ab, DARK = 0x24272c, GOLD = 0xd9a62e, WOO
 
 /** A flat round piece on the axle, which runs along x. */
 const disc = (r: number, width: number, c: number, sides = 24) => tint(new THREE.CylinderGeometry(r, r, width, sides).rotateZ(Math.PI / 2), c);
+/** A tyre with a hole of radius `hole`, so that a rim can lie deeper than its edge. */
+const tyre = (r: number, hole: number, w: number) => {
+  const outline = [[hole, -w / 2], [r, -w / 2], [r, w / 2], [hole, w / 2], [hole, -w / 2]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = tint(new THREE.LatheGeometry(outline, 36).rotateZ(Math.PI / 2), 0x17181b);
+  g.computeVertexNormals();
+  return g;
+};
 /** A ring standing proud of both faces of the wheel. */
 const ring = (r: number, thick: number, w: number, c: number) => [1, -1].map((s) => tint(new THREE.TorusGeometry(r, thick, 6, 28).rotateY(Math.PI / 2).translate(s * w / 2, 0, 0), c));
 /** `n` copies of a piece round the axle. */
@@ -59,7 +66,7 @@ export function wheelGeometry(wheel: Wheel, style = '', own?: Body['rim']) {
   const { r, w } = wheel;
   const make = STYLES[style];
   // Styled rims are bigger, so that they can be told apart from the driver's seat.
-  if (make) return merge([disc(r, w, 0x17181b, 28), ...make(r * 0.74, w + 0.02)]);
+  if (make) return merge([tyre(r, r * 0.74, w), ...make(r * 0.74, w + 0.02)]);
   if (own) return merge([disc(r, w, 0x17181b, 18), ...own(wheel)]);
   return merge([disc(r, w, 0x17181b, 18), ...standard(r * 0.62, w + 0.03)]);
 }

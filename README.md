@@ -50,7 +50,8 @@ browser picks the weather for everyone.
 The money of every finished game, in both modes and with friends, goes to the player's garage. A cardboard crate costs 50 000 Kč
 and holds one item. The chances are 55 % for a colour, 25 % for rims, 15 % for a nitro flame or a trail and 5 % for a special
 vehicle; within these every item is equally likely. An item the player already has pays back 20, 30, 50 or 100 % of the price.
-Items are only for show: a special vehicle drives like the van picked on the title screen.
+The garage keeps the rest a secret: until an item is
+found it only counts towards its rarity. Items are only for show: a special vehicle drives like the van picked on the title screen.
 
 - `src/game/cosmetics.ts`: price, chances and the list of items. Ids are places in the lists and are saved in browsers, so add at
   the end and never reorder. A new special vehicle also needs a body in `src/render/specialCars.ts`, a new rim a style in `rims.ts`.

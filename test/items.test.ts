@@ -195,7 +195,7 @@ describe('items over a slow connection', () => {
     express: [() => ({ kind: 'express', level: city, world: createExpress(city, [human(0), human(1), human(2), human(3)], 3, 11) }),
       (g, seat) => keys(driveCourier(g.world as ExpressWorld, city, 0.75, seat), g.world.tick)],
   };
-  it.each(Object.entries(games))('%s: everyone sees the same items and broken lamps', { timeout: 60000 }, (_, [make, drive]) => {
+  it.each(Object.entries(games))('%s: everyone sees the same items and broken lamps', (_, [make, drive]) => {
     const n = network(make, 1, [2, 3], drive);
     // Hand everyone something now and then, so that it does not depend on what they happen to drive over.
     for (let k = 0; k < 8; k++) {

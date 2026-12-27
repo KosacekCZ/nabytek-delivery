@@ -54,15 +54,14 @@ export class Garage {
     picture.src = this.icons!.crate;
     picture.alt = 'Cardboard box with the Nábytek logo';
     const odds = el('ul', 'odds');
-    odds.append(...Object.entries(RARITIES).map(([id, r]) => {
-      const li = el('li', '', `${r.name} ${r.chance} %`), kinds = Object.values(KINDS).filter((k) => k.rarity === id).map((k) => k.title.toLowerCase());
+    odds.append(...Object.values(RARITIES).map((r) => {
+      const li = el('li', '', `${r.name} ${r.chance} %`);
       li.style.setProperty('--tone', hex(r.color));
-      li.append(el('small', '', kinds.join(', ')));
       return li;
     }));
-    about.append(el('h3', '', 'Cardboard crate'), el('p', '', 'One surprise for your vehicle. If you have it already, you get part of the price back.'), odds, this.buyButton());
+    about.append(el('h3', '', 'Cardboard crate'), el('p', '', 'What is inside? You find out when you open it. If you have it already, you get part of the price back.'), odds, this.buyButton());
     crate.append(picture, about);
-    this.dialog.replaceChildren(top, crate, ...(Object.keys(KINDS) as Kind[]).map((kind) => this.shelf(kind)));
+    this.dialog.replaceChildren(top, crate, ...(Object.keys(KINDS) as Kind[]).flatMap((kind) => this.shelf(kind) ?? []), ...this.secrets());
   }
 
   private buyButton(label = 'Open a crate') {
@@ -72,12 +71,30 @@ export class Garage {
     return buy;
   }
 
+  /** What a crate can still hold is a secret: only how many things of each rarity are left. */
+  private secrets() {
+    const hidden = COSMETICS.filter((c) => !this.locker.owns(c.id)), section = el('section', 'shelf'), title = el('h3', '', 'Still to find'), grid = el('div', 'tiles');
+    if (!hidden.length) return [];
+    title.append(el('small', '', `${hidden.length} of ${COSMETICS.length}`));
+    grid.append(...Object.entries(RARITIES).flatMap(([id, r]) => {
+      const left = hidden.filter((c) => c.rarity === id).length, tile = el('div', 'secret');
+      if (!left) return [];
+      tile.style.setProperty('--tone', hex(r.color));
+      tile.append(el('b', '', '?'), el('span', '', r.name), el('small', '', `${left} left`));
+      return tile;
+    }));
+    section.append(title, grid);
+    return [section];
+  }
+
+  /** The things of one kind that the player has. Nothing hints at a kind before the first one is found. */
   private shelf(kind: Kind) {
-    const items = COSMETICS.filter((c) => c.kind === kind), owned = items.filter((c) => this.locker.owns(c.id)).length;
+    const items = COSMETICS.filter((c) => c.kind === kind && this.locker.owns(c.id));
+    if (!items.length) return null;
     const section = el('section', `shelf ${kind}`), title = el('h3', '', KINDS[kind].title), grid = el('div', 'tiles');
-    title.append(el('small', '', `${owned} of ${items.length}`));
+    title.append(el('small', '', String(items.length)));
     grid.append(...items.map((c) => {
-      const has = this.locker.owns(c.id), on = this.locker.data.gear[kind] === c.id;
+      const on = this.locker.data.gear[kind] === c.id;
       const tile = button('', () => {
         this.locker.wear(kind, on ? null : c.id);
         this.onChange();
@@ -85,10 +102,9 @@ export class Garage {
         this.dialog.querySelector<HTMLElement>(`[data-id=${c.id}]`)?.focus({ preventScroll: true });
       }, 'tile');
       tile.dataset.id = c.id;
-      tile.disabled = !has;
       tile.setAttribute('aria-pressed', String(on));
       tile.style.setProperty('--tone', hex(RARITIES[c.rarity].color));
-      tile.append(this.picture(c), el('span', '', c.name), el('small', '', on ? 'On' : has ? 'Put on' : 'Not found yet'));
+      tile.append(this.picture(c), el('span', '', c.name), el('small', '', on ? 'On' : 'Put on'));
       return tile;
     }));
     section.append(title, grid);

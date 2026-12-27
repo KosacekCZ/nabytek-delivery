@@ -34,7 +34,7 @@ describe.each(cities.map((c) => [c.map.name, c] as const))('%s street plan', (_,
     }
   });
 
-  it('keeps traffic off the islands and flowing', { timeout: 30000 }, () => {
+  it('keeps traffic off the islands and flowing', () => {
     const cars = createTraffic(city, 5, city.start), crossed = new Set<number>();
     for (let i = 0; i < 60 * 90; i++) {
       stepTraffic(cars, city, [], 5);

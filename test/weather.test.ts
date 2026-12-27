@@ -66,7 +66,7 @@ describe.each(['rain', 'snow'] as const)('%s', (weather) => {
     expect(resets).toBeLessThan(2);
   });
 
-  it('slows the traffic, but keeps it moving', { timeout: 30000 }, () => {
+  it('slows the traffic, but keeps it moving', () => {
     const city = new City(MAPS[1]), pace = (kind: Weather) => {
       const w = createExpress(city, [human(0)], 5, 3, kind), { x, z } = city.open[0].center;
       Object.assign(w.cars[0], { x: x + 9, z });
@@ -84,7 +84,7 @@ describe.each(['rain', 'snow'] as const)('%s', (weather) => {
 });
 
 describe('with friends on snow', () => {
-  it('stays in step in a race', { timeout: 60000 }, () => {
+  it('stays in step in a race', () => {
     const track = tracks[0], make = (): Game => ({ kind: 'race', level: track, world: createWorld(track, [robot, human(1), human(2), human(3)], 1, 1, 'snow') });
     const n = network(make, 1, [2, 3], (g, seat) => {
       const i = driveAi(g.world as never, seat, track, { grip: 0.8, speed: 1, reaction: 5, greed: 1 });
@@ -94,7 +94,7 @@ describe('with friends on snow', () => {
     expect(n.worstJump).toBeLessThan(1.5);
   });
 
-  it('stays in step in Express', { timeout: 60000 }, () => {
+  it('stays in step in Express', () => {
     const city = new City(MAPS[0]), make = (): Game => ({ kind: 'express', level: city, world: createExpress(city, [human(0), human(1)], 3, 11, 'snow') });
     const n = network(make, 0, [1], (g, seat) => {
       const i = driveCourier(g.world as never, city, 0.75, seat);

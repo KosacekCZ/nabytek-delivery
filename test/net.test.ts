@@ -24,7 +24,7 @@ describe('race over a slow connection', () => {
     return { ...i, steer: Math.abs(i.steer) > 0.25 ? Math.sign(i.steer) : 0, brake: i.brake > 0.3 ? 1 : 0 };
   };
 
-  it('ends with the same sales and money for everyone', { timeout: 60000 }, () => {
+  it('ends with the same sales and money for everyone', () => {
     const n = network(make, 1, [2, 3], drive);
     n.run(60 * 200, () => n.host.game.world.over && n.guests.every((g) => g.game.world.over));
     const { world } = n.host.game as Extract<Game, { kind: 'race' }>;
