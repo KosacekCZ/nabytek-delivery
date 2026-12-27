@@ -3,43 +3,53 @@ import { cleanGear, cosmetic, CRATE_PRICE, draw, RARITIES, type Cosmetic, type G
 const KEY = 'coral-circuit.locker', DEVICE_KEY = 'coral-circuit.device';
 /** Money from before crates existed. */
 const PAST = 'past';
+/** What a crate cost at first. Those opened then stay at that price. */
+const FIRST_PRICE = 20000;
 const TAG = 7, ENTRY = TAG + 2;
 
 /**
  * Money and crates of one player. `earned` counts money per device and `opened` lists every crate ever opened, as
- * 7 random characters and the item's id. Both only grow, so merging two copies takes the higher counts and all
+ * 7 random characters, its tag, and the item's id. `paid` lists tags by the price of the crate, leaving out those at the
+ * first price, so a new price never changes what older crates cost. All of these only grow, so merging two copies takes the higher counts and all
  * crates: nothing is lost, and nothing counts twice. The balance and the items owned follow from them.
  */
-export interface LockerData { owner: string; earned: Record<string, number>; opened: string[]; gear: Gear }
+export interface LockerData { owner: string; earned: Record<string, number>; opened: string[]; paid: Record<string, string[]>; gear: Gear }
 export interface Opening { item: Cosmetic; /** Money back if the player had it already, or 0. */ refund: number }
 
-const EMPTY = (): LockerData => ({ owner: '', earned: {}, opened: [], gear: {} });
+const EMPTY = (): LockerData => ({ owner: '', earned: {}, opened: [], paid: {}, gear: {} });
 const randomText = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => (b % 36).toString(36)).join('');
 /** A fair number from 0 up to 1. */
 const roll = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+const refundFor = (item: Cosmetic, price: number) => Math.round(RARITIES[item.rarity].refund * price);
 const sum = (earned: Record<string, number>) => Object.values(earned).reduce((a, b) => a + b, 0);
 
 /** Checks data from storage or from a pasted code. Crates with items this version does not know are kept. */
 function parse(input: unknown): LockerData {
-  const { owner, earned, opened, gear } = (input ?? {}) as Record<string, unknown>, data = EMPTY();
+  const { owner, earned, opened, paid, gear } = (input ?? {}) as Record<string, unknown>, data = EMPTY();
   if (typeof owner === 'string') data.owner = owner;
   for (const [device, money] of Object.entries((typeof earned === 'object' && earned) || {}).slice(0, 100)) {
     if (/^[a-z0-9]{4,8}$/.test(device) && Number.isSafeInteger(money) && money > 0 && money < 1e12) data.earned[device] = money;
   }
   const list = typeof opened === 'string' ? opened.match(/.{1,9}/g) ?? [] : [];
   data.opened = [...new Map(list.filter((e) => /^[a-z0-9]{9}$/.test(e)).map((e) => [e.slice(0, TAG), e])).values()];
+  const tags = new Set(data.opened.map(tagOf));
+  for (const [price, list] of Object.entries((typeof paid === 'object' && paid) || {}).slice(0, 20)) {
+    if (/^[1-9]\d{3,6}$/.test(price) && typeof list === 'string') data.paid[price] = [...new Set(list.match(/.{7}/g))].filter((t) => tags.has(t));
+  }
   const ids = new Set(data.opened.map(itemOf));
   data.gear = cleanGear(gear, (id) => ids.has(id));
   return data;
 }
+const tagOf = (entry: string) => entry.slice(0, TAG);
 const itemOf = (entry: string) => entry.slice(TAG, ENTRY);
-const pack = (d: LockerData) => ({ ...d, opened: d.opened.join('') });
+const pack = (d: LockerData) => ({ ...d, opened: d.opened.join(''), paid: Object.fromEntries(Object.entries(d.paid).map(([price, tags]) => [price, tags.join('')])) });
 
 function merge(a: LockerData, b: LockerData): LockerData {
   const earned = { ...a.earned };
   for (const [device, money] of Object.entries(b.earned)) earned[device] = Math.max(earned[device] ?? 0, money);
-  const tags = new Set(a.opened.map((e) => e.slice(0, TAG)));
-  return { owner: a.owner || b.owner, earned, opened: [...a.opened, ...b.opened.filter((e) => !tags.has(e.slice(0, TAG)))], gear: { ...b.gear, ...a.gear } };
+  const tags = new Set(a.opened.map(tagOf)), paid = { ...a.paid };
+  for (const [price, list] of Object.entries(b.paid)) paid[price] = [...new Set([...(paid[price] ?? []), ...list])];
+  return { owner: a.owner || b.owner, earned, opened: [...a.opened, ...b.opened.filter((e) => !tags.has(tagOf(e)))], paid, gear: { ...b.gear, ...a.gear } };
 }
 
 /** What a player has: saved in this browser beside the profile, and moved with its code. */
@@ -67,11 +77,13 @@ export class Locker {
   get total() { return sum(this.data.earned); }
 
   get balance() {
-    const { opened } = this.data, seen = new Set<string>();
-    let money = this.total - opened.length * CRATE_PRICE;
-    for (const id of opened.map(itemOf)) {
+    const { opened, paid } = this.data, prices = new Map(Object.entries(paid).flatMap(([price, tags]) => tags.map((t) => [t, Number(price)] as const))), seen = new Set<string>();
+    let money = this.total;
+    // Cheapest first, so that which of two equal items counts as the duplicate does not depend on their order here.
+    for (const [id, price] of opened.map((e) => [itemOf(e), prices.get(tagOf(e)) ?? FIRST_PRICE] as const).sort((a, b) => a[1] - b[1])) {
       const item = cosmetic(id);
-      if (seen.has(id) && item) money += RARITIES[item.rarity].refund;
+      money -= price;
+      if (seen.has(id) && item) money += refundFor(item, price);
       seen.add(id);
     }
     return Math.max(0, money);
@@ -91,8 +103,8 @@ export class Locker {
   open(): Opening | null {
     this.sync();
     if (this.balance < CRATE_PRICE) return null;
-    const item = draw(roll(), roll()), refund = this.owns(item.id) ? RARITIES[item.rarity].refund : 0;
-    this.save({ ...this.data, opened: [...this.data.opened, randomText(TAG) + item.id] });
+    const item = draw(roll(), roll()), refund = this.owns(item.id) ? refundFor(item, CRATE_PRICE) : 0, tag = randomText(TAG), { opened, paid } = this.data;
+    this.save({ ...this.data, opened: [...opened, tag + item.id], paid: { ...paid, [CRATE_PRICE]: [...(paid[CRATE_PRICE] ?? []), tag] } });
     return { item, refund };
   }
 

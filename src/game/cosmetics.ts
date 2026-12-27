@@ -1,14 +1,14 @@
 /** Everything a crate can hold. Items are only for show and never change how a vehicle drives. */
-export const CRATE_PRICE = 20000;
+export const CRATE_PRICE = 50000;
 
 export type Kind = 'paint' | 'rim' | 'flame' | 'trail' | 'car';
-export interface Rarity { name: string; color: number; chance: number; /** Paid back for a piece already owned. */ refund: number }
+export interface Rarity { name: string; color: number; chance: number; /** Share of the crate's price paid back for a piece already owned. */ refund: number }
 /** Chances are in percent and add up to 100. */
 export const RARITIES = {
-  common: { name: 'Common', color: 0x98a2b3, chance: 55, refund: 4000 },
-  uncommon: { name: 'Uncommon', color: 0x19c37d, chance: 25, refund: 6000 },
-  rare: { name: 'Rare', color: 0x3b82f6, chance: 15, refund: 10000 },
-  super: { name: 'Super rare', color: 0xffc928, chance: 5, refund: 20000 },
+  common: { name: 'Common', color: 0x98a2b3, chance: 55, refund: 0.2 },
+  uncommon: { name: 'Uncommon', color: 0x19c37d, chance: 25, refund: 0.3 },
+  rare: { name: 'Rare', color: 0x3b82f6, chance: 15, refund: 0.5 },
+  super: { name: 'Super rare', color: 0xffc928, chance: 5, refund: 1 },
 } satisfies Record<string, Rarity>;
 export type RarityId = keyof typeof RARITIES;
 

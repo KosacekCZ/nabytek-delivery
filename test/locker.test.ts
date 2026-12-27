@@ -62,7 +62,7 @@ test('crates cost money, pay back duplicates and survive a reload', () => {
   p.add({ money: 60 * CRATE_PRICE });
   const openings = Array.from({ length: 60 }, () => p.locker.open()!), had = new Set<string>();
   for (const { item, refund } of openings) {
-    expect(refund).toBe(had.has(item.id) ? RARITIES[item.rarity].refund : 0);
+    expect(refund).toBe(had.has(item.id) ? RARITIES[item.rarity].refund * CRATE_PRICE : 0);
     had.add(item.id);
   }
   expect(p.locker.balance).toBe(expected(p, openings));
@@ -78,6 +78,28 @@ test('an old code brings back neither spent money nor a second crate', () => {
   expect(things(p)).toEqual(now);
   p.use(PlayerProfile.read(p.code())!);
   expect(things(p)).toEqual(now);
+});
+
+test('crates opened at the first price keep it', () => {
+  // As saved by the first version: 100 000 earned, three crates at 20 000, one of them a second pair of the same rims.
+  const old = { earned: { abcdefgh: 100000 }, opened: 'aaaaaaar0bbbbbbbr0cccccccc1', gear: { rim: 'r0' } };
+  const id = '0123456789abcdef', profile = { id, name: 'Eva', stats: { money: 100000 } };
+  localStorage.setItem('coral-circuit.profile', JSON.stringify(profile));
+  localStorage.setItem('coral-circuit.locker', JSON.stringify({ owner: id, ...old }));
+  const p = new PlayerProfile();
+  expect(p.locker.balance).toBe(46000);
+  p.add({ money: 1e6 });
+  const more = Array.from({ length: 8 }, () => p.locker.open()!), left = 1046000 - 8 * CRATE_PRICE + more.reduce((s, o) => s + o.refund, 0);
+  expect(p.locker.balance).toBe(left);
+  expect(new PlayerProfile().locker.balance).toBe(left);
+  // The order in which copies meet makes no difference.
+  const code = p.code(), oldCode = `NABYTEK1-${Buffer.from(JSON.stringify({ ...profile, locker: old })).toString('base64url')}`;
+  for (const codes of [[code, oldCode], [oldCode, code]]) {
+    device();
+    const q = new PlayerProfile();
+    for (const c of codes) q.use(PlayerProfile.read(c)!);
+    expect(q.locker.balance).toBe(left);
+  }
 });
 
 test('two devices used side by side add up', () => {
