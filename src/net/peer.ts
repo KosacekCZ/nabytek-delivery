@@ -1,5 +1,5 @@
-import { Peer, type DataConnection } from 'peerjs';
-import type { ToGuest, ToHost } from './protocol.ts';
+import { BufferedConnection, Peer, type DataConnection } from 'peerjs';
+import type { Bytes, ToGuest, ToHost } from './protocol.ts';
 import type { Link } from './room.ts';
 
 /**
@@ -28,8 +28,28 @@ async function servers(): Promise<RTCIceServer[]> {
   }
 }
 
+/**
+ * Sends bytes as they are and the rest as JSON. It takes the place and the name of PeerJS's own JSON format, so a page with
+ * an older version of the game can still be told to reload.
+ */
+class MixedConnection extends BufferedConnection {
+  readonly serialization = 'json';
+
+  protected _handleDataMessage({ data }: MessageEvent<ArrayBuffer>) {
+    const bytes = new Uint8Array(data);
+    if (bytes[0] !== 123) { this.emit('data', bytes); return; } // Not a "{"
+    const message = JSON.parse(new TextDecoder().decode(bytes));
+    if (message.__peerData?.type === 'close') this.close();
+    else this.emit('data', message);
+  }
+
+  protected _send(data: object | Bytes) {
+    this._bufferedSend((data instanceof Uint8Array ? data : new TextEncoder().encode(JSON.stringify(data))) as unknown as ArrayBuffer);
+  }
+}
+
 const createPeer = async (id?: string) => {
-  const options = { config: { iceServers: await servers() } };
+  const options = { config: { iceServers: await servers() }, serializers: { json: MixedConnection } };
   return id ? new Peer(id, options) : new Peer(options);
 };
 
@@ -49,7 +69,7 @@ function wrap<Out, In>(connection: DataConnection): Link<Out, In> {
     close: () => connection.close(),
     onMessage: () => {}, onClose: () => {},
   };
-  connection.on('data', (m) => link.onMessage(m as In));
+  connection.on('data', (m) => link.onMessage(m as In | Bytes));
   connection.on('close', () => link.onClose());
   connection.on('error', () => link.onClose());
   return link;

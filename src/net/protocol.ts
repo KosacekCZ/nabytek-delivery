@@ -9,8 +9,11 @@ import type { TrafficCar } from '../sim/traffic.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 2;
+export const VERSION = 3;
 export const MAX_PLAYERS = 4;
+
+/** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
+export type Bytes = Uint8Array<ArrayBuffer>;
 
 /** What a player brings to a room. */
 export interface Profile { name: string; look: string; color: number; model: number }
@@ -23,13 +26,11 @@ export interface Start { shared: Shared; drivers: Driver[]; you: number; seed: n
 export type ToHost =
   | { t: 'hello'; v: number; me: Profile }
   | { t: 'me'; me: Profile }
-  | { t: 'in'; n: number; k: number[] }
   | { t: 'ping' };
 export type ToGuest =
   | { t: 'room'; players: Profile[]; you: number; shared: Shared; playing: boolean }
   | { t: 'no'; reason: string }
   | ({ t: 'start' } & Start)
-  | Snap
   | { t: 'ping' };
 
 export type Game = { kind: 'race'; world: World; level: Track } | { kind: 'express'; world: ExpressWorld; level: City };
@@ -50,17 +51,17 @@ export interface Snap {
   k: number;
   r: number;
   over: boolean;
-  /** Cars as bare values, in the order of their keys. */
+  /** Cars as bare values, in the order of their keys and in the units of SCALE. */
   c: unknown[][];
   /** The input last used for each player, and the number of the last one taken from them. */
   i: number[];
   a: number[];
   /** 1 for places driven by the computer. */
   ai: number[];
-  e: World['events'] | ExpressEvent[];
-  /** Items, each only when changed: boxes as index, gen and readyAt; things on the road as bare values; ids of things that are gone. */
+  e?: World['events'] | ExpressEvent[];
+  /** Items, each only when changed: boxes as index, gen and readyAt; things on the road as bare values, like cars, one after another; ids of things that are gone. */
   boxes?: number[];
-  things?: number[][];
+  things?: number[];
   gone?: number[];
   /** How many things were ever put down. */
   laid?: number;
@@ -73,12 +74,36 @@ export interface Snap {
   clock?: number;
   issued?: number;
   smashed?: ExpressWorld['smashed'];
+  /** What traffic does other than going straight on: the car, then its changes. */
   traffic?: number[];
 }
 
-const short = (v: unknown) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v);
-const TRAFFIC_FIELDS = 6;
+/** Units per metre, radian, and so on. Finer than anyone can see. Values not listed are whole numbers or sent as they are. */
+const SCALE: Record<string, number> = {
+  x: 200, z: 200, y: 200, heading: 2000, vx: 100, vz: 100, vy: 100, slip: 100, steer: 100, boost: 500, impact: 10, s: 50, d: 50, progress: 50, dodge: 50,
+  hop: 200, hopV: 100, spin: 500, tip: 500, roll: 500, lean: 500,
+};
+const pack = (key: string, v: unknown) => (key in SCALE ? Math.round((v as number) * SCALE[key]) : v);
+const unpack = (key: string, v: unknown) => (key in SCALE ? (v as number) / SCALE[key] : v);
 const THING_KEYS: (keyof Thing)[] = ['id', 'kind', 'by', 'x', 'z', 'heading', 'vx', 'vz', 'impact', 'spin', 'y', 'vy', 'tip', 'roll', 'lean', 'at', 'born', 'until', 'hp'];
+
+/** Units for the traffic, and how far it may stray from a straight line before the guests are told: metres, radians, m/s. */
+const TRAFFIC_SCALE = [50, 50, 200, 20, 20], TRAFFIC_FIELDS = 7;
+const NEAR = { range: 140, place: 0.05, turn: 0.02, speed: 0.5 }, FAR = { place: 0.4, turn: 0.15, speed: 2 };
+
+type Moving = Pick<TrafficCar, 'x' | 'z' | 'heading' | 'vx' | 'vz' | 'loose'>;
+/** What a guest assumes about the traffic between news. */
+function coast(cars: Moving[], ticks: number) {
+  for (const t of cars) {
+    t.x += t.vx * DT * ticks;
+    t.z += t.vz * DT * ticks;
+    t.loose = Math.max(0, t.loose - ticks);
+  }
+}
+const changeTo = (t: Moving, [x, z, h, vx, vz, loose]: number[]) => {
+  const [a, b, c, d, e] = TRAFFIC_SCALE;
+  Object.assign(t, { x: t.x + x / a, z: t.z + z / b, heading: t.heading + h / c, vx: t.vx + vx / d, vz: t.vz + vz / e, loose });
+};
 
 /** Turns a host's world into messages. */
 export class Encoder {
@@ -86,6 +111,13 @@ export class Encoder {
   private sent = new Map<string, string>();
   private brokenUpTo = -1;
   private onRoad: number[] = [];
+  /** The traffic as the guests have it. */
+  private traffic?: { tick: number; cars: Moving[] };
+
+  /** Create this before the game's first tick, as the guests start from the same world. */
+  constructor({ kind, world }: Game) {
+    if (kind === 'express') this.traffic = { tick: world.tick, cars: world.traffic.map(({ x, z, heading, vx, vz, loose }) => ({ x, z, heading, vx, vz, loose })) };
+  }
 
   /** Call after every tick, so that no event is missed between messages. */
   note(world: World | ExpressWorld) { this.events.push(...world.events); }
@@ -105,7 +137,7 @@ export class Encoder {
     for (const id of gone) this.sent.delete(`thing${id}`);
     return {
       boxes: some(items.boxes.flatMap((b, i) => this.changed(`box${i}`, [i, b.gen, b.readyAt]) ?? [])),
-      things: some(items.things.flatMap((t) => { const v = this.changed(`thing${t.id}`, THING_KEYS.map((key) => short(t[key]) as number)); return v ? [v] : []; })),
+      things: some(items.things.flatMap((t) => this.changed(`thing${t.id}`, THING_KEYS.map((key) => pack(key, t[key]) as number)) ?? [])),
       gone: some(gone), laid: this.changed('laid', items.laid), broken: broken.length ? Object.fromEntries(broken) : undefined,
     };
   }
@@ -114,11 +146,14 @@ export class Encoder {
     const { items } = world;
     const snap: Snap = {
       t: 'snap', k: world.tick, r: world.raceTick, over: world.over, i, a, ai: world.drivers.map((d) => (d.kind === 'ai' ? 1 : 0)),
-      c: world.cars.map((c) => Object.values(c).map(short)), e: this.events as Snap['e'],
+      c: world.cars.map((c) => Object.entries(c).map(([key, v]) => pack(key, v))), e: this.events.length ? this.events as Snap['e'] : undefined,
       ...this.encodeItems(items),
     };
     this.events = [];
-    if (kind === 'express') snap.smashed = Object.fromEntries(Object.entries(world.smashed).filter(([, s]) => s.tick > this.brokenUpTo));
+    if (kind === 'express') {
+      const smashed = Object.entries(world.smashed).filter(([, s]) => s.tick > this.brokenUpTo);
+      if (smashed.length) snap.smashed = Object.fromEntries(smashed);
+    }
     this.brokenUpTo = world.tick;
     if (kind === 'race') {
       snap.pickups = this.changed('pickups', world.pickups.flatMap((p) => [p.gen, p.readyAt]));
@@ -129,23 +164,42 @@ export class Encoder {
     snap.offers = this.changed('offers', world.offers);
     snap.clock = world.clock;
     snap.issued = world.issued;
-    snap.traffic = world.traffic.flatMap((t) => [t.x * 50, t.z * 50, angleDiff(t.heading, 0) * 1000, t.vx * 20, t.vz * 20, t.loose].map(Math.round));
+    snap.traffic = this.strayed(world);
     return snap;
+  }
+
+  /** The traffic that is not where the guests think it is. They see less of what is far from every van. */
+  private strayed(world: ExpressWorld): number[] | undefined {
+    const { cars, tick } = this.traffic!, out: number[] = [];
+    coast(cars, world.tick - tick);
+    this.traffic!.tick = world.tick;
+    let last = 0;
+    world.traffic.forEach((t, i) => {
+      const g = cars[i], turn = angleDiff(t.heading, g.heading), near = world.cars.some((c) => Math.abs(c.x - t.x) < NEAR.range && Math.abs(c.z - t.z) < NEAR.range);
+      const most = near ? NEAR : FAR;
+      if (Math.hypot(t.x - g.x, t.z - g.z) < most.place && Math.abs(turn) < most.turn && Math.hypot(t.vx - g.vx, t.vz - g.vz) < most.speed && t.loose === g.loose) return;
+      const change = [...[t.x - g.x, t.z - g.z, turn, t.vx - g.vx, t.vz - g.vz].map((v, k) => Math.round(v * TRAFFIC_SCALE[k])), t.loose];
+      changeTo(g, change);
+      out.push(i - last, ...change);
+      last = i;
+    });
+    return out.length ? out : undefined;
   }
 }
 
-/** Write a message into a guest's copy of the world. Messages must arrive in order. */
+/** Write a message into a guest's copy of the world. Every message must arrive, in order. */
 export function apply({ kind, world }: Game, s: Snap) {
+  const ticks = s.k - world.tick;
   world.tick = s.k;
   world.raceTick = s.r;
   world.over = s.over;
   world.drivers.forEach((d, i) => { d.kind = s.ai[i] ? 'ai' : 'human'; });
-  world.cars.forEach((c, i) => Object.keys(c).forEach((key, n) => { (c as unknown as Record<string, unknown>)[key] = s.c[i][n]; }));
+  world.cars.forEach((c, i) => Object.keys(c).forEach((key, n) => { (c as unknown as Record<string, unknown>)[key] = unpack(key, s.c[i][n]); }));
   const { items } = world;
   for (let i = 0; i < (s.boxes?.length ?? 0); i += 3) items.boxes[s.boxes![i]] = { gen: s.boxes![i + 1], readyAt: s.boxes![i + 2] };
   if (s.gone) items.things = items.things.filter((t) => !s.gone!.includes(t.id));
-  for (const v of s.things ?? []) {
-    const t = Object.fromEntries(THING_KEYS.map((key, i) => [key, v[i]])) as unknown as Thing, at = items.things.findIndex((o) => o.id === t.id);
+  for (let n = 0; n < (s.things?.length ?? 0); n += THING_KEYS.length) {
+    const t = Object.fromEntries(THING_KEYS.map((key, i) => [key, unpack(key, s.things![n + i])])) as unknown as Thing, at = items.things.findIndex((o) => o.id === t.id);
     items.things[at < 0 ? items.things.length : at] = t;
   }
   if (s.laid !== undefined) items.laid = s.laid;
@@ -156,16 +210,14 @@ export function apply({ kind, world }: Game, s: Snap) {
     return;
   }
   s.couriers?.forEach((c, i) => Object.assign(world.couriers[i], c));
-  for (const e of s.e as ExpressEvent[]) if (e.type === 'deliver') world.couriers[e.car].deliveries.push(e.delivery);
+  for (const e of (s.e ?? []) as ExpressEvent[]) if (e.type === 'deliver') world.couriers[e.car].deliveries.push(e.delivery);
   if (s.offers) world.offers = s.offers;
   if (s.clock !== undefined) world.clock = s.clock;
   if (s.issued !== undefined) world.issued = s.issued;
   Object.assign(world.smashed, s.smashed);
-  const v = s.traffic;
-  if (v) world.traffic.forEach((t, i) => {
-    const n = i * TRAFFIC_FIELDS;
-    Object.assign(t, { x: v[n] / 50, z: v[n + 1] / 50, heading: v[n + 2] / 1000, vx: v[n + 3] / 20, vz: v[n + 4] / 20, loose: v[n + 5] });
-  });
+  coast(world.traffic, ticks);
+  const v = s.traffic ?? [];
+  for (let n = 0, i = 0; n < v.length; n += TRAFFIC_FIELDS) changeTo(world.traffic[i += v[n]], v.slice(n + 1, n + TRAFFIC_FIELDS));
 }
 
 /** Between messages a guest carries the traffic on in a straight line. */

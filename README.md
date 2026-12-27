@@ -87,10 +87,12 @@ runs any, so put the address of a list of them in `.env`, for example from a fre
 VITE_ICE_SERVERS_URL=https://<app>.metered.live/api/v1/turn/credentials?apiKey=<key of one credential>
 ```
 
-This key ends up in the page, which Metered allows. Its secret key must not. Without a relay, some players cannot join. A relayed race
-uses about 100 MB an hour for each guest, and Express more.
+This key ends up in the page, which Metered allows. Its secret key must not. Without a relay, some players cannot join. A relayed
+game uses about 25 MB an hour for each guest, headers included. Metered counts it twice, on the way in and on the way out.
 
 - `src/net/peer.ts` makes the connections, `src/net/room.ts` keeps the list of players.
 - `src/net/play.ts` runs a shared game. The host's browser runs the real simulation and sends its state 20 times a
   second. Guests send their keys, drive their own copy of the world ahead without waiting, and correct it as news arrives.
+- `src/net/codec.ts` packs the state into bytes: only what differs from what the previous message leads to expect. New fields of
+  `Snap` go in its `KEYS`. Traffic is sent only when it strays from a straight line.
 - `src/net/protocol.ts` holds the messages. Raise `VERSION` when they or the simulation change.

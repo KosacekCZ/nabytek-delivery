@@ -19,6 +19,8 @@ describe('express over a slow connection', () => {
   it('ends with the same deliveries for everyone, and light messages', { timeout: 90000 }, () => {
     const n = network(make, 0, [1, 2, 3], drive);
     n.run(60 * 190, () => n.host.game.world.over && n.guests.every((g) => g.game.world.over));
+    // A van that was unloading when time ran out still finishes.
+    n.run(60);
     const { world } = n.host.game as Extract<Game, { kind: 'express' }>;
     expect(world.over).toBe(true);
     expect(world.couriers.reduce((s, c) => s + c.deliveries.length, 0)).toBeGreaterThan(4);
@@ -29,9 +31,9 @@ describe('express over a slow connection', () => {
       expect(w.couriers.map(earned)).toEqual(world.couriers.map(earned));
     }
     const perSecond = n.down[0].sent / (world.tick / 60);
-    console.log(`express: ${Math.round(perSecond / 1024)} kB/s to each guest, largest message ${n.down[0].largest} bytes, worst jump ${n.worstJump.toFixed(2)} m`);
-    expect(perSecond).toBeLessThan(120_000);
-    expect(n.down[0].largest).toBeLessThan(16_000);
+    console.log(`express: ${(perSecond / 1024).toFixed(1)} kB/s to each guest, largest message ${n.down[0].largest} bytes, worst jump ${n.worstJump.toFixed(2)} m`);
+    expect(perSecond).toBeLessThan(4_000);
+    expect(n.down[0].largest).toBeLessThan(6_000);
   });
 
   it('gives an order to one player only, and starts vans apart', () => {

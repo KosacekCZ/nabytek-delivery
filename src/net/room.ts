@@ -1,10 +1,10 @@
-import { MAX_PLAYERS, VERSION, type Profile, type Shared, type Snap, type Start, type ToGuest, type ToHost } from './protocol.ts';
+import { MAX_PLAYERS, VERSION, type Bytes, type Profile, type Shared, type Start, type ToGuest, type ToHost } from './protocol.ts';
 
 /** An open connection to one other player, whatever carries it. Messages arrive in the order they were sent. */
 export interface Link<Out, In> {
-  send(message: Out): void;
+  send(message: Out | Bytes): void;
   close(): void;
-  onMessage: (message: In) => void;
+  onMessage: (message: In | Bytes) => void;
   onClose: () => void;
 }
 
@@ -32,7 +32,7 @@ export class HostRoom {
   readonly role = 'host';
   playing = false;
   onChange = () => {};
-  onInput: (place: number, n: number, keys: number[]) => void = () => {};
+  onInput: (place: number, keys: Bytes) => void = () => {};
   /** `place` is where they sat in the running game, or -1. */
   onLeave: (name: string, place: number) => void = () => {};
   private seats: Seat[] = [];
@@ -48,10 +48,11 @@ export class HostRoom {
     link.onClose = () => this.drop(seat);
     link.onMessage = (m) => {
       seat.watch.heard();
-      if (m?.t === 'hello') this.greet(seat, m);
+      if (m instanceof Uint8Array) {
+        if (seat.place >= 0) this.onInput(seat.place, m);
+      } else if (m?.t === 'hello') this.greet(seat, m);
       else if (!seat.profile) return;
       else if (m?.t === 'me') { seat.profile = this.clean(m.me); this.changed(); }
-      else if (m?.t === 'in' && seat.place >= 0 && Array.isArray(m.k)) this.onInput(seat.place, m.n, m.k);
     };
   }
 
@@ -98,7 +99,7 @@ export class HostRoom {
     });
   }
 
-  broadcast(snap: Snap) {
+  broadcast(snap: Bytes) {
     for (const s of this.seats) if (s.place >= 0) s.link.send(snap);
   }
 
@@ -124,7 +125,7 @@ export class GuestRoom {
   playing = false;
   onChange = () => {};
   onStart: (s: Start) => void = () => {};
-  onSnap: (s: Snap) => void = () => {};
+  onSnap: (s: Bytes) => void = () => {};
   /** The room is gone, or never let us in. */
   onEnd: (reason: string) => void = () => {};
   private watch: ReturnType<typeof watch>;
@@ -136,18 +137,18 @@ export class GuestRoom {
     link.onClose = lost;
     link.onMessage = (m) => {
       this.watch.heard();
-      if (m.t === 'room') {
+      if (m instanceof Uint8Array) this.onSnap(m);
+      else if (m.t === 'room') {
         this.state = { players: m.players, you: m.you, shared: m.shared };
         this.playing = m.playing;
         this.onChange();
       } else if (m.t === 'start') this.onStart(m);
-      else if (m.t === 'snap') this.onSnap(m);
       else if (m.t === 'no') this.end(m.reason);
     };
     link.send({ t: 'hello', v: VERSION, me });
   }
 
-  send(m: ToHost) { if (!this.ended) this.link.send(m); }
+  send(m: ToHost | Bytes) { if (!this.ended) this.link.send(m); }
   update(me: Profile) { this.send({ t: 'me', me }); }
 
   private end(reason: string) {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { packKeys } from '../src/net/codec.ts';
 import { HostPlay } from '../src/net/play.ts';
 import { packInput, unpackInput, VERSION, type Game, type Profile, type Shared, type ToGuest, type ToHost } from '../src/net/protocol.ts';
 import { GuestRoom, HostRoom, type Link } from '../src/net/room.ts';
@@ -54,8 +55,10 @@ describe('race over a slow connection', () => {
 
 it('ignores inputs that are out of order or nonsense', () => {
   const host = new HostPlay({ kind: 'race', level: track, world: createWorld(track, [human(0), human(1)], 1, 1) }, 0, () => {});
-  host.receive(1, 50, [1, 1]);
-  host.receive(1, 1, ['x', NaN, 1e9, -4] as never);
+  host.receive(1, packKeys(50, [1, 1]));
+  host.receive(1, Uint8Array.of());
+  host.receive(1, Uint8Array.of(1, 255, 255, 255));
+  host.receive(1, Uint8Array.of(1, 1, 255, 255, 200, 255, 9));
   for (let i = 0; i < 300; i++) host.tick(NO_INPUT);
   for (const c of host.game.world.cars) expect(Number.isFinite(c.x + c.z + c.heading)).toBe(true);
 });
@@ -110,7 +113,7 @@ describe('room', () => {
     const host = open(), old = pair(), mute = pair();
     let answer: ToGuest | undefined;
     host.accept(old.a);
-    old.b.onMessage = (m) => { if (m.t === 'no') answer = m; };
+    old.b.onMessage = (m) => { if ('t' in m && m.t === 'no') answer = m; };
     old.b.send({ t: 'hello', v: VERSION + 1, me: profile('Old') });
     host.accept(mute.a);
     const guest = new GuestRoom('ABCDE', profile('Mute'), mute.b);

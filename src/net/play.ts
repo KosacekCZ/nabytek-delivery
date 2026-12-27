@@ -2,10 +2,13 @@ import { angleDiff, type CarInput } from '../sim/car.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
 import type { World } from '../sim/world.ts';
 import type { ExpressWorld } from '../sim/express.ts';
-import { apply, Encoder, holdInput, packInput, step, unpackInput, type AnyCar, type Game, type Snap, type ToHost } from './protocol.ts';
+import { Packer, packKeys, Unpacker, unpackKeys } from './codec.ts';
+import { apply, Encoder, holdInput, packInput, step, unpackInput, type AnyCar, type Game, type Bytes, type Snap } from './protocol.ts';
 
 /** Ticks between messages from the host, and from a guest. */
-const SNAP_EVERY = 3, INPUT_EVERY = 2;
+const SNAP_EVERY = 3, INPUT_EVERY = 3;
+/** The same once the game has been over for a second. */
+const IDLE_EVERY = 12;
 /** Inputs a guest may have waiting at the host before the oldest are skipped. */
 const BACKLOG = 8;
 /** Ticks without news from a guest before their van stops accelerating. */
@@ -15,13 +18,17 @@ const BLIND = 90;
 
 /** The host's side of a running game: the one true world, fed by everybody's inputs. */
 export class HostPlay {
-  private encoder = new Encoder();
+  private encoder: Encoder;
+  private packer = new Packer();
   private queues: number[][];
   private last: number[];
   private acks: number[];
   private quiet: number[];
+  /** Ticks since the game ended. */
+  private ended = 0;
 
-  constructor(readonly game: Game, readonly me: number, private broadcast: (snap: Snap) => void) {
+  constructor(readonly game: Game, readonly me: number, private broadcast: (snap: Bytes) => void) {
+    this.encoder = new Encoder(game);
     const n = game.world.drivers.length;
     this.queues = Array.from({ length: n }, () => []);
     this.last = Array(n).fill(0);
@@ -29,12 +36,15 @@ export class HostPlay {
     this.quiet = Array(n).fill(0);
   }
 
-  /** Inputs `n`, `n + 1`, … from the player in place `seat`. */
-  receive(seat: number, n: number, keys: number[]) {
+  /** Inputs from the player in place `seat`. */
+  receive(seat: number, bytes: Uint8Array) {
+    const message = unpackKeys(bytes, 120);
+    if (!message) return;
+    const { n, k: keys } = message;
     const queue = this.queues[seat], due = this.acks[seat] + queue.length + 1;
     // The channel keeps order, so anything else is a broken or tampered client.
     if (n !== due) return;
-    queue.push(...keys.slice(0, 120).map((k) => Number(k) & 255));
+    queue.push(...keys.map((k) => k & 255));
   }
 
   tick(control: CarInput) {
@@ -46,7 +56,10 @@ export class HostPlay {
     });
     step(this.game, inputs);
     this.encoder.note(world);
-    if (world.tick % SNAP_EVERY === 0) this.broadcast(this.encoder.encode(this.game, this.last.map(holdInput), [...this.acks]));
+    if (world.over) this.ended++;
+    if (world.tick % (this.ended > 60 ? IDLE_EVERY : SNAP_EVERY) === 0) {
+      this.broadcast(this.packer.pack(this.encoder.encode(this.game, this.last.map(holdInput), [...this.acks])));
+    }
   }
 
   private take(seat: number) {
@@ -81,6 +94,7 @@ export class GuestPlay {
   before: { cars: AnyCar[]; traffic: TrafficCar[] };
   private truth: Game;
   private inbox: Snap[] = [];
+  private unpacker = new Unpacker();
   private pending: number[] = [];
   /** Number of the last input made, and of the last one sent. */
   private made = 0;
@@ -88,7 +102,7 @@ export class GuestPlay {
   private others: number[];
   private offsets: { cars: Offset[]; traffic: Offset[] };
 
-  constructor(readonly game: Game, readonly me: number, private send: (m: ToHost) => void) {
+  constructor(readonly game: Game, readonly me: number, private send: (m: Bytes) => void) {
     this.truth = { ...game, world: structuredClone(game.world) } as Game;
     this.others = game.world.drivers.map(() => 0);
     const none = (): Offset => ({ x: 0, z: 0, y: 0, h: 0 }), { cars } = game.world;
@@ -98,7 +112,7 @@ export class GuestPlay {
 
   private get traffic(): TrafficCar[] { return this.game.kind === 'express' ? this.game.world.traffic : []; }
 
-  receive(snap: Snap) { this.inbox.push(snap); }
+  receive(bytes: Uint8Array) { this.inbox.push(this.unpacker.unpack(bytes) as unknown as Snap); }
 
   /** Afterwards `game.world` is the predicted present, and its `events` are what the host has reported. */
   tick(control: CarInput) {
@@ -107,7 +121,7 @@ export class GuestPlay {
       const old = structuredClone({ cars: world.cars as Pose[], traffic: this.traffic as Pose[] });
       for (const snap of this.inbox) {
         apply(truth, snap);
-        events.push(...snap.e);
+        events.push(...(snap.e ?? []));
       }
       const last = this.inbox.at(-1)!;
       this.inbox = [];
@@ -125,8 +139,8 @@ export class GuestPlay {
       this.made++;
       this.predict(k);
     }
-    if (this.made - this.sent >= INPUT_EVERY) {
-      this.send({ t: 'in', n: this.sent + 1, k: this.pending.slice(this.sent - this.made) });
+    if (this.made - this.sent >= (world.over ? IDLE_EVERY : INPUT_EVERY)) {
+      this.send(packKeys(this.sent + 1, this.pending.slice(this.sent - this.made)));
       this.sent = this.made;
     }
     world.events = events as never;

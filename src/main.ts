@@ -412,7 +412,7 @@ async function create() {
     const { code, close } = await openRoom((link) => opened?.accept(link));
     const host = opened = new HostRoom(code, myProfile(), sharedOptions(), cleanProfile, close);
     host.onChange = showRoom;
-    host.onInput = (place, n, keys) => { if (play instanceof HostPlay) play.receive(place, n, keys); };
+    host.onInput = (place, keys) => { if (play instanceof HostPlay) play.receive(place, keys); };
     host.onLeave = (name, place) => {
       if (place < 0 || !(play instanceof HostPlay)) return;
       play.leave(place);
