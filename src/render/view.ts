@@ -40,7 +40,8 @@ export class View {
   private delivery?: DeliveryView;
   private express?: ExpressView;
   private animateScenery!: (t: number) => void;
-  private yaw = 0;
+  /** The heading the camera looks along. */
+  yaw = 0;
   private shake = 0;
   private time = 0;
   private slowFrames = 0;
@@ -176,7 +177,7 @@ export class View {
     this.host!.root.visible = mode === 'orbit';
     world.cars.forEach((car, i) => this.models[i].carry(car.load));
     const target = this.models[focus].root.position;
-    if ('traffic' in world) this.express?.update(focus, before.traffic, world, alpha, this.time, dt, target, this.models[focus].height, this.yaw, mode === 'chase');
+    if ('traffic' in world) this.express?.update(focus, before.traffic, world, alpha, this.time, target);
     else this.delivery?.update(world, focus, this.time);
     this.smoke.update(dt);
 

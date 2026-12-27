@@ -10,6 +10,7 @@ import { ProfileView } from './game/profileView.ts';
 import { RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
 import type { TuneId } from './game/score.ts';
+import { VolumePanel } from './game/volume.ts';
 import { joinRoom, openRoom } from './net/peer.ts';
 import { GuestPlay, HostPlay } from './net/play.ts';
 import type { Game, Profile, Shared, Start } from './net/protocol.ts';
@@ -326,6 +327,7 @@ function frame(elapsed: number, draw = true) {
   const shown = play instanceof GuestPlay ? { ...(shift ?? world), ...(shift ? play.shown : { cars: play.shown.cars }) } as World | ExpressWorld : shift ?? world;
   sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible');
   view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase');
+  if (shift && mode !== 'menu') expressHud.point(shown as ExpressWorld, view.yaw, elapsed);
 }
 
 $<HTMLFormElement>('menu').onsubmit = (e) => { e.preventDefault(); startRace(); };
@@ -342,28 +344,16 @@ for (const id of ['again', 'restart']) $(id).onclick = () => startRace();
 $('resume').onclick = () => setMode('race');
 const pause = () => { if (mode === 'race') { input.clear(); setMode('paused'); } };
 $('pause').onclick = pause;
-const showMusic = () => { $('music').textContent = sound.music.on ? 'Music on' : 'Music off'; };
-$('music').onclick = () => {
-  sound.start();
-  sound.music.toggle();
-  showMusic();
-  $('music').blur();
-};
-showMusic();
+const volume = new VolumePanel(sound);
 // Browsers allow sound only after a click or key press, and may stop it again later.
 for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () => sound.start());
-$('mute').onclick = () => {
-  sound.setMuted(!sound.muted);
-  $('mute').textContent = sound.muted ? 'Sound off' : 'Sound on';
-  $('mute').blur();
-};
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.target instanceof HTMLInputElement && e.target.type !== 'radio') return;
+  if (e.repeat || e.target instanceof HTMLInputElement && !['radio', 'range'].includes(e.target.type)) return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (mode === 'paused') setMode('race');
     else pause();
-  } else if (e.code === 'KeyM') $('mute').click();
-  else if (e.code === 'KeyN') $('music').click();
+  } else if (e.code === 'KeyM') volume.toggleMute();
+  else if (e.code === 'KeyN') volume.toggleMusic();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();

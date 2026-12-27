@@ -5,6 +5,9 @@ import { Music } from './music.ts';
 export class Sound {
   private ctx?: AudioContext;
   private master!: GainNode;
+  /** Everything but the music. */
+  private effects!: GainNode;
+  private effectsLevel = 1;
   private engine!: { a: OscillatorNode; b: OscillatorNode; filter: BiquadFilterNode; gain: GainNode };
   private tyres!: GainNode;
   private rush!: GainNode;
@@ -18,6 +21,9 @@ export class Sound {
       this.master = ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.5;
       this.master.connect(ctx.destination);
+      this.effects = ctx.createGain();
+      this.effects.gain.value = this.effectsLevel;
+      this.effects.connect(this.master);
 
       const filter = ctx.createBiquadFilter(), gain = ctx.createGain();
       filter.type = 'lowpass';
@@ -30,7 +36,7 @@ export class Sound {
         return o;
       };
       this.engine = { a: osc('sawtooth'), b: osc('square'), filter, gain };
-      filter.connect(gain).connect(this.master);
+      filter.connect(gain).connect(this.effects);
 
       const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -42,7 +48,7 @@ export class Sound {
         band.frequency.value = freq;
         band.Q.value = q;
         g.gain.value = 0;
-        src.connect(band).connect(g).connect(this.master);
+        src.connect(band).connect(g).connect(this.effects);
         src.start();
         return g;
       };
@@ -57,6 +63,13 @@ export class Sound {
   setMuted(muted: boolean) {
     this.muted = muted;
     if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
+  }
+
+  /** Levels from 0 to 1. Squared, because hearing is not linear. */
+  setVolume({ music, effects }: { music: number; effects: number }) {
+    this.effectsLevel = effects ** 2;
+    if (this.ctx) this.effects.gain.setTargetAtTime(this.effectsLevel, this.ctx.currentTime, 0.02);
+    this.music.setVolume(music ** 2);
   }
 
   /** Silence everything while the page is in the background. */
@@ -89,7 +102,7 @@ export class Sound {
     o.frequency.value = freq;
     g.gain.setValueAtTime(volume, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + length);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(this.effects);
     o.start(t);
     o.stop(t + length);
   }

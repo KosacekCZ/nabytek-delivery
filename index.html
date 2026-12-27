@@ -36,7 +36,10 @@
   </div>
   <div id="purse" data-for="express"><b id="cash"></b><small id="count2"></small><ol id="crew" class="board" aria-label="Standings by money"></ol></div>
   <div id="shift" data-for="express">
-    <b id="clock" role="timer" aria-label="Seconds left"></b>
+    <div id="time">
+      <svg id="arrow" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M0-17 14 0H6V16H-6V0h-8z"/></svg>
+      <b id="clock" role="timer" aria-label="Seconds left"></b>
+    </div>
     <div id="job">
       <div id="face"></div>
       <div id="brief">
@@ -58,7 +61,12 @@
   <div><button data-pad="down">Brake</button><button data-pad="drift">Drift</button><button data-pad="boost">Boost</button></div>
 </div>
 
-<div id="tools"><button id="pause">Pause</button><button id="music">Music on</button><button id="mute">Sound on</button></div>
+<div id="tools"><button id="pause">Pause</button><button id="volume" aria-expanded="false" aria-controls="levels">Volume</button>
+  <div id="levels" hidden>
+    <label for="music">Music</label><input id="music" type="range" min="0" max="100" step="5"><output id="musiclevel" for="music"></output>
+    <label for="effects">Sounds</label><input id="effects" type="range" min="0" max="100" step="5"><output id="effectslevel" for="effects"></output>
+  </div>
+</div>
 
 <form id="menu">
   <svg class="logo" viewBox="44 60 812 188" role="img" aria-label="Nábytek">
@@ -93,6 +101,7 @@
   <div><dt>Space</dt><dd>Drift, charges boost</dd></div>
   <div><dt>Shift</dt><dd>Boost</dd></div>
   <div><dt>R</dt><dd>Back on track</dd></div>
+  <div><dt>M</dt><dd>Mute</dd></div>
 </dl>
 
 <dialog id="profile" aria-label="Player profile"></dialog>

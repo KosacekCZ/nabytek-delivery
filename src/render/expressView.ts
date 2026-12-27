@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { City, type Spot } from '../sim/city.ts';
 import { DT } from '../sim/config.ts';
-import { destination, EXPRESS, offerCount, SMASH_TICKS, type ExpressWorld } from '../sim/express.ts';
+import { EXPRESS, offerCount, SMASH_TICKS, type ExpressWorld } from '../sim/express.ts';
 import { TRAFFIC, type TrafficCar } from '../sim/traffic.ts';
 import { angleDiff } from '../sim/car.ts';
 import { Character } from './character.ts';
@@ -16,7 +16,6 @@ const CAR_COLORS = [0xe9ecef, 0x3b4654, 0xc8372d, 0x2f6fb5, 0xd9a321, 0x5d8a57, 
 const SHOWN = 330;
 /** Customers are drawn larger than life, to be seen from down the street. */
 const PERSON = 1.4;
-const UP = new THREE.Vector3(0, 1, 0);
 
 const both = (x: number, make: (x: number) => THREE.BufferGeometry) => [make(x), make(-x)];
 const wheels = (front: number, rear: number) => [front, rear].flatMap((z) => both(0.82, (x) => tint(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12).rotateZ(Math.PI / 2).translate(x, 0.34, z), 0x15171a)));
@@ -107,9 +106,6 @@ export class ExpressView {
   private lights: THREE.InstancedMesh[][] = [];
   private offers: Marker[] = [];
   private target?: Marker;
-  private arrow = new THREE.Group();
-  private aim = 0;
-  private aimFresh = true;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -136,20 +132,6 @@ export class ExpressView {
       });
     });
     this.props = PROP_MODELS.map((make) => instances(make(), city.props.length, new THREE.MeshLambertMaterial({ vertexColors: true })));
-
-    const shape = new THREE.Shape([[0, 1.5], [1.15, 0.2], [0.48, 0.2], [0.48, -1.2], [-0.48, -1.2], [-0.48, 0.2], [-1.15, 0.2]].map(([x, y]) => new THREE.Vector2(x, y)));
-    const part = (grow: number, depth: number, color: number, order: number) => {
-      const mesh = new THREE.Mesh(
-        new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: grow > 0, bevelSize: grow, bevelThickness: grow, bevelSegments: 1 }).rotateX(Math.PI / 2),
-        new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, fog: false }),
-      );
-      mesh.renderOrder = order;
-      return mesh;
-    };
-    this.arrow.add(part(0.16, 0.2, 0x0c111d, 20), part(0, 0.05, 0xffffff, 21));
-    this.arrow.children[1].position.y = 0.2;
-    this.arrow.scale.setScalar(0.62);
-    scene.add(this.arrow);
   }
 
   /** Start a shift. `looks` are the customers, in the order that orders number them. */
@@ -162,12 +144,11 @@ export class ExpressView {
     this.offers = Array.from({ length: offerCount(players) }, () => new Marker(this.city, shapes, people));
     this.target = new Marker(this.city, shapes, people);
     this.scene.add(...this.offers.map((m) => m.root), this.target.root);
-    this.aimFresh = true;
   }
 
   /** `me` is the player whose orders are shown. */
-  update(me: number, before: TrafficCar[], world: ExpressWorld, alpha: number, time: number, dt: number, van: THREE.Vector3, roof: number, look: number, playing: boolean) {
-    const { city } = this, car = world.cars[me], near = (p: { x: number; z: number }) => Math.hypot(p.x - van.x, p.z - van.z) < SHOWN;
+  update(me: number, before: TrafficCar[], world: ExpressWorld, alpha: number, time: number, van: THREE.Vector3) {
+    const { city } = this, near = (p: { x: number; z: number }) => Math.hypot(p.x - van.x, p.z - van.z) < SHOWN;
     const { order } = world.couriers[me];
     this.offers.forEach((m, i) => {
       const o = world.offers[i], spot = o && city.spots[o.spot];
@@ -179,16 +160,6 @@ export class ExpressView {
 
     this.placeTraffic(before, world.traffic, alpha);
     this.placeProps(world, alpha);
-
-    this.arrow.visible = playing && !world.over;
-    const spot = destination(world, city, me), { points, length } = city.route(car.x, car.z, spot);
-    const at = length < 45 ? spot : City.along(points, 32), wanted = Math.atan2(at.x - van.x, at.z - van.z);
-    this.aim = this.aimFresh ? wanted : this.aim + angleDiff(wanted, this.aim) * (1 - Math.exp(-9 * dt));
-    this.aimFresh = false;
-    this.arrow.position.set(van.x, van.y + roof + 2 + (this.calm ? 0 : Math.sin(time * 5) * 0.08), van.z);
-    // Lean the dial towards the camera, or a low camera sees only its edge.
-    this.arrow.quaternion.setFromEuler(this.e.set(-0.85, look, 0)).multiply(this.q.setFromAxisAngle(UP, this.aim - look));
-    ((this.arrow.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setHex(order ? TARGET_COLOR : 0xffffff);
   }
 
   private placeTraffic(before: TrafficCar[], now: TrafficCar[], alpha: number) {

@@ -1,13 +1,12 @@
 import { TUNES, type TuneId } from './score.ts';
 import { renderTune } from './synth.ts';
 
-const KEY = 'coral-circuit.music';
 const LEVEL = 1; // a little above the engine, below the pickup sounds
 const KEEP = 3; // rendered tunes held in memory, about 14 MB each
 
 /** Plays one looping tune at a time, rendering each when it is first needed. */
 export class Music {
-  on = true;
+  private volume = 1;
   private ready = new Map<TuneId, Promise<AudioBuffer>>();
   private wanted?: TuneId;
   private playing?: { id: TuneId; src: AudioBufferSourceNode; gain: GainNode };
@@ -17,10 +16,6 @@ export class Music {
   private quiet = false;
   private rate = 1;
 
-  constructor() {
-    try { this.on = localStorage.getItem(KEY) !== 'off'; } catch { /* storage blocked */ }
-  }
-
   /** Call once there is an audio context, which needs a click or key press first. */
   connect(ctx: AudioContext, out: AudioNode) {
     if (this.ctx) return;
@@ -29,7 +24,7 @@ export class Music {
     this.duck.type = 'lowpass';
     this.duck.frequency.value = 16000;
     this.level = ctx.createGain();
-    this.level.gain.value = LEVEL;
+    this.level.gain.value = LEVEL * this.volume;
     this.duck.connect(this.level).connect(out);
     this.setQuiet(this.quiet);
     if (this.wanted) void this.play(this.wanted);
@@ -37,7 +32,7 @@ export class Music {
 
   /** Start rendering a tune that will be wanted soon. */
   prepare(id: TuneId) {
-    if (!this.on) return;
+    if (!this.volume) return;
     const known = this.ready.get(id);
     this.ready.delete(id);
     this.ready.set(id, known ?? renderTune(TUNES[id]));
@@ -50,7 +45,7 @@ export class Music {
   /** Fade over to a tune. Does nothing if it is already playing, unless `restart`. */
   async play(id: TuneId, restart = false) {
     this.wanted = id;
-    if (!this.on || (!restart && this.playing?.id === id)) return;
+    if (!this.volume || (!restart && this.playing?.id === id)) return;
     this.prepare(id);
     if (!this.ctx) return;
     this.stop();
@@ -60,7 +55,7 @@ export class Music {
       return void this.ready.delete(id);
     }
     // Something else may have been asked for while this was rendering.
-    if (this.wanted !== id || !this.on || this.playing) return;
+    if (this.wanted !== id || !this.volume || this.playing) return;
     const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
     src.buffer = buffer;
     src.loop = true;
@@ -83,7 +78,7 @@ export class Music {
     this.quiet = quiet;
     if (!this.ctx) return;
     this.duck.frequency.setTargetAtTime(quiet ? 500 : 16000, this.ctx.currentTime, 0.08);
-    this.level.gain.setTargetAtTime(quiet ? LEVEL * 0.6 : LEVEL, this.ctx.currentTime, 0.08);
+    this.applyLevel(0.08);
   }
 
   /** Speed up, and rise in pitch, for a finish. */
@@ -92,10 +87,16 @@ export class Music {
     if (this.playing && this.ctx) this.playing.src.playbackRate.setTargetAtTime(this.rate, this.ctx.currentTime, 0.15);
   }
 
-  toggle() {
-    this.on = !this.on;
-    try { localStorage.setItem(KEY, this.on ? 'on' : 'off'); } catch { /* storage blocked */ }
-    if (!this.on) this.stop();
-    else if (this.wanted) void this.play(this.wanted);
+  /** From 0, which stops the music, to 1. */
+  setVolume(volume: number) {
+    const was = this.volume;
+    this.volume = volume;
+    this.applyLevel(0.02);
+    if (!volume) this.stop();
+    else if (!was && this.wanted) void this.play(this.wanted);
+  }
+
+  private applyLevel(time: number) {
+    if (this.ctx) this.level.gain.setTargetAtTime(this.volume * LEVEL * (this.quiet ? 0.6 : 1), this.ctx.currentTime, time);
   }
 }

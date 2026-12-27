@@ -17,7 +17,7 @@ an open city. Three.js, TypeScript, Vite.
 
 ## Express rules
 
-- Stop in a coloured ring to load an order, then follow the arrow to the customer before they cancel.
+- Stop in a coloured ring to load an order, then get it to the customer before they cancel. The arrow beside the clock points straight at the drop-off; the map shows the way by road.
 - The fee starts at 600 Kč and grows with distance, pieces and value. Fast deliveries pay up to 1.5 times as much.
 - With an order on board, close calls, drifts and jumps earn tips, more for each one in a row. Hard knocks cut the fee.
 - The shift is 3 or 5 minutes, or open-ended with each delivery adding time.
@@ -49,6 +49,8 @@ Each race or shift has a 50% chance of being at night (`startRace` in `src/main.
 The soundtrack is written as text in `src/game/score.ts`: chords, melodies and drum patterns for each tune. `src/game/synth.ts`
 renders a tune when it is first needed, and `src/game/music.ts` plays it. There are no audio files. One tune each for the menu,
 Praha, Brno, Ostrava (in both modes) and the results.
+
+The Volume button has a slider for the music and one for all other sounds. The browser remembers both. M mutes everything, N switches the music off and on.
 
 ## Player profile
 

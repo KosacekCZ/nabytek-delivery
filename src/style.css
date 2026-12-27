@@ -51,7 +51,7 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #pips { display: flex; gap: 4px; }
 #pips i { flex: 1; height: 8px; border-radius: 4px; background: rgb(255 255 255 / .25); }
 #pips .next { outline: 2px solid var(--sun); outline-offset: 1px; }
-#cargo { position: absolute; left: 208px; bottom: 20px; padding: 10px 14px; border-radius: var(--radius); background: var(--glass); text-align: center; text-shadow: none; line-height: 1.2; }
+#cargo { position: absolute; left: calc(var(--map) + 40px); bottom: 20px; padding: 10px 14px; border-radius: var(--radius); background: var(--glass); text-align: center; text-shadow: none; line-height: 1.2; }
 #cargo p { font-size: 15px; }
 #value { font-size: 22px; margin-left: 6px; }
 #slots { list-style: none; padding: 0; margin: 6px 0; display: flex; justify-content: center; gap: 5px; }
@@ -63,7 +63,9 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #message b { font-size: 24px; }
 #message.won { background: var(--sun); color: var(--navy); }
 #message.won b { font-size: 40px; line-height: 1.1; }
-#map { position: absolute; left: 20px; bottom: 20px; width: 168px; }
+#hud { --map: min(336px, 30vw); }
+/* `contain` keeps the shape where a short window limits the height. */
+#map { position: absolute; left: 20px; bottom: 20px; width: var(--map); max-height: calc(100vh - 250px); object-fit: contain; object-position: left bottom; }
 #dash { position: absolute; right: 24px; bottom: 20px; width: 230px; text-align: right; }
 #dash p { font-size: 18px; line-height: 1; }
 #speed { font-size: 68px; }
@@ -77,6 +79,10 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 @media (prefers-reduced-motion: reduce) { .pop { animation: none; } .go::after { transition: none; } }
 #tools { position: fixed; right: 20px; top: 16px; display: flex; gap: 8px; z-index: 1; }
 :is([data-mode=menu], [data-mode=results]) #tools button { background: rgb(255 255 255 / .9); color: var(--ink); }
+#levels { position: absolute; right: 0; top: calc(100% + 8px); display: grid; grid-template-columns: auto 150px 42px; gap: 4px 12px; align-items: center; padding: 10px 16px; border-radius: var(--radius); background: var(--navy); color: var(--white); font-size: 15px; font-weight: 500; }
+#levels[hidden] { display: none; }
+#levels input { width: 100%; height: 36px; margin: 0; accent-color: var(--sun); cursor: pointer; }
+#levels output { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Express: free delivery against the clock */
 [data-game=race] [data-for=express], [data-game=express] :is([data-for=race], #wallet, #target, #cargo) { display: none !important; }
@@ -90,6 +96,9 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #shift { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; }
 #clock { font-size: 76px; line-height: .95; }
 #shift.low #clock { color: #ff6b5e; }
+#time { display: flex; align-items: center; gap: 14px; }
+#arrow { width: 72px; height: 72px; fill: var(--white); stroke: var(--navy); stroke-width: 2.5; stroke-linejoin: round; paint-order: stroke; overflow: visible; }
+#arrow.loaded { fill: #19c37d; }
 #job { display: flex; align-items: center; gap: 12px; width: 440px; padding: 10px 14px; border-radius: var(--radius); background: var(--glass); text-shadow: none; line-height: 1.25; }
 #face img { display: block; width: 58px; height: 58px; border-radius: 12px; }
 #brief { flex: 1; min-width: 0; }
@@ -107,8 +116,9 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #tips li { padding: 6px 14px; border-radius: 99px; background: var(--white); color: var(--navy); font-size: 17px; font-weight: 600; white-space: nowrap; animation: pop .25s ease-out, fade 2.6s forwards; }
 #tips li b { margin-left: 8px; } #tips .bad { background: var(--red); color: var(--white); }
 @keyframes fade { 80% { opacity: 1; } to { opacity: 0; } }
-[data-game=express] #map { width: 208px; }
-[data-game=express] #message { top: auto; bottom: 24px; max-width: calc(100vw - 540px); }
+[data-game=express] #hud { --map: min(416px, 32vw); }
+/* In the middle of the space between the map and the speed. */
+[data-game=express] #message { top: auto; bottom: 24px; left: calc(50% + var(--map) / 2 - 117px); max-width: calc(100vw - var(--map) - 314px); }
 [data-game=express] #message:not(.won) b { font-size: 20px; }
 .row path { fill: none; stroke: currentColor; stroke-width: 1.6px; vector-effect: non-scaling-stroke; stroke-linecap: round; }
 #sales p { text-align: center; color: var(--muted); }
@@ -257,31 +267,37 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 #pads div { display: flex; gap: 10px; pointer-events: auto; }
 #pads button { width: 76px; height: 76px; padding: 0; background: rgb(12 17 29 / .55); touch-action: none; }
 #pads .on { background: var(--white); color: var(--navy); }
-.touch #map { bottom: auto; left: auto; top: 72px; right: 16px; width: 110px; }
+.touch #hud { --map: 220px; }
+.touch #map { bottom: auto; left: auto; top: 72px; right: 16px; object-position: right top; }
+.touch[data-game=express] #message { left: 50%; }
 .touch #cargo { left: 14px; bottom: 104px; }
 .touch #slots li { width: 42px; height: 42px; }
 .touch #dash { bottom: 104px; right: 18px; width: 150px; }
 .touch #speed { font-size: 44px; }
 
+@media (min-width: 761px) and (max-width: 1000px) and (min-height: 521px) {
+  .touch #map { top: 190px; } #wallet { width: 190px; } .touch[data-game=express] #message { bottom: 112px; }
+}
 @media (max-width: 760px) {
-  #wallet { left: 12px; top: 10px; width: 182px; } #rank b { font-size: 38px; } #rank i { font-size: 15px; } #hud #money { font-size: 18px; margin-left: 8px; }
+  #wallet { left: 12px; top: 10px; width: min(164px, 42vw); } #rank b { font-size: 38px; } #rank i { font-size: 15px; } #hud #money { font-size: 18px; margin-left: 8px; }
   .board li { font-size: 12px; padding: 2px 8px 2px 14px; gap: 6px; }
-  #target { top: 176px; width: 236px; padding: 9px 12px; } #target p { font-size: 14px; } #distance { font-size: 22px; } #hud #rival { font-size: 13px; }
+  #target { top: 176px; left: 12px; transform: none; width: min(164px, 42vw); padding: 9px 10px; } #target p { font-size: 14px; } #distance { font-size: 22px; } #hud #rival { font-size: 13px; }
   #message { top: 290px; padding-inline: 18px; } #message b { font-size: 19px; } #message.won b { font-size: 30px; }
   #sales ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { padding: 20px 16px; }
-  [data-mode=race] #music { display: none; } /* No room beside the standings; it is on the pause screen. */
   #tools { right: 12px; top: 12px; gap: 6px; } #tools button { padding: 6px 13px; font-size: 14px; }
   .row { gap: 4px; } .row span { font-size: 13px; padding: 4px 1px; } #stats { font-size: 12px; column-gap: 12px; }
-  .touch #map { top: 64px; right: 12px; width: 96px; }
-  #map { width: 120px; } #dash { width: 160px; right: 16px; } #speed { font-size: 50px; }
+  /* The map takes the right half of the top, the rest goes beside or below it. */
+  #hud, .touch #hud, [data-game=express] #hud { --map: min(200px, 51vw); }
+  #map, .touch #map { left: auto; bottom: auto; top: 64px; right: 12px; max-height: 200px; object-position: right top; }
+  #dash { width: 160px; right: 16px; } #speed { font-size: 50px; }
 }
 @media (max-width: 760px) {
   #purse { left: 12px; top: 10px; } #cash { font-size: 26px; } #hud #purse small { font-size: 13px; }
-  #shift { top: 66px; left: 12px; right: 122px; transform: none; justify-items: start; gap: 2px; } #clock { font-size: 50px; }
+  #shift { top: 84px; left: 12px; right: 12px; transform: none; justify-items: start; gap: 2px; } #clock { font-size: 38px; } #arrow { width: 46px; height: 46px; } #time { height: 172px; align-items: center; gap: 8px; width: calc(100% - var(--map) - 12px); }
   #job, #job.empty { width: 100%; padding: 8px 10px; gap: 8px; text-align: left; } #job.empty p { justify-content: start; font-size: 14px; } #face, #goods { display: none; }
   #brief p { font-size: 13px; } #far { font-size: 17px; } #hud #condition { font-size: 11px; } #hud #fee { font-size: 14px; }
-  #tips { right: 12px; top: 285px; } #tips li { font-size: 14px; padding: 4px 10px; }
-  [data-game=express] #message { bottom: auto; top: 208px; max-width: calc(100vw - 24px); } [data-game=express] #map { width: 130px; } .touch[data-game=express] #map { width: 104px; }
+  #tips { right: 12px; top: 440px; } #tips li { font-size: 14px; padding: 4px 10px; }
+  [data-game=express] #message { bottom: auto; top: 356px; left: 50%; max-width: calc(100vw - 24px); }
 }
 @media (max-width: 760px) and (orientation: portrait) {
   [data-mode=menu]::after { content: none; }
@@ -298,16 +314,17 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
   #pads { padding: 12px; } #pads button { width: 62px; height: 62px; font-size: 14px; } #pads div { gap: 6px; }
 }
 @media (max-height: 520px) {
-  #purse { left: 14px; top: 8px; } #cash { font-size: 26px; } #hud #purse small { font-size: 13px; } #shift { top: 6px; gap: 2px; } #clock { font-size: 38px; }
+  #purse { left: 14px; top: 8px; } #cash { font-size: 26px; } #hud #purse small { font-size: 13px; } #shift { top: 6px; gap: 2px; } #clock { font-size: 38px; } #arrow { width: 40px; height: 40px; }
   #job, #job.empty { width: 330px; padding: 6px 10px; } #face { display: none; } #brief p, #job.empty p { font-size: 13px; } #far { font-size: 16px; } #hud #condition { font-size: 11px; } #goods img { width: 24px; height: 24px; } #hud #fee { font-size: 14px; }
-  [data-game=express] #message { top: auto; bottom: 12px; max-width: 46vw; } #tips { right: auto; left: 14px; top: 64px; justify-items: start; } #tips li { font-size: 13px; padding: 3px 10px; } .touch[data-game=express] #map { width: 100px; }
+  [data-game=express] #message { top: auto; bottom: 12px; max-width: 46vw; } .touch[data-game=express] #message { left: calc(50% - 43px); max-width: calc(100vw - 480px); padding-inline: 14px; } .touch[data-game=express] #message:not(.won) b { font-size: 16px; } #tips { right: auto; left: 14px; top: 64px; justify-items: start; } #tips li { font-size: 13px; padding: 3px 10px; }
+  .touch[data-game=express] #hud { --map: 200px; } .touch[data-game=express] #dash { right: auto; left: 18px; text-align: left; }
   #menu { left: 8px; top: 8px; bottom: 8px; width: 50vw; padding-block: 10px; } h1 { font-size: 24px; } .logo { height: 20px; margin-bottom: 4px; }
   #start { font-size: 15px; margin-top: 8px; padding-block: 4px; } .go::after { width: 38px; height: 38px; background-size: 20px; }
   #wallet { width: 200px; top: 8px; left: 14px; } #rank b { font-size: 34px; } #rank i { font-size: 14px; } #hud #money { font-size: 19px; margin-left: 10px; }
   .board { margin-top: 2px; gap: 2px; } .board li { font-size: 12px; padding: 1px 8px 1px 14px; }
   #target { top: 8px; width: 240px; padding: 8px 12px; } #target p { font-size: 14px; margin-top: 4px; } #distance { font-size: 20px; } #hud #rival { font-size: 12px; }
   #message { top: 96px; padding-block: 6px; } #message b { font-size: 18px; } #message.won b { font-size: 26px; }
-  .touch #map { top: 66px; width: 84px; } #hud #note { font-size: 12px; } .touch #cargo { padding: 6px 10px; } .touch #slots li { width: 36px; height: 36px; }
+  .touch #hud { --map: 168px; } .touch #map { top: 66px; } .touch[data-game=race] #dash { right: 280px; bottom: 16px; } #hud #note { font-size: 12px; } .touch #cargo { padding: 6px 10px; } .touch #slots li { width: 36px; height: 36px; }
   .card { gap: 8px; padding: 14px 18px; } h2 { font-size: 24px; } #table { gap: 3px; } #table li { padding-block: 4px; font-size: 14px; }
 }
 @media (max-width: 760px), (max-height: 520px) { #crew { display: none; } }

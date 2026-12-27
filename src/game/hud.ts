@@ -7,6 +7,8 @@ import { roadOrder, standings, type World } from '../sim/world.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+/** Canvas pixels per unit of the minimap, which is shown at up to twice its drawn size. */
+export const MAP_SCALE = 4;
 const SUFFIX = ['st', 'nd', 'rd', 'th'];
 /** 0 becomes 1st. */
 export const ordinal = (place: number) => `${place + 1}${SUFFIX[place]}`;
@@ -61,16 +63,16 @@ export class Hud {
   constructor(private icons: string[]) {}
 
   setTrack(track: Track) {
-    const size = 168, pad = 14, dpr = 2;
+    const size = 168, pad = 14;
     const xs = track.samples.map((p) => p.x), zs = track.samples.map((p) => p.z);
     const x0 = Math.min(...xs), z0 = Math.min(...zs), w = Math.max(...xs) - x0, h = Math.max(...zs) - z0;
     const k = (size - pad * 2) / Math.max(w, h);
     // Centre a tall, narrow map in its square.
     const left = (size - w * k) / 2;
     this.toMap = (x, z) => [left + (x - x0) * k, pad + (z - z0) * k];
-    this.map.width = size * dpr;
-    this.map.height = Math.ceil(h * k + pad * 2) * dpr;
-    this.map.getContext('2d')!.scale(dpr, dpr);
+    this.map.width = size * MAP_SCALE;
+    this.map.height = Math.ceil(h * k + pad * 2) * MAP_SCALE;
+    this.map.getContext('2d')!.scale(MAP_SCALE, MAP_SCALE);
     this.path = new Path2D();
     track.samples.forEach((p) => this.path.lineTo(...this.toMap(p.x, p.z)));
     this.path.closePath();

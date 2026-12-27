@@ -1,10 +1,10 @@
-import { forwardSpeed } from '../sim/car.ts';
+import { angleDiff, forwardSpeed } from '../sim/car.ts';
 import { CATALOG } from '../sim/catalog.ts';
 import type { City } from '../sim/city.ts';
 import { TICK_RATE } from '../sim/config.ts';
-import { earned, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
+import { destination, earned, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
 import { TARGET_COLOR, TIER_COLORS } from '../render/expressView.ts';
-import { $, el, formatMoney, hex, ordinal, pop, text } from './hud.ts';
+import { $, el, formatMoney, hex, MAP_SCALE, ordinal, pop, text } from './hud.ts';
 import type { Shift } from './records.ts';
 
 const STUNTS: Record<Stunt, string> = { close: 'Close call', drift: 'Drift', air: 'Big air', smash: 'Smash' };
@@ -28,6 +28,8 @@ export class ExpressHud {
   private built = '';
   private standings = '';
   private me = 0;
+  /** Where the arrow points, as a heading in the city. Unset until a shift's first frame. */
+  private aim?: number;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /** `icons` holds one picture per CATALOG entry; `faces` one per customer, set for each shift. */
@@ -41,6 +43,7 @@ export class ExpressHud {
     this.customers = customers;
     this.money = this.messageEnds = 0;
     this.built = this.standings = '';
+    this.aim = undefined;
     $('crew').replaceChildren();
     $('message').hidden = $('wrong').hidden = true;
     $('tips').replaceChildren();
@@ -48,9 +51,9 @@ export class ExpressHud {
     const size = 208, pad = 12, xs = city.nodes.map((p) => p.x), zs = city.nodes.map((p) => p.z);
     const x0 = Math.min(...xs), z0 = Math.min(...zs), k = (size - pad * 2) / (Math.max(...xs) - x0), h = (Math.max(...zs) - z0) * k + pad * 2;
     this.toMap = (x, z) => [pad + (x - x0) * k, pad + (z - z0) * k];
-    this.map.width = size * 2;
-    this.map.height = Math.ceil(h) * 2;
-    this.map.getContext('2d')!.scale(2, 2);
+    this.map.width = size * MAP_SCALE;
+    this.map.height = Math.ceil(h) * MAP_SCALE;
+    this.map.getContext('2d')!.scale(MAP_SCALE, MAP_SCALE);
     this.streets = new Path2D();
     for (const { a, b } of city.streets) {
       this.streets.moveTo(...this.toMap(city.nodes[a].x, city.nodes[a].z));
@@ -141,6 +144,14 @@ export class ExpressHud {
     $('fill').style.width = `${car.boost * 100}%`;
     $('boost').classList.toggle('hot', car.boosting);
     this.drawMap(world);
+  }
+
+  /** Turn the arrow straight at the drop-off, or at an order to load. `look` is the camera's heading, so up is ahead. */
+  point(world: ExpressWorld, look: number, dt: number) {
+    const car = world.cars[this.me], spot = destination(world, this.city, this.me), wanted = Math.atan2(spot.x - car.x, spot.z - car.z);
+    this.aim = this.aim === undefined ? wanted : this.aim + angleDiff(wanted, this.aim) * (1 - Math.exp(-9 * dt));
+    $('arrow').style.rotate = `${(look - this.aim).toFixed(3)}rad`;
+    $('arrow').classList.toggle('loaded', !!world.couriers[this.me].order);
   }
 
   private drawCrew(world: ExpressWorld) {
