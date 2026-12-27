@@ -47,7 +47,9 @@ browser picks the weather for everyone.
 
 ## Money, crates and cosmetics
 
-The money of every finished game, in both modes and with friends, goes to the player's garage. A cardboard crate costs 50 000 Kč
+Every finished game, in both modes and with friends, pays 50 000 to 100 000 Kč into the player's garage: one crate's worth for
+taking part, less for driving under 60 % of a race or making fewer than two deliveries, and up to another for the money made in the
+game (`src/game/pay.ts`). The money on screen and the records are the full amounts. A cardboard crate costs 50 000 Kč
 and holds one item. The chances are 55 % for a colour, 25 % for rims, 15 % for a nitro flame or a trail and 5 % for a special
 vehicle; within these every item is equally likely. An item the player already has pays back 20, 30, 50 or 100 % of the price.
 The garage keeps the rest a secret: until an item is
