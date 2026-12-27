@@ -50,12 +50,18 @@ The soundtrack is written as text in `src/game/score.ts`: chords, melodies and d
 renders a tune when it is first needed, and `src/game/music.ts` plays it. There are no audio files. One tune each for the menu,
 Praha, Brno, Ostrava (in both modes) and the results.
 
+## Player profile
+
+A name with a random id, totals and records, all in the browser's `localStorage` (`src/game/profile.ts`, `records.ts`). There is no
+server, so names are not unique and players can edit their own numbers. A profile code holds everything as text, to move it to another
+device. Codes are checked before use; keep `parse` and `addRecords` strict when adding fields.
+
 ## Playing with friends
 
 "Play with friends" opens a room for up to 4 players, in both modes. The others join with its code or link
 (`?room=CODE`). Whoever opened the room picks the mode, map and rules, and starts. In a race the computer drives the free
-vans. In Express everyone shares the city, the orders and the clock, and the most money wins. Records on this computer
-count solo games only.
+vans. In Express everyone shares the city, the orders and the clock, and the most money wins. The profile's totals count
+these games, but its records count solo games only.
 
 There is no game server. The browsers connect to each other over WebRTC. The free public [PeerJS](https://peerjs.com) service
 introduces the players and needs no key or account. Google's and Cloudflare's public STUN servers help browsers find their own address.

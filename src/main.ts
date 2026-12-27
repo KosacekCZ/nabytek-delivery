@@ -5,7 +5,9 @@ import { $, Hud } from './game/hud.ts';
 import { LocalInput } from './game/input.ts';
 import { COLORS, OptionsForm } from './game/options.ts';
 import { PEOPLE } from './game/people.ts';
-import { NAME_LENGTH, RoomPanel } from './game/roomPanel.ts';
+import { NAME_LENGTH, PlayerProfile } from './game/profile.ts';
+import { ProfileView } from './game/profileView.ts';
+import { RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
 import type { TuneId } from './game/score.ts';
 import { joinRoom, openRoom } from './net/peer.ts';
@@ -50,6 +52,7 @@ const tracks = MAPS.map((m) => new Track(m));
 const cities = MAPS.map((m) => new City(m));
 let track = tracks[0];
 let city = cities[0];
+const profile = new PlayerProfile();
 const input = new LocalInput($('pads'));
 const sound = new Sound();
 let hud: Hud;
@@ -88,7 +91,7 @@ const snapshot = (): Before => play instanceof GuestPlay ? play.before : ({ cars
 /** This player as others see them. */
 function myProfile(): Profile {
   const { driver, car, color } = form.value, person = PEOPLE.find((p) => p.id === driver)!;
-  return { name: panel.name || person.name, look: person.look, color, model: CAR_SPECS.findIndex((c) => c.id === car) };
+  return { name: profile.name ?? person.name, look: person.look, color, model: CAR_SPECS.findIndex((c) => c.id === car) };
 }
 
 /** Make sure that what a guest sent describes a driver in this game. */
@@ -230,6 +233,7 @@ function tickShift(s: ExpressWorld, control: CarInput) {
   // The last ten seconds tick.
   if (!s.over && s.clock < 600 && Math.ceil(before / 60) !== Math.ceil(s.clock / 60)) sound.tone(s.clock < 240 ? 988 : 740, 0.09, 0.25);
   if (s.over && !wasOver) {
+    profile.add({ shifts: 1, deliveries: s.couriers[me].deliveries.length, money: earned(s.couriers[me]) });
     hud.announce('Time!');
     sound.fanfare(together() ? ranking(s)[0] === me : s.couriers[me].deliveries.length > 2);
     resultsAt = s.tick + 130;
@@ -287,7 +291,8 @@ function startLap(lap: number) {
 
 /** The last checkpoint has been sold, by anyone. */
 function finishRace() {
-  const earned = world.cars[me].money;
+  const { money: earned, sold } = world.cars[me];
+  profile.add({ races: 1, wins: standings(world)[0] === me ? 1 : 0, pieces: sold, money: earned });
   if (!together() && earned > (best ?? 0)) {
     best = earned;
     record = true;
@@ -391,7 +396,7 @@ function toast(message: string) {
 }
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-const panel = new RoomPanel({ create: () => void create(), join: (code) => void join(code), leave: () => leaveRoom(), rename: () => updateRoom() });
+const panel = new RoomPanel({ create: () => void create(), join: (code) => void join(code), leave: () => leaveRoom() });
 
 async function create() {
   panel.wait('Opening a room…');
@@ -479,6 +484,7 @@ const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => 
 hud = new Hud(icons);
 expressHud = new ExpressHud(icons);
 const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); updateRoom(); measureMenu(); sound.music.prepare(cityTune()); });
+new ProfileView(profile, () => { newGame(); updateRoom(); });
 newGame();
 setMode('menu');
 $('loading').remove();

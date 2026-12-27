@@ -131,6 +131,22 @@ body:not([data-mode=race], [data-mode=paused]) #hud, body:not([data-mode=race]) 
 .logo rect { fill: var(--ink); stroke: none; }
 .logo .n { stroke: var(--white); }
 h1 { font-size: clamp(26px, 3vw, 42px); line-height: 1.1; font-weight: 500; letter-spacing: -.02em; white-space: nowrap; }
+#player, .field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; font-size: 14px; }
+#player { margin-top: 8px; }
+:is(#player, .field) input, #profile textarea { font: inherit; flex: 1; min-width: 0; width: 0; min-height: 40px; padding: 4px 12px; color: var(--ink); background: var(--white); border: 1px solid var(--line); border-radius: 10px; user-select: text; -webkit-user-select: text; }
+#profile textarea { flex: none; width: 100%; resize: none; word-break: break-all; }
+:is(#player, #profile) :is(input, textarea):focus-visible { outline: 2px solid var(--navy); outline-offset: 1px; }
+:is(#player, #profile) button { min-height: 40px; padding: 4px 16px; color: var(--ink); background: var(--soft); }
+:is(#player, #profile) button:hover { background: #e4e7ec; }
+#player .link { padding-inline: 8px; background: none; color: var(--muted); }
+:is(#player, .field) small { flex-basis: 100%; font-size: 13px; color: var(--muted); } :is(#player, .field) small:empty { display: none; }
+#profile { margin: auto; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 24px); overflow: auto; border: 0; border-radius: 20px; padding: 28px; background: var(--white); color: var(--ink); box-shadow: 0 24px 60px rgb(12 17 29 / .35); }
+#profile::backdrop { background: rgb(12 17 29 / .45); }
+#profile[open] { display: grid; gap: 14px; }
+#profile h2 { font-size: 28px; overflow-wrap: anywhere; }
+#profile p { font-size: 14px; color: var(--muted); }
+#profile dl { display: grid; gap: 4px; } #profile dl div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 14px; border-radius: 10px; background: var(--soft); font-size: 15px; } #profile dd { font-weight: 600; white-space: nowrap; }
+#profile .close { color: var(--white); background: var(--navy); } #profile .close:hover { background: #1d2939; }
 .rules { margin-top: 4px; color: var(--muted); line-height: 1.35; text-wrap: balance; }
 fieldset { border: 0; padding: 0; margin-top: clamp(8px, 1.8vh, 18px); min-width: 0; }
 legend { font-size: 14px; font-weight: 500; padding: 0 0 5px; }
@@ -210,10 +226,9 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 #menu button:disabled { opacity: .55; cursor: default; }
 #meet { display: grid; grid-template-columns: 1fr auto; gap: 10px 8px; align-items: end; margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
 #create { grid-column: 1 / -1; }
-#myname { display: block; margin-top: 10px; }
-:is(#meet label, #myname) { font-size: 13px; font-weight: 500; color: var(--muted); }
-#menu :is(#code, #nickname) { display: block; width: 100%; height: 40px; margin-top: 3px; padding: 0 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--soft); border: 0; border-radius: 10px; user-select: text; -webkit-user-select: text; }
-#menu :is(#code, #nickname):focus-visible { outline: 2px solid var(--navy); }
+#meet label { font-size: 13px; font-weight: 500; color: var(--muted); }
+#menu #code { display: block; width: 100%; height: 40px; margin-top: 3px; padding: 0 12px; font: inherit; font-size: 16px; color: var(--ink); background: var(--soft); border: 0; border-radius: 10px; user-select: text; -webkit-user-select: text; }
+#menu #code:focus-visible { outline: 2px solid var(--navy); }
 #code { letter-spacing: .12em; }
 #roomstatus { grid-column: 1 / -1; font-size: 14px; color: var(--muted); }
 #roomstatus:empty { display: none; }

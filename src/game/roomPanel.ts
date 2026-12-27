@@ -4,8 +4,6 @@ import type { RoomState } from '../net/room.ts';
 import { CAR_SPECS } from '../sim/config.ts';
 import { $, el, hex } from './hud.ts';
 
-const KEY = 'coral-circuit.name';
-export const NAME_LENGTH = 14;
 /** Links to a room look like this: …/?room=ABCDE */
 const PARAM = 'room';
 
@@ -13,14 +11,8 @@ const PARAM = 'room';
 export class RoomPanel {
   private busy = false;
 
-  constructor(on: { create(): void; join(code: string): void; leave(): void; rename(): void }) {
-    const name = $<HTMLInputElement>('nickname'), code = $<HTMLInputElement>('code');
-    try { name.value = localStorage.getItem(KEY) ?? ''; } catch { /* storage blocked */ }
-    name.maxLength = NAME_LENGTH;
-    name.onchange = () => {
-      try { localStorage.setItem(KEY, name.value.trim()); } catch { /* storage blocked */ }
-      on.rename();
-    };
+  constructor(on: { create(): void; join(code: string): void; leave(): void }) {
+    const code = $<HTMLInputElement>('code');
     code.oninput = () => { code.value = tidyCode(code.value); };
     const join = () => {
       if (this.busy) return;
@@ -30,12 +22,11 @@ export class RoomPanel {
     $('friends').onclick = () => this.open(true);
     $('create').onclick = () => { if (!this.busy) on.create(); };
     $('join').onclick = join;
-    // Enter in these fields must not start a game.
-    for (const field of [name, code]) field.onkeydown = (e) => {
+    // Enter in this field must not start a game.
+    code.onkeydown = (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      if (field === code) join();
-      else name.blur();
+      join();
     };
     $('leave').onclick = () => on.leave();
     $('invite').onclick = async () => {
@@ -55,12 +46,10 @@ export class RoomPanel {
     try { history.replaceState(null, '', url); } catch { /* not allowed on file: pages */ }
   }
 
-  get name() { return $<HTMLInputElement>('nickname').value.trim().slice(0, NAME_LENGTH); }
-
   open(focus = false) {
     $('friends').hidden = true;
-    $('meet').hidden = $('myname').hidden = false;
-    if (focus) $('nickname').focus({ preventScroll: true });
+    $('meet').hidden = false;
+    if (focus) $('create').focus({ preventScroll: true });
   }
 
   status(message: string, bad = false) {
@@ -85,7 +74,7 @@ export class RoomPanel {
     this.ready();
     const { players, you, shared } = state, host = you === 0;
     $('friends').hidden = $('meet').hidden = true;
-    $('inroom').hidden = $('myname').hidden = false;
+    $('inroom').hidden = false;
     $('roomcode').textContent = code;
     $('leave').textContent = host ? 'Close' : 'Leave';
     $('players').replaceChildren(...Array.from({ length: MAX_PLAYERS }, (_, i) => {
@@ -108,7 +97,7 @@ export class RoomPanel {
     $('inroom').hidden = true;
     if (reason) this.status(reason, true);
     else {
-      $('meet').hidden = $('myname').hidden = true;
+      $('meet').hidden = true;
       $('friends').hidden = false;
       this.statusClear();
     }

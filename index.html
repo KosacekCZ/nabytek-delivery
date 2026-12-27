@@ -67,11 +67,11 @@
     <path d="M332 181V136L368 177V132M415 181L438 135L461 181M423 167H453M449 133H468M509 156H524a10 10 0 0 0 0-20H509V177H527a10 10 0 0 0 0-21M581 132L600 158L619 132M600 157V181M658 136H697M677 136V181M768 136H742V177H768M742 156H764M815 132V181M849 132L818 159M828 151L850 181"/>
   </svg>
   <h1>Nábytek delivery</h1>
+  <div id="player"></div>
   <div class="scroll">
     <p class="rules" data-for="race">First to each Dovážka sells their load. Most money wins.</p>
     <p class="rules" data-for="express">Load an order, follow the arrow, beat the clock.</p>
     <button type="button" id="friends">Play with friends</button>
-    <label id="myname" hidden>Your name <input id="nickname" autocomplete="nickname" spellcheck="false" placeholder="Same as the driver"></label>
     <section id="meet" aria-label="Play with friends" hidden>
       <button type="button" id="create">Create a room</button>
       <label>Room code <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
@@ -94,6 +94,8 @@
   <div><dt>Shift</dt><dd>Boost</dd></div>
   <div><dt>R</dt><dd>Back on track</dd></div>
 </dl>
+
+<dialog id="profile" aria-label="Player profile"></dialog>
 
 <section id="paused" class="card">
   <h2>Paused</h2>
