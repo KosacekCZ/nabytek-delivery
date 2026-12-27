@@ -7,8 +7,8 @@ import { roadOrder, standings, type World } from '../sim/world.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-/** Canvas pixels per unit of the minimap, which is shown at up to twice its drawn size. */
-export const MAP_SCALE = 4;
+/** Canvas pixels per unit of the minimap, to keep it sharp on dense screens. */
+export const MAP_SCALE = 2;
 const SUFFIX = ['st', 'nd', 'rd', 'th'];
 /** 0 becomes 1st. */
 export const ordinal = (place: number) => `${place + 1}${SUFFIX[place]}`;
