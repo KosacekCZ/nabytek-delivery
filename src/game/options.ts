@@ -26,7 +26,7 @@ const MOST_SPACE = Math.max(...CAR_SPECS.map((c) => c.capacity));
 export class OptionsForm {
   value: Options;
 
-  constructor(private root: HTMLElement, tracks: Track[], cities: City[], portraits: string[], onChange: (o: Options) => void) {
+  constructor(private root: HTMLElement, private tracks: Track[], cities: City[], portraits: string[], onChange: (o: Options) => void) {
     this.value = load(tracks);
     const v = this.value;
     root.innerHTML = [
@@ -42,12 +42,27 @@ export class OptionsForm {
     this.showStats();
     root.addEventListener('change', (e) => {
       const { name, value } = e.target as HTMLInputElement;
-      this.value = { ...this.value, [name]: ['color', 'laps', 'clock'].includes(name) ? Number(value) : value };
-      try { localStorage.setItem(KEY, JSON.stringify(this.value)); } catch { /* storage blocked */ }
+      const change = { [name]: ['color', 'laps', 'clock'].includes(name) ? Number(value) : value };
+      this.value = { ...this.value, ...change };
+      // In a friend's room `value` also holds what they chose, which is not for keeping.
+      try { localStorage.setItem(KEY, JSON.stringify({ ...load(tracks), ...change })); } catch { /* storage blocked */ }
       this.showStats();
       onChange(this.value);
     });
   }
+
+  /** Show what the host of a room has chosen, without saving it as this player's own choice. */
+  follow(shared: Partial<Options>) {
+    this.value = { ...this.value, ...shared };
+    for (const [name, value] of Object.entries(shared)) {
+      const input = this.root.querySelector<HTMLInputElement>(`input[name=${name}][value="${value}"]`);
+      if (input) input.checked = true;
+    }
+    this.showStats();
+  }
+
+  /** Back to this player's own choices. */
+  restore() { this.follow(load(this.tracks)); }
 
   private showStats() {
     document.body.dataset.game = this.value.game;

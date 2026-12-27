@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { City, type Spot } from '../sim/city.ts';
 import { DT } from '../sim/config.ts';
-import { destination, EXPRESS, SMASH_TICKS, type ExpressWorld } from '../sim/express.ts';
+import { destination, EXPRESS, offerCount, SMASH_TICKS, type ExpressWorld } from '../sim/express.ts';
 import { TRAFFIC, type TrafficCar } from '../sim/traffic.ts';
 import { angleDiff } from '../sim/car.ts';
 import { Character } from './character.ts';
@@ -153,21 +153,22 @@ export class ExpressView {
   }
 
   /** Start a shift. `looks` are the customers, in the order that orders number them. */
-  reset(looks: string[]) {
+  reset(looks: string[], players: number) {
     for (const m of [...this.offers, this.target]) m?.root.removeFromParent();
     const people = looks.map((l) => new Character(l, false).root), r = EXPRESS.zone;
     const shapes = {
       ring: new THREE.RingGeometry(r - 0.7, r, 48).rotateX(-Math.PI / 2), beam: new THREE.CylinderGeometry(r - 0.4, r - 0.4, 1, 32, 1, true).translate(0, 0.5, 0), map: beamTexture(),
     };
-    this.offers = Array.from({ length: EXPRESS.offers }, () => new Marker(this.city, shapes, people));
+    this.offers = Array.from({ length: offerCount(players) }, () => new Marker(this.city, shapes, people));
     this.target = new Marker(this.city, shapes, people);
     this.scene.add(...this.offers.map((m) => m.root), this.target.root);
     this.aimFresh = true;
   }
 
-  update(before: TrafficCar[], world: ExpressWorld, alpha: number, time: number, dt: number, van: THREE.Vector3, roof: number, look: number, playing: boolean) {
-    const { city } = this, car = world.cars[0], near = (p: { x: number; z: number }) => Math.hypot(p.x - van.x, p.z - van.z) < SHOWN;
-    const { order } = world;
+  /** `me` is the player whose orders are shown. */
+  update(me: number, before: TrafficCar[], world: ExpressWorld, alpha: number, time: number, dt: number, van: THREE.Vector3, roof: number, look: number, playing: boolean) {
+    const { city } = this, car = world.cars[me], near = (p: { x: number; z: number }) => Math.hypot(p.x - van.x, p.z - van.z) < SHOWN;
+    const { order } = world.couriers[me];
     this.offers.forEach((m, i) => {
       const o = world.offers[i], spot = o && city.spots[o.spot];
       m.root.visible = false;
@@ -180,7 +181,7 @@ export class ExpressView {
     this.placeProps(world, alpha);
 
     this.arrow.visible = playing && !world.over;
-    const spot = destination(world, city), { points, length } = city.route(car.x, car.z, spot);
+    const spot = destination(world, city, me), { points, length } = city.route(car.x, car.z, spot);
     const at = length < 45 ? spot : City.along(points, 32), wanted = Math.atan2(at.x - van.x, at.z - van.z);
     this.aim = this.aimFresh ? wanted : this.aim + angleDiff(wanted, this.aim) * (1 - Math.exp(-9 * dt));
     this.aimFresh = false;

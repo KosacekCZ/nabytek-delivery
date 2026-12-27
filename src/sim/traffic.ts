@@ -20,8 +20,8 @@ export interface TrafficCar extends Body {
   loose: number;
   spin: number;
   ox: number; oz: number; oh: number;
-  /** Whether the player was behind it last tick, for close calls. */
-  ahead: boolean;
+  /** Whether each player was behind it last tick, for close calls. */
+  ahead: boolean[];
 }
 
 export const TRAFFIC = { cars: 84, colors: 7, cruise: 12.5, gap: 8.5 };
@@ -64,12 +64,12 @@ export function createTraffic(city: City, seed: number, clear: number): TrafficC
     return {
       ...lanePose(city, street, reverse, s), vx: 0, vz: 0, impact: 0, model: id % 3 ? 0 : 1, color: Math.floor(hash(seed, id, 23) * TRAFFIC.colors),
       street, reverse, s, turning: false, next: chooseExit(city, street, reverse, hash(seed, id, 24)), turns: 0, speed: 8,
-      loose: 0, spin: 0, ox: 0, oz: 0, oh: 0, ahead: false,
+      loose: 0, spin: 0, ox: 0, oz: 0, oh: 0, ahead: [],
     };
   });
 }
 
-export function stepTraffic(cars: TrafficCar[], city: City, player: CarState, seed: number) {
+export function stepTraffic(cars: TrafficCar[], city: City, players: CarState[], seed: number) {
   const busy = new Set(cars.filter((c) => c.turning).map((c) => endNode(city, c.street, c.reverse)));
   const room = (self: TrafficCar, street: number, reverse: boolean, from: number) => {
     let gap = Infinity;
@@ -101,8 +101,10 @@ export function stepTraffic(cars: TrafficCar[], city: City, player: CarState, se
       const back = city.streets[c.next].b === node;
       if (left < 14 && (busy.has(node) || room(c, c.next, back, -1) < TRAFFIC.gap + 2)) gap = Math.min(gap, left + TRAFFIC.gap);
     }
-    const dx = player.x - c.x, dz = player.z - c.z, along = dx * fx + dz * fz;
-    if (along > 0 && along < 16 && Math.abs(dx * fz - dz * fx) < 2.3) gap = Math.min(gap, along);
+    for (const player of players) {
+      const dx = player.x - c.x, dz = player.z - c.z, along = dx * fx + dz * fz;
+      if (along > 0 && along < 16 && Math.abs(dx * fz - dz * fx) < 2.3) gap = Math.min(gap, along);
+    }
     const want = Math.max(0, Math.min(c.turning ? 7.5 : TRAFFIC.cruise + (id % 4), (gap - TRAFFIC.gap) * 1.4));
     c.speed += Math.max(-22 * DT, Math.min(6 * DT, want - c.speed));
     c.s += c.speed * DT;

@@ -46,8 +46,9 @@ export function createWorld(track: Track, drivers: Driver[], laps = 1, difficult
 /**
  * Advance one tick. `inputs` holds one entry per human slot; AI slots ignore theirs.
  * Mutates `world` and depends on nothing else, so a server or a rollback client can run it as is.
+ * A client that only `predicts` moves the cars, and leaves who gets what to the host.
  */
-export function stepWorld(world: World, inputs: (CarInput | undefined)[], track: Track) {
+export function stepWorld(world: World, inputs: (CarInput | undefined)[], track: Track, predict = false) {
   world.tick++;
   world.raceTick++;
   world.events = [];
@@ -65,7 +66,7 @@ export function stepWorld(world: World, inputs: (CarInput | undefined)[], track:
     for (let j = i + 1; j < world.cars.length; j++) collideCars(world.cars[i], world.cars[j]);
   }
   for (const c of world.cars) constrainToTrack(c, track);
-  if (world.over) return;
+  if (world.over || predict) return;
   collect(world, track);
   deliver(world, before, track);
 }

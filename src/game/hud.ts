@@ -8,6 +8,8 @@ import { roadOrder, standings, type World } from '../sim/world.ts';
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const SUFFIX = ['st', 'nd', 'rd', 'th'];
+/** 0 becomes 1st. */
+export const ordinal = (place: number) => `${place + 1}${SUFFIX[place]}`;
 const MESSAGE_TICKS = 3.2 * TICK_RATE, NOTE_TICKS = 2 * TICK_RATE;
 
 const crowns = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 0 });
@@ -273,7 +275,7 @@ export class Hud {
 
   private drawResults(world: World, me: number, best: number | null, record: boolean) {
     const order = standings(world), place = order.indexOf(me), mine = world.cars[me];
-    $('verdict').textContent = place === 0 ? 'You win!' : `You finished ${place + 1}${SUFFIX[place]}`;
+    $('verdict').textContent = place === 0 ? 'You win!' : `You finished ${ordinal(place)}`;
     $('earned').textContent = `${formatMoney(mine.money)} earned, ${pieces(mine.sold)} sold`;
     $('best').textContent = [
       record && best ? 'Your new record on this map.' : best ? `Your record on this map is ${formatMoney(best)}.` : '',

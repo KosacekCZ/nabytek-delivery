@@ -5,26 +5,37 @@ import { $, Hud } from './game/hud.ts';
 import { LocalInput } from './game/input.ts';
 import { COLORS, OptionsForm } from './game/options.ts';
 import { PEOPLE } from './game/people.ts';
+import { NAME_LENGTH, RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
 import type { TuneId } from './game/score.ts';
+import { joinRoom, openRoom } from './net/peer.ts';
+import { GuestPlay, HostPlay } from './net/play.ts';
+import type { Game, Profile, Shared, Start } from './net/protocol.ts';
+import { GuestRoom, HostRoom, type Room } from './net/room.ts';
+import { startTicker } from './net/ticker.ts';
 import { View, type Before } from './render/view.ts';
 import { driveAi } from './sim/ai.ts';
-import type { CarInput } from './sim/car.ts';
+import { clamp, type CarInput } from './sim/car.ts';
 import { City } from './sim/city.ts';
 import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
-import { createExpress, driveCourier, earned, stepExpress, type ExpressWorld } from './sim/express.ts';
+import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
 import { MAPS } from './sim/maps.ts';
 import { Track } from './sim/track.ts';
 import { createWorld, standings, stepWorld, type Driver, type World } from './sim/world.ts';
 
 const RIVAL_COLORS = [0x1d6fe0, 0xffc21a, 0x12b3a0];
-const ME = RIVAL_COLORS.length; // The player starts at the back of the grid.
+const GRID = 4;
 
 type Mode = 'menu' | 'race' | 'paused' | 'results';
 let mode: Mode = 'menu';
 let world: World;
 /** The shift being driven in the Express mode, or null in a race. */
 let shift: ExpressWorld | null = null;
+/** This player's place in the world's lists. */
+let me = 0;
+/** The room shared with friends, and this computer's part in the game running there. Null when playing alone. */
+let room: Room | null = null;
+let play: HostPlay | GuestPlay | null = null;
 let prev: Before;
 let accumulator = 0;
 let resultsAt = 0;
@@ -72,54 +83,89 @@ function measureMenu() {
   view.menuInset = stacked ? { left: 0, bottom: innerHeight - r.top } : { left: r.right, bottom: 0 };
 }
 
-const snapshot = (): Before => ({ cars: structuredClone((shift ?? world).cars), traffic: shift ? structuredClone(shift.traffic) : [] });
+const snapshot = (): Before => play instanceof GuestPlay ? play.before : ({ cars: structuredClone((shift ?? world).cars), traffic: shift ? structuredClone(shift.traffic) : [] });
 
-/** The player's choices, plus three of the other people in other cars and colours. */
-function buildDrivers(): Driver[] {
-  const { driver, car, color } = form.value, mine = CAR_SPECS.findIndex((c) => c.id === car);
-  const spare = COLORS.map(([, c]) => c).filter((c) => c !== color && !RIVAL_COLORS.includes(c));
-  const me = PEOPLE.find((p) => p.id === driver)!;
-  const others = PEOPLE.filter((p) => p !== me).map((p) => ({ p, order: Math.random() })).sort((a, b) => a.order - b.order);
-  const rivals = RIVAL_COLORS.map((c, i): Driver => ({
-    kind: 'ai', name: others[i].p.name, look: others[i].p.look, skill: i,
-    color: c === color ? spare[0] : c,
-    model: (mine + 1 + i) % CAR_SPECS.length,
-  }));
-  return [...rivals, { kind: 'human', name: `${me.name} (you)`, look: me.look, color, model: mine, skill: 0 }];
+/** This player as others see them. */
+function myProfile(): Profile {
+  const { driver, car, color } = form.value, person = PEOPLE.find((p) => p.id === driver)!;
+  return { name: panel.name || person.name, look: person.look, color, model: CAR_SPECS.findIndex((c) => c.id === car) };
+}
+
+/** Make sure that what a guest sent describes a driver in this game. */
+function cleanProfile(p: unknown): Profile {
+  const { name, look, color, model } = (p ?? {}) as Partial<Profile>;
+  const person = PEOPLE.find((x) => x.look === look) ?? PEOPLE[0];
+  return {
+    name: String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_LENGTH) || person.name, look: person.look,
+    color: COLORS.find(([, c]) => c === color)?.[1] ?? COLORS[0][1], model: clamp(Math.floor(Number(model)) || 0, 0, CAR_SPECS.length - 1),
+  };
+}
+
+const sharedOptions = (): Shared => {
+  const { game, map, laps, clock, difficulty } = form.value;
+  return { game, map, laps, clock, difficulty };
+};
+
+/** The people playing, each in a colour of their own. In a race the computer fills the places in front of them. */
+function buildDrivers(people: Profile[], game: Shared['game']): Driver[] {
+  const taken = new Set<number>(), free = () => COLORS.map(([, c]) => c).find((c) => !taken.has(c) && !people.some((p) => p.color === c))!;
+  const humans = people.map(({ name, look, color, model }, i): Driver => {
+    // Two called Petr become Petr and Petr 2.
+    const same = people.slice(0, i).filter((p) => p.name === name).length;
+    if (same) name = `${name} ${same + 1}`;
+    const own = taken.has(color) ? free() : color;
+    taken.add(own);
+    return { kind: 'human', name, look, color: own, model, skill: 0 };
+  });
+  if (game === 'express') return humans;
+  const others = PEOPLE.filter((p) => !people.some((h) => h.look === p.look)).map((p) => ({ p, order: Math.random() })).sort((a, b) => a.order - b.order);
+  const rivals = Array.from({ length: GRID - humans.length }, (_, i): Driver => {
+    const color = taken.has(RIVAL_COLORS[i]) ? free() : RIVAL_COLORS[i];
+    taken.add(color);
+    return { kind: 'ai', name: others[i].p.name, look: others[i].p.look, skill: i, color, model: (people[0].model + 1 + i) % CAR_SPECS.length };
+  });
+  return [...rivals, ...humans];
+}
+
+/** What to play next, seen by the player at `index` among `people`. */
+function plan(people: Profile[], night: boolean): Start {
+  const shared = sharedOptions(), drivers = buildDrivers(people, shared.game);
+  return { shared, drivers, you: drivers.length - people.length, seed: Math.floor(Math.random() * 1e6), night };
 }
 
 /** Set up whichever mode is chosen. The title screen is always by day. */
-function newGame(night = false) {
-  if (form.value.game === 'express') newShift(night);
-  else newWorld(night);
+function newGame(start = plan([myProfile()], false)) {
+  play = null;
+  me = start.you;
+  if (start.shared.game === 'express') newShift(start);
+  else newWorld(start);
 }
 
 /** The colleagues who are not driving are the customers. */
-function newShift(night: boolean) {
-  const { map, clock, driver } = form.value, me = PEOPLE.find((p) => p.id === driver)!, others = PEOPLE.filter((p) => p !== me);
-  city = cities.find((c) => c.map.id === map)!;
-  shift = createExpress(city, { ...buildDrivers()[ME], name: me.name }, clock, Math.floor(Math.random() * 1e6));
+function newShift({ shared, drivers, seed, night }: Start) {
+  const others = PEOPLE.filter((p) => p.look !== drivers[me].look);
+  city = cities.find((c) => c.map.id === shared.map)!;
+  shift = createExpress(city, drivers, shared.clock, seed);
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
   view.load(city, night);
-  view.reset(shift, 0, others.map((p) => p.look));
-  expressHud.begin(shift, city, others.map((p) => ({ name: p.name, face: portraits[PEOPLE.indexOf(p)] })));
+  view.reset(shift, me, others.map((p) => p.look));
+  expressHud.begin(shift, me, city, others.map((p) => ({ name: p.name, face: portraits[PEOPLE.indexOf(p)] })));
   $('count').textContent = '';
 }
 
-function newWorld(night: boolean) {
+function newWorld({ shared: { map, laps, difficulty }, drivers, night }: Start) {
   shift = null;
-  const { map, laps, difficulty } = form.value;
   track = tracks.find((t) => t.map.id === map)!;
-  world = createWorld(track, buildDrivers(), laps, DIFFICULTIES.findIndex((d) => d.id === difficulty));
+  world = createWorld(track, drivers.map((d, i) => (i === me ? { ...d, name: `${d.name} (you)` } : d)), laps, DIFFICULTIES.findIndex((d) => d.id === difficulty));
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
-  best = bestEarnings(map, laps);
+  best = room ? null : bestEarnings(map, laps);
   record = false;
   view.load(track, night);
-  view.reset(world, ME);
+  view.reset(world, me);
   hud.setTrack(track);
-  hud.update(world, ME, track);
+  hud.update(world, me, track);
   $('count').textContent = '';
 }
 
@@ -128,23 +174,50 @@ const cityTune = () => form.value.map as TuneId;
 
 /** Half of all races and shifts are at night. */
 function startRace(night = Math.random() < 0.5) {
+  if (room instanceof GuestRoom) return; // The host starts for everyone.
+  if (!(room instanceof HostRoom)) return begin(plan([myProfile()], night));
+  const host = room, { players } = host.state, start = plan(players, night), { you, ...common } = start;
+  host.start(common, players.map((_, i) => you + i));
+  begin(start);
+  play = new HostPlay(running(), me, (snap) => host.broadcast(snap));
+}
+
+const running = (): Game => (shift ? { kind: 'express', world: shift, level: city } : { kind: 'race', world, level: track });
+
+function begin(start: Start) {
   sound.start();
-  newGame(night);
+  newGame(start);
   sound.music.setHurry(false);
   void sound.music.play(cityTune(), true);
   input.clear();
   setMode('race');
+  counted = (shift ?? world).raceTick;
   hud.countdown(shift ?? world, sound);
+}
+
+/** A guest's clock may skip or repeat a tick, but every step of the countdown shows once. */
+let counted = 0;
+function countdown(now: number) {
+  while (counted < now) hud.countdown({ raceTick: ++counted }, sound);
+}
+
+/** Move the game on by a tick, on this computer alone or together with the others. */
+function advance(control: CarInput) {
+  if (play) play.tick(control);
+  else if (shift) stepExpress(shift, [control], city);
+  else stepWorld(world, world.drivers.map((_, i) => (i === me ? control : undefined)), track);
+  if (play instanceof GuestPlay) prev = play.before;
 }
 
 function tickShift(s: ExpressWorld, control: CarInput) {
   prev = snapshot();
   const wasOver = s.over, before = s.clock;
-  stepExpress(s, control, city);
-  hud.countdown(s, sound);
-  const car = s.cars[0];
+  advance(control);
+  countdown(s.raceTick);
+  const car = s.cars[me];
   if (car.impact > 3 && mode === 'race') sound.hit(car.impact);
   for (const e of s.events) {
+    if (e.car !== me) continue;
     if (e.type === 'load') sound.pickup(e.order.load.length + 2);
     else if (e.type === 'deliver') sound.sale(true);
     else if (e.type === 'cancel') sound.tone(196, 0.5, 0.3);
@@ -158,35 +231,48 @@ function tickShift(s: ExpressWorld, control: CarInput) {
   if (!s.over && s.clock < 600 && Math.ceil(before / 60) !== Math.ceil(s.clock / 60)) sound.tone(s.clock < 240 ? 988 : 740, 0.09, 0.25);
   if (s.over && !wasOver) {
     hud.announce('Time!');
-    sound.fanfare(s.deliveries.length > 2);
+    sound.fanfare(together() ? ranking(s)[0] === me : s.couriers[me].deliveries.length > 2);
     resultsAt = s.tick + 130;
   }
-  if (resultsAt && s.tick === resultsAt) {
+  if (resultsAt && s.tick >= resultsAt) {
+    resultsAt = 0;
     $('count').textContent = '';
-    const { name, color } = s.drivers[0], { top, rank } = saveShift(s.settings.map, s.settings.clock, { name, color, money: earned(s) });
-    expressHud.results(s, top, rank);
+    if (together()) {
+      const order = ranking(s);
+      expressHud.results(s, order.map((i) => ({ name: s.drivers[i].name, color: s.drivers[i].color, money: earned(s.couriers[i]) })), order.indexOf(me));
+    } else {
+      const { name, color } = s.drivers[me], { top, rank } = saveShift(s.settings.map, s.settings.clock, { name, color, money: earned(s.couriers[me]) });
+      expressHud.results(s, top, rank);
+    }
     setMode('results');
   }
 }
 
+/** Games with friends do not count for the records kept on this computer. */
+const together = () => play !== null;
+
 function tick(control: CarInput) {
   if (shift) return tickShift(shift, control);
   prev = snapshot();
-  const before = world.cars[ME].passed, wasOver = world.over;
-  stepWorld(world, world.drivers.map((_, i) => (i === ME ? control : undefined)), track);
-  hud.countdown(world, sound);
-  const car = world.cars[ME];
+  const before = world.cars[me].passed, wasOver = world.over;
+  advance(control);
+  countdown(world.raceTick);
+  const car = world.cars[me];
   if (car.impact > 3 && mode === 'race') sound.hit(car.impact);
   for (const e of world.events) {
-    if (e.car !== ME) continue;
+    if (e.car !== me) continue;
     if (e.type === 'pickup') sound.pickup(car.load.length);
     else if (e.type === 'sale') sound.sale(e.value > 0);
     else sound.tone(196, 0.35, 0.25);
   }
   if (world.over && !wasOver) finishRace();
   else if (car.passed > before && car.passed % CHECKPOINTS === 0) startLap(car.passed / CHECKPOINTS + 1);
-  if (clearTextAt && world.tick === clearTextAt) $('count').textContent = '';
-  if (resultsAt && world.tick === resultsAt) {
+  if (clearTextAt && world.tick >= clearTextAt) {
+    clearTextAt = 0;
+    $('count').textContent = '';
+  }
+  if (resultsAt && world.tick >= resultsAt) {
+    resultsAt = 0;
     $('count').textContent = '';
     setMode('results');
   }
@@ -201,25 +287,27 @@ function startLap(lap: number) {
 
 /** The last checkpoint has been sold, by anyone. */
 function finishRace() {
-  const earned = world.cars[ME].money;
-  if (earned > (best ?? 0)) {
+  const earned = world.cars[me].money;
+  if (!together() && earned > (best ?? 0)) {
     best = earned;
     record = true;
     saveEarnings(track.map.id, world.settings.laps, earned);
   }
   hud.announce('Sold out!');
-  sound.fanfare(standings(world)[0] === ME);
+  sound.fanfare(standings(world)[0] === me);
+  clearTextAt = 0;
   resultsAt = world.tick + 130;
 }
 
 function showHud() {
   if (shift) return expressHud.update(shift);
-  hud.update(world, ME, track);
-  if (mode === 'results') hud.results(world, ME, best, record);
+  hud.update(world, me, track);
+  if (mode === 'results') hud.results(world, me, best, record);
 }
 
-function frame(elapsed: number) {
-  const live = mode === 'race' || mode === 'results';
+function frame(elapsed: number, draw = true) {
+  // Nobody can stop the clock for the others.
+  const live = mode === 'race' || mode === 'results' || (mode === 'paused' && together());
   const control = input.read();
   if (live) {
     accumulator += Math.min(elapsed, 0.1);
@@ -229,13 +317,21 @@ function frame(elapsed: number) {
     }
     showHud();
   }
-  const shown = shift ?? world, me = shift ? 0 : ME;
+  if (!draw) return;
+  const shown = play instanceof GuestPlay ? { ...(shift ?? world), ...(shift ? play.shown : { cars: play.shown.cars }) } as World | ExpressWorld : shift ?? world;
   sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible');
-  view.render(prev, shown, accumulator / DT, mode === 'paused' ? 0 : Math.min(elapsed, 0.1), me, mode === 'menu' ? 'orbit' : 'chase');
+  view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase');
 }
 
 $<HTMLFormElement>('menu').onsubmit = (e) => { e.preventDefault(); startRace(); };
-for (const id of ['setup', 'quit']) $(id).onclick = () => { newGame(); setMode('menu'); };
+function toMenu() {
+  if (room instanceof HostRoom) room.finish();
+  newGame();
+  setMode('menu');
+}
+$('setup').onclick = toMenu;
+// From the pause screen, leaving the game means leaving the room: the others play on.
+$('quit').onclick = () => { if (room) leaveRoom(); else toMenu(); };
 addEventListener('resize', measureMenu);
 for (const id of ['again', 'restart']) $(id).onclick = () => startRace();
 $('resume').onclick = () => setMode('race');
@@ -257,7 +353,7 @@ $('mute').onclick = () => {
   $('mute').blur();
 };
 addEventListener('keydown', (e) => {
-  if (e.repeat) return;
+  if (e.repeat || e.target instanceof HTMLInputElement && e.target.type !== 'radio') return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (mode === 'paused') setMode('race');
     else pause();
@@ -268,7 +364,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
   sound.setHidden(document.hidden);
 });
-addEventListener('blur', pause);
+// With friends the game goes on anyway, so looking at another window does not put the pause screen in the way.
+addEventListener('blur', () => { if (!together()) pause(); });
 document.body.classList.toggle('touch', input.touch);
 addEventListener('pointerdown', (e) => {
   if (e.pointerType !== 'touch') return;
@@ -276,22 +373,126 @@ addEventListener('pointerdown', (e) => {
   document.body.classList.add('touch');
 }, true);
 
+/** Keeps a shared game running when the browser stops drawing this page, as it does for hidden and covered ones. */
+let stopTicker: (() => void) | undefined;
+let lastFrame = performance.now(), lastDrawn = 0;
+function keepGoing() {
+  const now = performance.now();
+  if (!play || now - lastDrawn < 100) return;
+  frame((now - lastFrame) / 1000, false);
+  lastFrame = now;
+}
+
+function toast(message: string) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);
+}
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+const panel = new RoomPanel({ create: () => void create(), join: (code) => void join(code), leave: () => leaveRoom(), rename: () => updateRoom() });
+
+async function create() {
+  panel.wait('Opening a room…');
+  try {
+    let opened: HostRoom | undefined;
+    const { code, close } = await openRoom((link) => opened?.accept(link));
+    const host = opened = new HostRoom(code, myProfile(), sharedOptions(), cleanProfile, close);
+    host.onChange = showRoom;
+    host.onInput = (place, n, keys) => { if (play instanceof HostPlay) play.receive(place, n, keys); };
+    host.onLeave = (name, place) => {
+      if (place < 0 || !(play instanceof HostPlay)) return;
+      play.leave(place);
+      toast(shift ? `${name} left the game` : `${name} left. The computer drives on.`);
+    };
+    room = host;
+    showRoom();
+  } catch (error) {
+    panel.gone((error as Error).message);
+  }
+}
+
+async function join(code: string) {
+  panel.wait('Looking for the room…');
+  try {
+    const link = await joinRoom(code), guest = new GuestRoom(code, myProfile(), link);
+    guest.onChange = () => {
+      room = guest;
+      form.follow(guest.state!.shared);
+      if (mode === 'menu') newGame();
+      showRoom();
+    };
+    guest.onStart = (start) => {
+      begin(start);
+      play = new GuestPlay(running(), me, (m) => guest.send(m));
+      // The page may have been in the background when the host started.
+      if (document.hidden) pause();
+    };
+    guest.onSnap = (snap) => { if (play instanceof GuestPlay) play.receive(snap); };
+    guest.onEnd = (reason) => leaveRoom(reason);
+  } catch (error) {
+    panel.gone((error as Error).message);
+  }
+  RoomPanel.forgetInvite();
+}
+
+function leaveRoom(reason = '') {
+  room?.close();
+  const wasGuest = room instanceof GuestRoom;
+  room = null;
+  if (wasGuest) form.restore();
+  panel.gone(reason);
+  if (reason && mode !== 'menu') toast(reason);
+  showRoom();
+  toMenu();
+}
+
+/** Tell the others about a change of driver, vehicle or, from the host, plans. */
+function updateRoom() {
+  if (room instanceof HostRoom) room.update(myProfile(), sharedOptions());
+  else room?.update(myProfile());
+}
+
+/** Bring the menu and the buttons in line with whether there is a room. */
+function showRoom() {
+  const guest = room instanceof GuestRoom, state = room?.state;
+  document.body.dataset.room = room?.role ?? 'none';
+  if (room) stopTicker ??= startTicker(keepGoing);
+  else {
+    stopTicker?.();
+    stopTicker = undefined;
+  }
+  if (room && state) panel.show(room.code, state, room.playing);
+  const start = $<HTMLButtonElement>('start'), again = $<HTMLButtonElement>('again');
+  start.disabled = again.disabled = guest;
+  start.textContent = guest ? `Waiting for ${state?.players[0].name ?? 'the host'} to start` : 'Zaplatit dopravu (600 Kč)';
+  again.textContent = guest ? 'Waiting for the host' : 'Play again';
+  $('setup').textContent = room ? 'Back to room' : 'Change setup';
+  $('quit').textContent = room ? 'Leave' : 'Change setup';
+  $('restart').hidden = !!room;
+  $('goeson').hidden = !room;
+  if (mode === 'menu') measureMenu();
+}
+
 const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => p.look));
 hud = new Hud(icons);
 expressHud = new ExpressHud(icons);
-const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); measureMenu(); sound.music.prepare(cityTune()); });
+const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); updateRoom(); measureMenu(); sound.music.prepare(cityTune()); });
 newGame();
 setMode('menu');
 $('loading').remove();
+const invited = RoomPanel.invited();
+if (invited) void join(invited);
 sound.music.prepare(cityTune());
 
 if (import.meta.env.DEV) {
   // Test hook: advance without a draw loop, optionally on autopilot.
   Object.assign(window, {
     game: {
-      get world() { return world; }, get shift() { return shift; }, get city() { return city; }, get mode() { return mode; }, frame, startRace, view,
+      get world() { return world; }, get shift() { return shift; }, get city() { return city; }, get mode() { return mode; }, get me() { return me; }, get play() { return play; }, get room() { return room; }, frame, startRace, view,
       run(ticks: number, auto = true, extra: Partial<CarInput> = {}) {
-        for (let i = 0; i < ticks; i++) tick({ ...(auto ? shift ? driveCourier(shift, city) : driveAi(world, ME, track, { grip: 0.92, speed: 1, reaction: 10, greed: 1 }) : input.read()), ...extra });
+        for (let i = 0; i < ticks; i++) tick({ ...(auto ? shift ? driveCourier(shift, city, 0.8, me) : driveAi(world, me, track, { grip: 0.92, speed: 1, reaction: 10, greed: 1 }) : input.read()), ...extra });
         showHud();
       },
     },
@@ -299,10 +500,9 @@ if (import.meta.env.DEV) {
 }
 
 if (!location.search.includes('manual')) {
-  let last = performance.now();
-  view.renderer.setAnimationLoop((now) => {
-    const elapsed = Math.max(0, now - last) / 1000;
-    last = now;
+  view.renderer.setAnimationLoop(() => {
+    const now = performance.now(), elapsed = Math.max(0, now - lastFrame) / 1000;
+    lastFrame = lastDrawn = now;
     if (document.visibilityState === 'visible' && elapsed < 0.5) view.adaptQuality(elapsed);
     frame(elapsed);
   });

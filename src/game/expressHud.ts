@@ -2,9 +2,9 @@ import { forwardSpeed } from '../sim/car.ts';
 import { CATALOG } from '../sim/catalog.ts';
 import type { City } from '../sim/city.ts';
 import { TICK_RATE } from '../sim/config.ts';
-import { earned, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
+import { earned, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
 import { TARGET_COLOR, TIER_COLORS } from '../render/expressView.ts';
-import { $, el, formatMoney, hex, pop, text } from './hud.ts';
+import { $, el, formatMoney, hex, ordinal, pop, text } from './hud.ts';
 import type { Shift } from './records.ts';
 
 const STUNTS: Record<Stunt, string> = { close: 'Close call', drift: 'Drift', air: 'Big air', smash: 'Smash' };
@@ -26,17 +26,22 @@ export class ExpressHud {
   private money = 0;
   private messageEnds = 0;
   private built = '';
+  private standings = '';
+  private me = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /** `icons` holds one picture per CATALOG entry; `faces` one per customer, set for each shift. */
   constructor(private icons: string[]) {}
   private customers: { name: string; face: string }[] = [];
 
-  begin(world: ExpressWorld, city: City, customers: { name: string; face: string }[]) {
+  /** `me` is this player's place in the world's lists. */
+  begin(world: ExpressWorld, me: number, city: City, customers: { name: string; face: string }[]) {
+    this.me = me;
     this.city = city;
     this.customers = customers;
     this.money = this.messageEnds = 0;
-    this.built = '';
+    this.built = this.standings = '';
+    $('crew').replaceChildren();
     $('message').hidden = $('wrong').hidden = true;
     $('tips').replaceChildren();
     text('boostnote', 'Boost');
@@ -57,6 +62,10 @@ export class ExpressHud {
   /** Call after each tick, to show what happened in it. */
   react(world: ExpressWorld) {
     for (const e of world.events) {
+      if (e.car !== this.me) {
+        if (e.type === 'deliver') this.feed(`${world.drivers[e.car].name} delivered`, `+${formatMoney(e.delivery.fee)}`);
+        continue;
+      }
       if (e.type === 'tip') this.feed(`${STUNTS[e.stunt]} +${formatMoney(e.value)}`, e.combo > 1 ? `×${e.combo}` : '');
       else if (e.type === 'knock') this.feed('Scratched the furniture', '−10%', 'bad');
       else if (e.type === 'cancel') this.message(world, `${this.name(e.who)} cancelled the order`, 'You took too long. Find another customer.', '');
@@ -90,10 +99,11 @@ export class ExpressHud {
   }
 
   update(world: ExpressWorld) {
-    const car = world.cars[0], { order } = world, actual = earned(world), left = actual - this.money;
+    const car = world.cars[this.me], mine = world.couriers[this.me], { order } = mine, actual = earned(mine), left = actual - this.money;
     this.money = this.calm || Math.abs(left) < 12 ? actual : this.money + left * 0.12;
     text('cash', formatMoney(Math.round(this.money)));
-    text('count2', `${world.deliveries.length} delivered`);
+    text('count2', `${mine.deliveries.length} delivered`);
+    if (world.drivers.length > 1) this.drawCrew(world);
     text('clock', clockText(world.clock));
     $('shift').classList.toggle('low', world.clock < 10 * TICK_RATE);
 
@@ -133,6 +143,18 @@ export class ExpressHud {
     this.drawMap(world);
   }
 
+  private drawCrew(world: ExpressWorld) {
+    const order = ranking(world), key = order.map((i) => `${i}:${earned(world.couriers[i])}`).join();
+    if (key === this.standings) return;
+    this.standings = key;
+    $('crew').replaceChildren(...order.map((i) => {
+      const li = el('li', i === this.me ? 'me' : '');
+      li.style.setProperty('--car', hex(world.drivers[i].color));
+      li.append(el('span', '', world.drivers[i].name), el('b', '', formatMoney(earned(world.couriers[i]))));
+      return li;
+    }));
+  }
+
   private icon(kind: number) {
     const img = document.createElement('img');
     img.src = this.icons[kind];
@@ -141,7 +163,7 @@ export class ExpressHud {
   }
 
   private drawMap(world: ExpressWorld) {
-    const g = this.map.getContext('2d')!, { city } = this, car = world.cars[0], { order } = world;
+    const g = this.map.getContext('2d')!, { city } = this, car = world.cars[this.me], { order } = world.couriers[this.me];
     const line = (points: { x: number; z: number }[]) => {
       g.beginPath();
       for (const p of points) g.lineTo(...this.toMap(p.x, p.z));
@@ -171,6 +193,7 @@ export class ExpressHud {
       dot(spot.x, spot.z, 7, TARGET_COLOR);
     } else for (const o of world.offers) dot(city.spots[o.spot].x, city.spots[o.spot].z, 4.5, TIER_COLORS[o.tier]);
 
+    world.cars.forEach((c, i) => { if (i !== this.me) dot(c.x, c.z, 6, world.drivers[i].color); });
     const [x, y] = this.toMap(car.x, car.z);
     g.save();
     g.translate(x, y);
@@ -178,7 +201,7 @@ export class ExpressHud {
     g.beginPath();
     for (const [px, py] of [[9, 0], [-6, 6], [-3, 0], [-6, -6]]) g.lineTo(px, py);
     g.closePath();
-    g.fillStyle = hex(world.drivers[0].color);
+    g.fillStyle = hex(world.drivers[this.me].color);
     g.fill();
     g.lineWidth = 2;
     g.strokeStyle = '#0c111d';
@@ -186,12 +209,12 @@ export class ExpressHud {
     g.restore();
   }
 
-  /** `top` is the best shifts on this device, with `rank` the place of this one or -1. */
+  /** `top` is the best shifts on this device, or everyone in this one if friends played, with `rank` the place of this player or -1. */
   results(world: ExpressWorld, top: Shift[], rank: number) {
-    const total = earned(world), { deliveries } = world, express = deliveries.filter((d) => d.rating === 0).length;
-    $('verdict').textContent = TITLES.find(([from]) => total >= from)![1];
+    const mine = world.couriers[this.me], total = earned(mine), { deliveries } = mine, together = world.drivers.length > 1, express = deliveries.filter((d) => d.rating === 0).length;
+    $('verdict').textContent = together ? rank === 0 ? 'You win!' : `You came ${ordinal(rank)}` : TITLES.find(([from]) => total >= from)![1];
     $('earned').textContent = `${formatMoney(total)} earned, ${deliveries.length} delivered, ${express} of them express`;
-    $('best').textContent = [rank === 0 ? 'Best shift here so far.' : '', world.tips ? `${formatMoney(world.tips)} came from tips.` : ''].filter(Boolean).join(' ');
+    $('best').textContent = [rank === 0 && !together ? 'Best shift here so far.' : '', mine.tips ? `${formatMoney(mine.tips)} came from tips.` : ''].filter(Boolean).join(' ');
     $('table').replaceChildren(...top.map((s, i) => {
       const li = el('li', i === rank ? 'me' : '');
       li.style.setProperty('--car', hex(s.color));
@@ -199,7 +222,7 @@ export class ExpressHud {
       return li;
     }));
     const block = el('div'), list = el('ol');
-    block.append(el('h3', '', 'Deliveries'), list);
+    block.append(el('h3', '', together ? 'Your deliveries' : 'Deliveries'), list);
     list.append(...deliveries.map((d) => {
       const li = el('li'), goods = el('div', 'goods');
       li.style.setProperty('--car', d.rating === 0 ? '#ffc928' : '#d0d5dd');

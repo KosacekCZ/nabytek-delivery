@@ -50,9 +50,17 @@ The soundtrack is written as text in `src/game/score.ts`: chords, melodies and d
 renders a tune when it is first needed, and `src/game/music.ts` plays it. There are no audio files. One tune each for the menu,
 Praha, Brno, Ostrava (in both modes) and the results.
 
-## Adding multiplayer
+## Playing with friends
 
-`stepWorld(world, inputs, track)` is the only thing that advances a race, and `CarInput` is all a player sends.
-Any slot in the driver list can be `human` or `ai`, so a Node server can run `src/sim` as the authority, broadcast
-snapshots, and hand empty slots to AI. Clients can predict their own car by replaying unacknowledged inputs on the
-latest snapshot. `Math.sin` and friends may differ slightly between JS engines, so use snapshots rather than lockstep.
+"Play with friends" opens a room for up to 4 players, in both modes. The others join with its code or link
+(`?room=CODE`). Whoever opened the room picks the mode, map and rules, and starts. In a race the computer drives the free
+vans. In Express everyone shares the city, the orders and the clock, and the most money wins. Records on this computer
+count solo games only.
+
+There is no game server. The browsers connect directly to each other over WebRTC, and the free public
+[PeerJS](https://peerjs.com) service introduces them. Some strict company or mobile networks block such connections.
+
+- `src/net/peer.ts` makes the connections, `src/net/room.ts` keeps the list of players.
+- `src/net/play.ts` runs a shared game. The host's browser runs the real simulation and sends its state 20 times a
+  second. Guests send their keys, drive their own copy of the world ahead without waiting, and correct it as news arrives.
+- `src/net/protocol.ts` holds the messages. Raise `VERSION` when they or the simulation change.

@@ -4,8 +4,8 @@ import { createExpress, driveCourier, earned, stepExpress, type ExpressEvent } f
 import { MAPS } from '../src/sim/maps.ts';
 
 const shift = (city: City, pace: number, clock: number, seed: number) => {
-  const w = createExpress(city, { kind: 'human', name: 'p', look: '', color: 0, model: 0, skill: 0 }, clock, seed), log: ExpressEvent[] = [];
-  while (!w.over && w.tick < 60 * 60 * 12) { stepExpress(w, driveCourier(w, city, pace), city); log.push(...w.events); }
+  const w = createExpress(city, [{ kind: 'human', name: 'p', look: '', color: 0, model: 0, skill: 0 }], clock, seed), log: ExpressEvent[] = [];
+  while (!w.over && w.tick < 60 * 60 * 12) { stepExpress(w, [driveCourier(w, city, pace)], city); log.push(...w.events); }
   return { w, log };
 };
 
@@ -17,9 +17,9 @@ export function checkBalance(map: number) {
       const runs = [1, 2, 3, 4].map((seed) => shift(city, pace, clock, seed));
       const avg = (f: (r: (typeof runs)[0]) => number) => runs.reduce((s, r) => s + f(r), 0) / runs.length;
       return {
-        seconds: avg((r) => r.w.raceTick / 60), money: avg((r) => earned(r.w)), done: avg((r) => r.w.deliveries.length),
-        express: avg((r) => r.w.deliveries.filter((d) => d.rating === 0).length), cancelled: avg((r) => r.log.filter((e) => e.type === 'cancel').length),
-        knocks: avg((r) => r.log.filter((e) => e.type === 'knock').length), tips: avg((r) => r.w.tips),
+        seconds: avg((r) => r.w.raceTick / 60), money: avg((r) => earned(r.w.couriers[0])), done: avg((r) => r.w.couriers[0].deliveries.length),
+        express: avg((r) => r.w.couriers[0].deliveries.filter((d) => d.rating === 0).length), cancelled: avg((r) => r.log.filter((e) => e.type === 'cancel').length),
+        knocks: avg((r) => r.log.filter((e) => e.type === 'knock').length), tips: avg((r) => r.w.couriers[0].tips),
       };
     };
     const [weak, decent, strong] = [0.45, 0.65, 0.95].map((p) => mean(p, 0)), fixed = mean(0.8, 3);

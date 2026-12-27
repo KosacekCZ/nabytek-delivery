@@ -1,0 +1,159 @@
+import { angleDiff, type CarInput } from '../sim/car.ts';
+import type { TrafficCar } from '../sim/traffic.ts';
+import type { World } from '../sim/world.ts';
+import type { ExpressWorld } from '../sim/express.ts';
+import { apply, Encoder, holdInput, packInput, step, unpackInput, type AnyCar, type Game, type Snap, type ToHost } from './protocol.ts';
+
+/** Ticks between messages from the host, and from a guest. */
+const SNAP_EVERY = 3, INPUT_EVERY = 2;
+/** Inputs a guest may have waiting at the host before the oldest are skipped. */
+const BACKLOG = 8;
+/** Ticks without news from a guest before their van stops accelerating. */
+const SILENCE = 40;
+/** Ticks a guest drives on without hearing from the host. */
+const BLIND = 90;
+
+/** The host's side of a running game: the one true world, fed by everybody's inputs. */
+export class HostPlay {
+  private encoder = new Encoder();
+  private queues: number[][];
+  private last: number[];
+  private acks: number[];
+  private quiet: number[];
+
+  constructor(readonly game: Game, readonly me: number, private broadcast: (snap: Snap) => void) {
+    const n = game.world.drivers.length;
+    this.queues = Array.from({ length: n }, () => []);
+    this.last = Array(n).fill(0);
+    this.acks = Array(n).fill(0);
+    this.quiet = Array(n).fill(0);
+  }
+
+  /** Inputs `n`, `n + 1`, … from the player in place `seat`. */
+  receive(seat: number, n: number, keys: number[]) {
+    const queue = this.queues[seat], due = this.acks[seat] + queue.length + 1;
+    // The channel keeps order, so anything else is a broken or tampered client.
+    if (n !== due) return;
+    queue.push(...keys.slice(0, 120).map((k) => Number(k) & 127));
+  }
+
+  tick(control: CarInput) {
+    const { world } = this.game, inputs = world.drivers.map((d, seat): CarInput | undefined => {
+      if (seat === this.me) this.last[seat] = packInput(control);
+      else if (d.kind === 'human') this.take(seat);
+      else return undefined;
+      return unpackInput(this.last[seat]);
+    });
+    step(this.game, inputs);
+    this.encoder.note(world);
+    if (world.tick % SNAP_EVERY === 0) this.broadcast(this.encoder.encode(this.game, this.last.map(holdInput), [...this.acks]));
+  }
+
+  private take(seat: number) {
+    const queue = this.queues[seat];
+    if (queue.length > BACKLOG) this.acks[seat] += queue.splice(0, queue.length - 2).length;
+    if (queue.length) {
+      this.last[seat] = queue.shift()!;
+      this.acks[seat]++;
+      this.quiet[seat] = 0;
+    } else this.last[seat] = ++this.quiet[seat] > SILENCE ? 0 : holdInput(this.last[seat]);
+  }
+
+  /** Someone has gone. In a race the computer takes over their van; in Express it rolls to a stop. */
+  leave(seat: number) { this.game.world.drivers[seat].kind = 'ai'; }
+}
+
+interface Offset { x: number; z: number; y: number; h: number }
+type Pose = { x: number; z: number; y?: number; heading: number };
+
+/**
+ * A guest's side. Their own keys act at once: each message from the host rewinds the world to what really
+ * happened, and the inputs the host had not seen yet are played again on top.
+ */
+export class GuestPlay {
+  /** What the screen should show for this and the previous tick, with corrections spread over a few frames. */
+  shown: { cars: AnyCar[]; traffic: TrafficCar[] };
+  before: { cars: AnyCar[]; traffic: TrafficCar[] };
+  private truth: Game;
+  private inbox: Snap[] = [];
+  private pending: number[] = [];
+  /** Number of the last input made, and of the last one sent. */
+  private made = 0;
+  private sent = 0;
+  private others: number[];
+  private offsets: { cars: Offset[]; traffic: Offset[] };
+
+  constructor(readonly game: Game, readonly me: number, private send: (m: ToHost) => void) {
+    this.truth = { ...game, world: structuredClone(game.world) } as Game;
+    this.others = game.world.drivers.map(() => 0);
+    const none = (): Offset => ({ x: 0, z: 0, y: 0, h: 0 }), { cars } = game.world;
+    this.offsets = { cars: cars.map(none), traffic: this.traffic.map(none) };
+    this.shown = this.before = structuredClone({ cars, traffic: this.traffic });
+  }
+
+  private get traffic(): TrafficCar[] { return this.game.kind === 'express' ? this.game.world.traffic : []; }
+
+  receive(snap: Snap) { this.inbox.push(snap); }
+
+  /** Afterwards `game.world` is the predicted present, and its `events` are what the host has reported. */
+  tick(control: CarInput) {
+    const { game, truth } = this, world = game.world as World & ExpressWorld, events: unknown[] = [];
+    if (this.inbox.length) {
+      const old = structuredClone({ cars: world.cars as Pose[], traffic: this.traffic as Pose[] });
+      for (const snap of this.inbox) {
+        apply(truth, snap);
+        events.push(...snap.e);
+      }
+      const last = this.inbox.at(-1)!;
+      this.inbox = [];
+      this.others = last.i;
+      this.pending = this.pending.slice(Math.max(0, this.pending.length - (this.made - last.a[this.me])));
+      // The same object throughout, as the display takes a new one for a new game.
+      Object.assign(world, structuredClone(truth.world));
+      for (const k of this.pending) this.predict(k);
+      absorb(this.offsets.cars, old.cars, world.cars);
+      absorb(this.offsets.traffic, old.traffic, this.traffic);
+    }
+    if (this.pending.length < BLIND) {
+      const k = packInput(control);
+      this.pending.push(k);
+      this.made++;
+      this.predict(k);
+    }
+    if (this.made - this.sent >= INPUT_EVERY) {
+      this.send({ t: 'in', n: this.sent + 1, k: this.pending.slice(this.sent - this.made) });
+      this.sent = this.made;
+    }
+    world.events = events as never;
+    world.over = truth.world.over;
+    this.before = this.shown;
+    this.shown = { cars: shift(world.cars, this.offsets.cars), traffic: shift(this.traffic, this.offsets.traffic) };
+  }
+
+  private predict(k: number) {
+    const inputs = this.others.map((o, seat) => unpackInput(seat === this.me ? k : o));
+    step(this.game, inputs, true);
+  }
+}
+
+/** Remember how far each thing jumped, so that it can be drawn sliding there. Long jumps are real ones. */
+function absorb(offsets: Offset[], from: Pose[], to: Pose[]) {
+  offsets.forEach((o, i) => {
+    const a = from[i], b = to[i];
+    o.x += a.x - b.x;
+    o.z += a.z - b.z;
+    o.y += (a.y ?? 0) - (b.y ?? 0);
+    o.h += angleDiff(a.heading, b.heading);
+    if (Math.hypot(o.x, o.z) > 9) o.x = o.z = o.y = o.h = 0;
+  });
+}
+
+function shift<T extends Pose>(things: T[], offsets: Offset[]): T[] {
+  return things.map((t, i) => {
+    const o = offsets[i];
+    o.x *= 0.88; o.z *= 0.88; o.y *= 0.8; o.h *= 0.85;
+    const moved = { ...t, x: t.x + o.x, z: t.z + o.z, heading: t.heading + o.h };
+    if (t.y !== undefined) moved.y = t.y + o.y;
+    return moved;
+  });
+}

@@ -163,7 +163,7 @@ export class View {
     this.skids.clear();
     this.pitch = world.cars.map(() => 0);
     this.delivery?.reset();
-    this.express?.reset(customers);
+    this.express?.reset(customers, world.drivers.length);
   }
 
   /** `alpha` blends from the previous tick to the current one; `dt` is 0 while paused. */
@@ -176,15 +176,15 @@ export class View {
     this.host!.root.visible = mode === 'orbit';
     world.cars.forEach((car, i) => this.models[i].carry(car.load));
     const target = this.models[focus].root.position;
-    if ('traffic' in world) this.express?.update(before.traffic, world, alpha, this.time, dt, target, this.models[focus].height, this.yaw, mode === 'chase');
+    if ('traffic' in world) this.express?.update(focus, before.traffic, world, alpha, this.time, dt, target, this.models[focus].height, this.yaw, mode === 'chase');
     else this.delivery?.update(world, focus, this.time);
     this.smoke.update(dt);
 
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
     else this.chase(world.cars[focus], target, dt, this.models[focus].height);
 
-    this.models.forEach((m) => {
-      m.tag.sprite.visible = mode === 'chase' && !this.express;
+    this.models.forEach((m, i) => {
+      m.tag.sprite.visible = mode === 'chase' && (!this.express || i !== focus);
       m.tag.fit(this.camera);
     });
 
