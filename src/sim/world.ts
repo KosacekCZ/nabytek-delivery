@@ -1,5 +1,5 @@
 import { driveAi } from './ai.ts';
-import { collideCars, constrainToTrack, NO_INPUT, spawnCar, stepCar, type CarInput, type CarState } from './car.ts';
+import { collideCars, constrainToTrack, NO_INPUT, resetToTrack, spawnCar, stepCar, type CarInput, type CarState } from './car.ts';
 import { CAR_SPECS, COUNTDOWN_TICKS, DIFFICULTIES } from './config.ts';
 import { collect, deliver, type DeliveryEvent, type PickupState, type Sale } from './delivery.ts';
 import type { Track } from './track.ts';
@@ -60,7 +60,7 @@ export function stepWorld(world: World, inputs: (CarInput | undefined)[], track:
     return inputs[i] ?? NO_INPUT;
   });
   const before = world.cars.map((c) => c.progress);
-  world.cars.forEach((c, i) => stepCar(c, applied[i], CAR_SPECS[world.drivers[i].model], track));
+  world.cars.forEach((c, i) => stepCar(c, applied[i], CAR_SPECS[world.drivers[i].model], track.map.grip, () => resetToTrack(c, track)));
   for (let i = 0; i < world.cars.length; i++) {
     for (let j = i + 1; j < world.cars.length; j++) collideCars(world.cars[i], world.cars[j]);
   }

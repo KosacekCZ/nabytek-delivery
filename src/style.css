@@ -78,6 +78,41 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #tools { position: fixed; right: 20px; top: 16px; display: flex; gap: 8px; z-index: 1; }
 :is([data-mode=menu], [data-mode=results]) #tools button { background: rgb(255 255 255 / .9); color: var(--ink); }
 
+/* Express: free delivery against the clock */
+[data-game=race] [data-for=express], [data-game=express] :is([data-for=race], #wallet, #target, #cargo) { display: none !important; }
+[data-game=race] :is(.clock, .plan), [data-game=express] :is(.laps, .difficulty, .lap) { display: none; }
+.game, [data-game=express] .clock { grid-column: 1 / -1; }
+.game span { font-size: 16px; }
+.game legend { position: absolute; clip-path: inset(50%); }
+#purse { position: absolute; left: 24px; top: 16px; display: grid; }
+#cash { font-size: 44px; line-height: 1.05; white-space: nowrap; }
+#hud #purse small { font-size: 16px; }
+#shift { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; }
+#clock { font-size: 76px; line-height: .95; }
+#shift.low #clock { color: #ff6b5e; }
+#job { display: flex; align-items: center; gap: 12px; width: 440px; padding: 10px 14px; border-radius: var(--radius); background: var(--glass); text-shadow: none; line-height: 1.25; }
+#face img { display: block; width: 58px; height: 58px; border-radius: 12px; }
+#brief { flex: 1; min-width: 0; }
+#brief p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 15px; }
+#far { font-size: 22px; white-space: nowrap; }
+#hud #condition { display: block; font-size: 13px; color: #d0d5dd; }
+#bar { height: 8px; margin: 4px 0 3px; border-radius: 4px; background: rgb(255 255 255 / .2); overflow: hidden; }
+#patience { display: block; height: 100%; border-radius: 4px; background: #19c37d; }
+#patience.fair { background: #ffa726; } #patience.poor { background: #ff5a4d; }
+#pay { display: grid; justify-items: end; gap: 3px; }
+#goods { display: flex; gap: 3px; } #goods img { width: 34px; height: 34px; border-radius: 8px; background: var(--soft); object-fit: contain; }
+#hud #fee { font-size: 17px; white-space: nowrap; }
+#job.empty { text-align: center; width: 430px; } #job.empty :is(#bar, #pay, #face, #far) { display: none; } #job.empty p { justify-content: center; font-size: 17px; }
+#tips { position: absolute; right: 24px; top: 38%; list-style: none; padding: 0; display: grid; justify-items: end; gap: 6px; text-shadow: none; }
+#tips li { padding: 6px 14px; border-radius: 99px; background: var(--white); color: var(--navy); font-size: 17px; font-weight: 600; white-space: nowrap; animation: pop .25s ease-out, fade 2.6s forwards; }
+#tips li b { margin-left: 8px; } #tips .bad { background: var(--red); color: var(--white); }
+@keyframes fade { 80% { opacity: 1; } to { opacity: 0; } }
+[data-game=express] #map { width: 208px; }
+[data-game=express] #message { top: auto; bottom: 24px; max-width: calc(100vw - 540px); }
+[data-game=express] #message:not(.won) b { font-size: 20px; }
+.row path { fill: none; stroke: currentColor; stroke-width: 1.6px; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+#sales p { text-align: center; color: var(--muted); }
+
 /* Screens */
 body:not([data-mode=race], [data-mode=paused]) #hud, body:not([data-mode=race]) #pause { visibility: hidden; }
 /* White page edge around the rounded picture, like the shop's front page. */
@@ -191,6 +226,14 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
   .touch #map { top: 64px; right: 12px; width: 96px; }
   #map { width: 120px; } #dash { width: 160px; right: 16px; } #speed { font-size: 50px; }
 }
+@media (max-width: 760px) {
+  #purse { left: 12px; top: 10px; } #cash { font-size: 26px; } #hud #purse small { font-size: 13px; }
+  #shift { top: 66px; left: 12px; right: 122px; transform: none; justify-items: start; gap: 2px; } #clock { font-size: 50px; }
+  #job, #job.empty { width: 100%; padding: 8px 10px; gap: 8px; text-align: left; } #job.empty p { justify-content: start; font-size: 14px; } #face, #goods { display: none; }
+  #brief p { font-size: 13px; } #far { font-size: 17px; } #hud #condition { font-size: 11px; } #hud #fee { font-size: 14px; }
+  #tips { right: 12px; top: 285px; } #tips li { font-size: 14px; padding: 4px 10px; }
+  [data-game=express] #message { bottom: auto; top: 208px; max-width: calc(100vw - 24px); } [data-game=express] #map { width: 130px; } .touch[data-game=express] #map { width: 104px; }
+}
 @media (max-width: 760px) and (orientation: portrait) {
   [data-mode=menu]::after { content: none; }
   #menu { left: 0; top: auto; bottom: 0; width: 100%; max-height: 68vh; padding: 16px; border-radius: 20px 20px 0 0; }
@@ -206,6 +249,9 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
   #pads { padding: 12px; } #pads button { width: 62px; height: 62px; font-size: 14px; } #pads div { gap: 6px; }
 }
 @media (max-height: 520px) {
+  #purse { left: 14px; top: 8px; } #cash { font-size: 26px; } #hud #purse small { font-size: 13px; } #shift { top: 6px; gap: 2px; } #clock { font-size: 38px; }
+  #job, #job.empty { width: 330px; padding: 6px 10px; } #face { display: none; } #brief p, #job.empty p { font-size: 13px; } #far { font-size: 16px; } #hud #condition { font-size: 11px; } #goods img { width: 24px; height: 24px; } #hud #fee { font-size: 14px; }
+  [data-game=express] #message { top: auto; bottom: 12px; max-width: 46vw; } #tips { right: auto; left: 14px; top: 64px; justify-items: start; } #tips li { font-size: 13px; padding: 3px 10px; } .touch[data-game=express] #map { width: 100px; }
   #menu { left: 8px; top: 8px; bottom: 8px; width: 50vw; padding-block: 10px; } h1 { font-size: 24px; } .logo { height: 20px; margin-bottom: 4px; }
   #start { font-size: 15px; margin-top: 8px; padding-block: 4px; } .go::after { width: 38px; height: 38px; background-size: 20px; }
   #wallet { width: 200px; top: 8px; left: 14px; } #rank b { font-size: 34px; } #rank i { font-size: 14px; } #hud #money { font-size: 19px; margin-left: 10px; }

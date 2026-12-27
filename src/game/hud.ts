@@ -6,7 +6,7 @@ import type { Track } from '../sim/track.ts';
 import { roadOrder, standings, type World } from '../sim/world.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const SUFFIX = ['st', 'nd', 'rd', 'th'];
 const MESSAGE_TICKS = 3.2 * TICK_RATE, NOTE_TICKS = 2 * TICK_RATE;
 
@@ -17,16 +17,23 @@ export const deliveries = (n: number) => `${n} ${n === 1 ? 'dovážka' : n >= 2 
 const pieces = (n: number) => (n === 1 ? '1 piece' : `${n} pieces`);
 
 /** Set text only when it differs: update() runs every frame and layout is not free. */
-function text(id: string, value: string) {
+export function text(id: string, value: string) {
   const el = $(id);
   if (el.textContent !== value) el.textContent = value;
 }
 
-function el(tag: string, className = '', content = '') {
+export function el(tag: string, className = '', content = '') {
   const node = document.createElement(tag);
   node.className = className;
   node.textContent = content;
   return node;
+}
+
+/** Replay an element's entrance animation. */
+export function pop(node: HTMLElement) {
+  node.classList.remove('pop');
+  void node.offsetWidth;
+  node.classList.add('pop');
 }
 
 export class Hud {
@@ -192,7 +199,7 @@ export class Hud {
       const box = $('message');
       box.className = mine && load.length ? 'won' : '';
       box.hidden = false;
-      this.pop(box);
+      pop(box);
       this.messageEnds = world.tick + MESSAGE_TICKS;
     }
     if (world.tick >= this.messageEnds) $('message').hidden = true;
@@ -240,7 +247,7 @@ export class Hud {
     }
   }
 
-  countdown(world: World, sound: { tone(f: number, l: number, v?: number): void }) {
+  countdown(world: { raceTick: number }, sound: { tone(f: number, l: number, v?: number): void }) {
     const t = world.raceTick;
     if (t < 0 && t % TICK_RATE === 0) {
       $('count').textContent = String(-t / TICK_RATE);
@@ -250,19 +257,13 @@ export class Hud {
       sound.tone(880, 0.6, 0.4);
     } else if (t === 70) $('count').textContent = '';
     else return;
-    this.pop($('count'));
+    pop($('count'));
   }
 
   /** Big centre text. Clear it by passing an empty string. */
   announce(message: string) {
     $('count').textContent = message;
-    this.pop($('count'));
-  }
-
-  private pop(node: HTMLElement) {
-    node.classList.remove('pop');
-    void node.offsetWidth;
-    node.classList.add('pop');
+    pop($('count'));
   }
 
   /** `best` is the player's highest earnings on this map and lap count; `record` says it was set just now. */

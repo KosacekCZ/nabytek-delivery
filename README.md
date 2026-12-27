@@ -1,18 +1,26 @@
 # Nábytek delivery
 
-3D arcade delivery race through three cities against three AI vans. Three.js, TypeScript, Vite.
+3D arcade furniture delivery in three cities. Two modes: Race, against three AI vans, and Express, against the clock in
+an open city. Three.js, TypeScript, Vite.
 
     npm install
     npm run dev      # dev server
     npm test         # headless simulation tests
     npm run build    # dist/index.html, a single self-contained file
 
-## Rules
+## Race rules
 
 - Drive through furniture to load it. A full vehicle swaps its cheapest piece for a pricier one.
 - There are 5 checkpoints per lap, the last at the finish. Only the first player to reach each one sells, and sells
   everything on board. The others keep their load for the next checkpoint.
 - Most money wins. The race ends when the last checkpoint is sold.
+
+## Express rules
+
+- Stop in a coloured ring to load an order, then follow the arrow to the customer before they cancel.
+- The fee starts at 600 Kč and grows with distance, pieces and value. Fast deliveries pay up to 1.5 times as much.
+- With an order on board, close calls, drifts and jumps earn tips, more for each one in a row. Hard knocks cut the fee.
+- The shift is 3 or 5 minutes, or open-ended with each delivery adding time.
 
 ## Layout
 
@@ -27,7 +35,9 @@
 - Products, prices and weights: `src/sim/catalog.ts`. Their models: `src/render/furniture.ts`, same order.
 - Delivery rules: `src/sim/delivery.ts`, with `CHECKPOINTS` and `PICKUP` in `src/sim/config.ts`.
 - Car handling, capacity and AI difficulty: `src/sim/config.ts`. Car bodies: `src/render/carModel.ts`, same ids.
-- Maps: street corners in `src/sim/maps.ts`, colours in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`.
+- Express rules and balance: `EXPRESS` in `src/sim/express.ts`. Streets, ramps and stops: `src/sim/city.ts`, generated
+  from the map id. Traffic: `src/sim/traffic.ts`. Drawing: `src/render/openCity.ts` (static) and `expressView.ts` (moving).
+- Race maps: street corners in `src/sim/maps.ts`, colours in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`.
 
 `npm test` checks that every map is drivable, the cars stay within 4% of each other, and each difficulty feels different.
 

@@ -62,7 +62,7 @@ function facadeTextures(style: Theme['buildings']['window']) {
 }
 
 /** Collects geometry by map square, so what is off screen or far away can be skipped. */
-class Chunks {
+export class Chunks {
   private walls = new Map<string, THREE.BufferGeometry[]>();
   private solids = new Map<string, THREE.BufferGeometry[]>();
   private static add(to: Map<string, THREE.BufferGeometry[]>, m: THREE.Matrix4, geos: THREE.BufferGeometry[]) {
@@ -112,14 +112,16 @@ function gable(w: number, d: number, h: number, y: number, color: number) {
   return tint(new THREE.ExtrudeGeometry(shape, { depth: x * 2, bevelEnabled: false }).translate(0, 0, -x).rotateY(Math.PI / 2).translate(0, y, 0), color);
 }
 
-export function buildCity(site: Site) {
-  const { scene, track, theme, distance, bounds: b } = site, r = random(track.map.id.length * 31 + 5), chunks = new Chunks();
-  const { walls, roofs, pitched, floors: [low, high] } = theme.buildings;
+type House = (x: number, z: number, turn: number, w: number, d: number, floors: number, street: boolean) => void;
+
+/** Returns a function that adds a house to `chunks`. */
+export function houseBuilder({ track, theme }: Site, chunks: Chunks, r: () => number): House {
+  const { walls, roofs, pitched } = theme.buildings;
   const pick = <T,>(list: T[]) => list[Math.floor(r() * list.length)];
   const place = (x: number, z: number, turn: number) =>
     new THREE.Matrix4().makeRotationY(turn).setPosition(x, track.height(x, z) - 0.2, z);
 
-  const house = (x: number, z: number, turn: number, w: number, d: number, floors: number, street: boolean) => {
+  return (x, z, turn, w, d, floors, street) => {
     const m = place(x, z, turn), color = pick(walls), h = floors * FLOOR, base = street ? 0.9 : 0, top = base + h;
     chunks.facade(m, w, d, floors, base, color);
     const parts: THREE.BufferGeometry[] = [];
@@ -140,6 +142,11 @@ export function buildCity(site: Site) {
     }
     chunks.solid(m, parts);
   };
+}
+
+export function buildCity(site: Site) {
+  const { scene, track, theme, distance } = site, r = random(track.map.id.length * 31 + 5), chunks = new Chunks();
+  const [low, high] = theme.buildings.floors, house = houseBuilder(site, chunks, r);
 
   // Terraces along both sides of the street
   const free = (x: number, z: number, turn: number, w: number, d: number) => {
@@ -157,18 +164,7 @@ export function buildCity(site: Site) {
     }
   }
 
-  // Blocks behind them, and trees in the parks
-  const trees: { x: number; z: number; size: number }[] = [], reach = 135;
-  for (let x = b.x0 - reach; x < b.x1 + reach; x += 27) for (let z = b.z0 - reach; z < b.z1 + reach; z += 27) {
-    const px = x + r() * 5, pz = z + r() * 5, dist = distance(px, pz);
-    if (dist < 44 || dist > reach) continue;
-    if (parkiness(px, pz, dist) > 0.25) {
-      for (let i = 0; i < 5; i++) trees.push({ x: px + (r() - 0.5) * 24, z: pz + (r() - 0.5) * 24, size: 1 + r() * 0.8 });
-    } else {
-      const tall = low + 1 + Math.floor(r() * (high - low + 2)) + (dist > 85 ? 2 : 0);
-      house(px, pz, r() < 0.5 ? 0 : Math.PI / 2, 15 + r() * 7, 14 + r() * 5, tall, false);
-    }
-  }
+  const trees = buildBlocks(site, house, r);
   chunks.build(scene, theme);
 
   // Street trees and lamps on the pavement
@@ -178,11 +174,30 @@ export function buildCity(site: Site) {
   }
   plantTrees(site, trees);
   lightStreets(site);
-  const landmarks = { praha, brno, ostrava }[track.map.id]!(site);
-  return landmarks;
+  return buildLandmarks(site);
 }
 
-function instanced(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, at: THREE.Matrix4[], shadow = true) {
+export const buildLandmarks = (site: Site) => ({ praha, brno, ostrava })[site.track.map.id]!(site);
+
+export interface Tree { x: number; z: number; size: number }
+
+/** Blocks behind the terraces. Returns the trees of the parks between them. */
+export function buildBlocks({ theme, distance, bounds: b }: Site, house: House, r: () => number, free: (x: number, z: number) => boolean = () => true) {
+  const [low, high] = theme.buildings.floors, trees: Tree[] = [], reach = 135;
+  for (let x = b.x0 - reach; x < b.x1 + reach; x += 27) for (let z = b.z0 - reach; z < b.z1 + reach; z += 27) {
+    const px = x + r() * 5, pz = z + r() * 5, dist = distance(px, pz);
+    if (dist < 44 || dist > reach || !free(px, pz)) continue;
+    if (parkiness(px, pz, dist) > 0.25) {
+      for (let i = 0; i < 5; i++) trees.push({ x: px + (r() - 0.5) * 24, z: pz + (r() - 0.5) * 24, size: 1 + r() * 0.8 });
+    } else {
+      const tall = low + 1 + Math.floor(r() * (high - low + 2)) + (dist > 85 ? 2 : 0);
+      house(px, pz, r() < 0.5 ? 0 : Math.PI / 2, 15 + r() * 7, 14 + r() * 5, tall, false);
+    }
+  }
+  return trees;
+}
+
+export function instanced(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, at: THREE.Matrix4[], shadow = true) {
   // Split by area for culling, like the buildings.
   const cells = new Map<string, THREE.Matrix4[]>();
   for (const m of at) {
@@ -198,7 +213,7 @@ function instanced(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Mat
   }
 }
 
-function plantTrees({ scene, track, theme }: Site, trees: { x: number; z: number; size: number }[]) {
+export function plantTrees({ scene, track, theme }: Site, trees: Tree[]) {
   const leaf = new THREE.Color(theme.park), dark = leaf.clone().multiplyScalar(0.72).getHex(), light = leaf.clone().multiplyScalar(1.12).getHex();
   const geo = merge([
     tint(new THREE.CylinderGeometry(0.18, 0.28, 3, 6).translate(0, 1.4, 0), 0x6d4f36),
@@ -217,6 +232,11 @@ function lightStreets({ scene, track, theme, distance }: Site) {
     if (distance(p.x, p.z) < 12) continue;
     poles.push(new THREE.Matrix4().makeRotationY(p.heading + (side > 0 ? Math.PI : 0)).setPosition(p.x, track.height(p.x, p.z), p.z));
   }
+  buildLamps(scene, theme, poles);
+}
+
+/** Street lamps with the arm towards local +x. */
+export function buildLamps(scene: THREE.Scene, theme: Theme, poles: THREE.Matrix4[]) {
   // Arm reaches over the road, towards local +x
   instanced(scene, merge([
     tint(new THREE.CylinderGeometry(0.08, 0.13, 7, 7).translate(0, 3.4, 0), 0x3b4148), box(2.4, 0.1, 0.1, 1.1, 6.9, 0, 0x3b4148), box(0.8, 0.14, 0.32, 2.2, 6.86, 0, 0x2a2e33),

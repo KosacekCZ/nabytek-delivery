@@ -43,15 +43,21 @@ export interface CarState {
   dodge: number;
 }
 
-export function spawnCar(track: Track, s: number, d: number): CarState {
-  const p = track.pose(s, d);
-  const wrapped = track.wrap(s);
+/** What a collision needs to know. */
+export type Body = Pick<CarState, 'x' | 'z' | 'heading' | 'vx' | 'vz' | 'impact'>;
+
+/** A car standing still, away from any track. */
+export function spawnState(x: number, z: number, heading: number): CarState {
   return {
-    x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, boost: 0.35,
-    boosting: false, drifting: false, offroad: false, slip: 0, impact: 0,
-    index: Math.round(wrapped / track.step) % track.samples.length, s: wrapped, d,
-    progress: s, passed: 0, load: [], unloading: 0, money: 0, sold: 0, wins: 0, stuckTicks: 0, resetCooldown: 0, dodge: 0,
+    x, z, heading, vx: 0, vz: 0, steer: 0, boost: 0.35,
+    boosting: false, drifting: false, offroad: false, slip: 0, impact: 0, index: 0, s: 0, d: 0,
+    progress: 0, passed: 0, load: [], unloading: 0, money: 0, sold: 0, wins: 0, stuckTicks: 0, resetCooldown: 0, dodge: 0,
   };
+}
+
+export function spawnCar(track: Track, s: number, d: number): CarState {
+  const p = track.pose(s, d), wrapped = track.wrap(s);
+  return { ...spawnState(p.x, p.z, p.heading), index: Math.round(wrapped / track.step) % track.samples.length, s: wrapped, d, progress: s };
 }
 
 export function forwardSpeed(c: CarState) {
@@ -64,11 +70,12 @@ export function maxYawRate(speed: number, drift: boolean, grip: number) {
   return Math.min(CAR.maxYaw, v / CAR.minRadius, (CAR.latGrip * grip) / Math.max(v, 1)) * (drift ? CAR.driftYaw : 1);
 }
 
-export function stepCar(c: CarState, input: CarInput, spec: CarSpec, track: Track) {
-  const grip = spec.grip * track.map.grip;
+/** `surface` is the share of dry-road grip. `reset` puts the car back on the road. */
+export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: number, reset: () => void) {
+  const grip = spec.grip * surface;
   c.impact = 0;
   if (c.resetCooldown > 0) c.resetCooldown--;
-  if (input.reset && c.resetCooldown === 0) resetToTrack(c, track);
+  if (input.reset && c.resetCooldown === 0) reset();
 
   let fx = Math.sin(c.heading), fz = Math.cos(c.heading);
   let vf = c.vx * fx + c.vz * fz;
@@ -109,7 +116,7 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, track: Trac
   vf = wx * fx + wz * fz;
   vl = wx * fz - wz * fx;
   const before = vl * vl;
-  vl *= Math.exp(-(c.drifting ? CAR.driftGripRate : CAR.gripRate) * track.map.grip * DT);
+  vl *= Math.exp(-(c.drifting ? CAR.driftGripRate : CAR.gripRate) * surface * DT);
   if (c.drifting) vf = Math.sqrt(vf * vf + CAR.driftKeep * (before - vl * vl));
   c.slip = vl;
 
@@ -155,8 +162,8 @@ export function resetToTrack(c: CarState, track: Track) {
   Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90 });
 }
 
-/** Two circles per car, equal masses. */
-export function collideCars(a: CarState, b: CarState) {
+/** Two circles per car. `pushA` and `pushB` scale how much each is thrown; 1 and 1 are equal masses. */
+export function collideCars(a: Body, b: Body, pushA = 1, pushB = 1) {
   if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36) return;
   const r = CAR.halfWidth, off = CAR.halfLength - r;
   for (const i of [-off, off]) for (const j of [-off, off]) {
@@ -171,8 +178,8 @@ export function collideCars(a: CarState, b: CarState) {
     const rel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
     if (rel <= 0) continue;
     const impulse = rel * 0.65;
-    a.vx -= nx * impulse; a.vz -= nz * impulse;
-    b.vx += nx * impulse; b.vz += nz * impulse;
+    a.vx -= nx * impulse * pushA; a.vz -= nz * impulse * pushA;
+    b.vx += nx * impulse * pushB; b.vz += nz * impulse * pushB;
     a.impact = Math.max(a.impact, rel);
     b.impact = Math.max(b.impact, rel);
   }

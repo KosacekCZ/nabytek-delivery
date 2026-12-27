@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { angleDiff, forwardSpeed, type CarState } from '../sim/car.ts';
 import { CAR_SPECS } from '../sim/config.ts';
 import type { Track } from '../sim/track.ts';
+import { City } from '../sim/city.ts';
+import type { ExpressCar, ExpressWorld } from '../sim/express.ts';
+import type { TrafficCar } from '../sim/traffic.ts';
 import type { World } from '../sim/world.ts';
 import { CarModel } from './carModel.ts';
 import { Character } from './character.ts';
@@ -9,11 +12,16 @@ import { DeliveryView } from './deliveryView.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { SkidMarks, Smoke } from './effects.ts';
 import { buildEnvironment } from './environment.ts';
+import { ExpressView } from './expressView.ts';
+import { buildOpenCity } from './openCity.ts';
 import { THEMES } from './themes.ts';
 
 const SMOKE = new THREE.Color(0xeef1f4);
 
-/** Draws a World. Reads simulation state and never writes to it. */
+/** What the last tick started from, for blending between ticks. */
+export interface Before { cars: CarState[]; traffic: TrafficCar[] }
+
+/** Draws a World or an ExpressWorld. Reads simulation state and never writes to it. */
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1800);
@@ -28,14 +36,18 @@ export class View {
   private lastSpeed: number[] = [];
   private smoke!: Smoke;
   private skids!: SkidMarks;
-  private delivery!: DeliveryView;
+  /** The one that belongs to the loaded level is set. */
+  private delivery?: DeliveryView;
+  private express?: ExpressView;
   private animateScenery!: (t: number) => void;
   private yaw = 0;
   private shake = 0;
   private time = 0;
   private slowFrames = 0;
   private ratio = Math.min(devicePixelRatio, 2);
-  private track!: Track;
+  private level!: Track | City;
+  /** Smoothed nose-up angle per car, for jumps. */
+  private pitch: number[] = [];
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -77,12 +89,12 @@ export class View {
     return urls;
   }
 
-  /** Swap in the scenery for a track. */
-  load(track: Track) {
-    if (this.track === track) return;
+  /** Swap in the scenery for a race track or an open city. */
+  load(level: Track | City) {
+    if (this.level === level) return;
     if (this.scene) this.unload();
-    this.track = track;
-    const theme = THEMES[track.map.id];
+    this.level = level;
+    const theme = THEMES[level.map.id];
     this.scene = new THREE.Scene();
     this.dust.set(theme.dust);
     this.sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
@@ -94,10 +106,11 @@ export class View {
     cam.left = cam.bottom = -70;
     cam.right = cam.top = 70;
     cam.near = 1; cam.far = 340;
-    this.animateScenery = buildEnvironment(this.scene, track, this.renderer.capabilities.getMaxAnisotropy());
+    this.animateScenery = level instanceof City ? buildOpenCity(this.scene, level) : buildEnvironment(this.scene, level, this.renderer.capabilities.getMaxAnisotropy());
     this.smoke = new Smoke(this.scene);
     this.skids = new SkidMarks(this.scene);
-    this.delivery = new DeliveryView(this.scene, track);
+    this.delivery = level instanceof City ? undefined : new DeliveryView(this.scene, level);
+    this.express = level instanceof City ? new ExpressView(this.scene, level) : undefined;
   }
 
   private unload() {
@@ -122,8 +135,8 @@ export class View {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Call when a new race starts. */
-  reset(world: World, focus: number) {
+  /** Call when a new race or shift starts. `customers` are the looks of the people who order. */
+  reset(world: World | ExpressWorld, focus: number, customers: string[] = []) {
     for (const m of this.models) m.dispose();
     this.models = world.drivers.map((d) => new CarModel(CAR_SPECS[d.model].id, d.color, d.look, d.name.replace(' (you)', '')));
     this.models.forEach((m) => this.scene.add(m.root));
@@ -135,32 +148,35 @@ export class View {
     this.shake = 0;
     this.smoke.clear();
     this.skids.clear();
-    this.delivery.reset();
+    this.pitch = world.cars.map(() => 0);
+    this.delivery?.reset();
+    this.express?.reset(customers);
   }
 
   /** `alpha` blends from the previous tick to the current one; `dt` is 0 while paused. */
-  render(prev: CarState[], world: World, alpha: number, dt: number, focus: number, mode: 'orbit' | 'chase') {
+  render(before: Before, world: World | ExpressWorld, alpha: number, dt: number, focus: number, mode: 'orbit' | 'chase') {
     this.time += dt;
     this.animateScenery(this.time);
-    world.cars.forEach((car, i) => this.placeCar(i, prev[i], car, alpha, dt));
+    world.cars.forEach((car, i) => this.placeCar(i, before.cars[i], car, alpha, dt));
     this.models.forEach((m, i) => { m.root.visible = mode === 'chase' || i === focus; });
     this.models[focus].driver.root.visible = mode === 'chase';
     this.host!.root.visible = mode === 'orbit';
     world.cars.forEach((car, i) => this.models[i].carry(car.load));
-    this.delivery.update(world, focus, this.time);
+    const target = this.models[focus].root.position;
+    if ('traffic' in world) this.express?.update(before.traffic, world, alpha, this.time, dt, target, this.models[focus].height, this.yaw, mode === 'chase');
+    else this.delivery?.update(world, focus, this.time);
     this.smoke.update(dt);
 
-    const target = this.models[focus].root.position;
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
     else this.chase(world.cars[focus], target, dt, this.models[focus].height);
 
     this.models.forEach((m) => {
-      m.tag.sprite.visible = mode === 'chase';
+      m.tag.sprite.visible = mode === 'chase' && !this.express;
       m.tag.fit(this.camera);
     });
 
     this.sun.target.position.copy(target);
-    this.sun.position.set(...THEMES[this.track.map.id].sun.dir).normalize().multiplyScalar(155).add(target);
+    this.sun.position.set(...THEMES[this.level.map.id].sun.dir).normalize().multiplyScalar(155).add(target);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -176,13 +192,21 @@ export class View {
 
   private placeCar(i: number, a: CarState, b: CarState, alpha: number, dt: number) {
     const m = this.models[i], mix = (p: number, q: number) => p + (q - p) * alpha;
-    const ground = (gx: number, gz: number) => this.track.height(gx, gz);
+    const ground = (gx: number, gz: number) => this.level.height(gx, gz);
     const x = mix(a.x, b.x), z = mix(a.z, b.z), heading = a.heading + angleDiff(b.heading, a.heading) * alpha;
-    const fx = Math.sin(heading), fz = Math.cos(heading), y = ground(x, z) + 0.03;
+    const fx = Math.sin(heading), fz = Math.cos(heading), air = 'air' in b, flat = air ? 0.07 : 0.03;
+    const y = (air ? mix((a as ExpressCar).y, (b as ExpressCar).y) : ground(x, z)) + flat;
     const front = ground(x + fx * 1.3, z + fz * 1.3), back = ground(x - fx * 1.3, z - fz * 1.3);
     const left = ground(x + fz * 0.9, z - fx * 0.9), right = ground(x - fz * 0.9, z + fx * 0.9);
     m.root.position.set(x, y, z);
-    m.root.rotation.set(-Math.atan2(front - back, 2.6), heading, Math.atan2(left - right, 1.8), 'YXZ');
+    let nose = Math.atan2(front - back, 2.6);
+    if (air) {
+      // In the open city the ground can drop away: follow the climb rate, and ease into it.
+      const { vx, vz, vy } = b as ExpressCar, speed = Math.hypot(vx, vz);
+      const climb = speed > 4 ? Math.max(-0.3, Math.min(0.3, Math.atan2(vy, speed) * Math.sign(forwardSpeed(b)))) : nose;
+      nose = this.pitch[i] += (climb - this.pitch[i]) * (1 - Math.exp(-12 * dt));
+    }
+    m.root.rotation.set(-nose, heading, Math.atan2(left - right, 1.8), 'YXZ');
     if (dt === 0) return;
 
     const v = forwardSpeed(b), accel = (v - this.lastSpeed[i]) / dt;
@@ -190,7 +214,7 @@ export class View {
     const grip = Math.min(1, Math.abs(v) / 20);
     m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting);
 
-    const sliding = Math.abs(b.slip) > 5 && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6;
+    const flying = air && (b as ExpressCar).air > 0, sliding = !flying && Math.abs(b.slip) > 5 && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6;
     for (const side of [0.9, -0.9]) {
       const wx = x - fx * 1.3 + fz * side, wz = z - fz * 1.3 - fx * side, wy = ground(wx, wz);
       if (sliding && !b.offroad) this.skids.mark(`${i}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
@@ -210,7 +234,7 @@ export class View {
     const back = (portrait ? 9 : 6.8) + speed * 0.018, up = (portrait ? 3 : 1.9) + roof;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const x = target.x - fx * back, z = target.z - fz * back;
-    this.camera.position.set(x, Math.max(target.y + up, this.track.height(x, z) + 1.4), z);
+    this.camera.position.set(x, Math.max(target.y + up, this.level.height(x, z) + 1.4), z);
     this.shake = Math.max(this.shake * Math.exp(-7 * dt), this.calm ? 0 : Math.min(0.5, car.impact * 0.03));
     if (dt > 0) {
       this.camera.position.x += (Math.random() - 0.5) * this.shake;
@@ -229,7 +253,7 @@ export class View {
     const host = this.host!, hx = Math.sin(car.heading), hz = Math.cos(car.heading), side = 1.2, ahead = 2.9;
     const x = target.x + hx * ahead + hz * side, z = target.z + hz * ahead - hx * side;
     const bounce = this.calm ? 0 : Math.abs(Math.sin(this.time * 2.4)) * 0.035;
-    host.root.position.set(x, this.track.height(x, z) + 0.03 + Character.NECK_HEIGHT + bounce, z);
+    host.root.position.set(x, this.level.height(x, z) + 0.03 + Character.NECK_HEIGHT + bounce, z);
     host.root.rotation.y = car.heading + 0.8;
     host.head.rotation.z = this.calm ? 0 : Math.sin(this.time * 1.2) * 0.07;
 

@@ -1,14 +1,17 @@
 import './style.css';
 import { Sound } from './game/audio.ts';
+import { ExpressHud } from './game/expressHud.ts';
 import { $, Hud } from './game/hud.ts';
 import { LocalInput } from './game/input.ts';
 import { COLORS, OptionsForm } from './game/options.ts';
 import { PEOPLE } from './game/people.ts';
-import { bestEarnings, saveEarnings } from './game/records.ts';
-import { View } from './render/view.ts';
+import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
+import { View, type Before } from './render/view.ts';
 import { driveAi } from './sim/ai.ts';
-import type { CarInput, CarState } from './sim/car.ts';
+import type { CarInput } from './sim/car.ts';
+import { City } from './sim/city.ts';
 import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
+import { createExpress, driveCourier, earned, stepExpress, type ExpressWorld } from './sim/express.ts';
 import { MAPS } from './sim/maps.ts';
 import { Track } from './sim/track.ts';
 import { createWorld, standings, stepWorld, type Driver, type World } from './sim/world.ts';
@@ -19,7 +22,9 @@ const ME = RIVAL_COLORS.length; // The player starts at the back of the grid.
 type Mode = 'menu' | 'race' | 'paused' | 'results';
 let mode: Mode = 'menu';
 let world: World;
-let prev: CarState[];
+/** The shift being driven in the Express mode, or null in a race. */
+let shift: ExpressWorld | null = null;
+let prev: Before;
 let accumulator = 0;
 let resultsAt = 0;
 let clearTextAt = 0;
@@ -30,10 +35,13 @@ let record = false;
 await Promise.race([document.fonts.load('700 40px Inter', 'NÁBYTEKÍVŽ').catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
 
 const tracks = MAPS.map((m) => new Track(m));
+const cities = MAPS.map((m) => new City(m));
 let track = tracks[0];
+let city = cities[0];
 const input = new LocalInput($('pads'));
 const sound = new Sound();
 let hud: Hud;
+let expressHud: ExpressHud;
 let view: View;
 try {
   view = new View($<HTMLCanvasElement>('stage'));
@@ -58,6 +66,8 @@ function measureMenu() {
   view.menuInset = stacked ? { left: 0, bottom: innerHeight - r.top } : { left: r.right, bottom: 0 };
 }
 
+const snapshot = (): Before => ({ cars: structuredClone((shift ?? world).cars), traffic: shift ? structuredClone(shift.traffic) : [] });
+
 /** The player's choices, plus three of the other people in other cars and colours. */
 function buildDrivers(): Driver[] {
   const { driver, car, color } = form.value, mine = CAR_SPECS.findIndex((c) => c.id === car);
@@ -72,11 +82,31 @@ function buildDrivers(): Driver[] {
   return [...rivals, { kind: 'human', name: `${me.name} (you)`, look: me.look, color, model: mine, skill: 0 }];
 }
 
+/** Set up whichever mode is chosen. */
+function newGame() {
+  if (form.value.game === 'express') newShift();
+  else newWorld();
+}
+
+/** The colleagues who are not driving are the customers. */
+function newShift() {
+  const { map, clock, driver } = form.value, me = PEOPLE.find((p) => p.id === driver)!, others = PEOPLE.filter((p) => p !== me);
+  city = cities.find((c) => c.map.id === map)!;
+  shift = createExpress(city, { ...buildDrivers()[ME], name: me.name }, clock, Math.floor(Math.random() * 1e6));
+  prev = snapshot();
+  accumulator = resultsAt = clearTextAt = 0;
+  view.load(city);
+  view.reset(shift, 0, others.map((p) => p.look));
+  expressHud.begin(shift, city, others.map((p) => ({ name: p.name, face: portraits[PEOPLE.indexOf(p)] })));
+  $('count').textContent = '';
+}
+
 function newWorld() {
+  shift = null;
   const { map, laps, difficulty } = form.value;
   track = tracks.find((t) => t.map.id === map)!;
   world = createWorld(track, buildDrivers(), laps, DIFFICULTIES.findIndex((d) => d.id === difficulty));
-  prev = structuredClone(world.cars);
+  prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
   best = bestEarnings(map, laps);
   record = false;
@@ -89,14 +119,46 @@ function newWorld() {
 
 function startRace() {
   sound.start();
-  newWorld();
+  newGame();
   input.clear();
   setMode('race');
-  hud.countdown(world, sound);
+  hud.countdown(shift ?? world, sound);
+}
+
+function tickShift(s: ExpressWorld, control: CarInput) {
+  prev = snapshot();
+  const wasOver = s.over, before = s.clock;
+  stepExpress(s, control, city);
+  hud.countdown(s, sound);
+  const car = s.cars[0];
+  if (car.impact > 3 && mode === 'race') sound.hit(car.impact);
+  for (const e of s.events) {
+    if (e.type === 'load') sound.pickup(e.order.load.length + 2);
+    else if (e.type === 'deliver') sound.sale(true);
+    else if (e.type === 'cancel') sound.tone(196, 0.5, 0.3);
+    else if (e.type === 'tip') sound.tip(e.combo);
+    else if (e.type === 'land') sound.hit(7);
+    else if (e.type === 'smash') sound.hit(5);
+  }
+  expressHud.react(s);
+  // The last ten seconds tick.
+  if (!s.over && s.clock < 600 && Math.ceil(before / 60) !== Math.ceil(s.clock / 60)) sound.tone(s.clock < 240 ? 988 : 740, 0.09, 0.25);
+  if (s.over && !wasOver) {
+    hud.announce('Time!');
+    sound.fanfare(s.deliveries.length > 2);
+    resultsAt = s.tick + 130;
+  }
+  if (resultsAt && s.tick === resultsAt) {
+    $('count').textContent = '';
+    const { name, color } = s.drivers[0], { top, rank } = saveShift(s.settings.map, s.settings.clock, { name, color, money: earned(s) });
+    expressHud.results(s, top, rank);
+    setMode('results');
+  }
 }
 
 function tick(control: CarInput) {
-  prev = structuredClone(world.cars);
+  if (shift) return tickShift(shift, control);
+  prev = snapshot();
   const before = world.cars[ME].passed, wasOver = world.over;
   stepWorld(world, world.drivers.map((_, i) => (i === ME ? control : undefined)), track);
   hud.countdown(world, sound);
@@ -136,6 +198,12 @@ function finishRace() {
   resultsAt = world.tick + 130;
 }
 
+function showHud() {
+  if (shift) return expressHud.update(shift);
+  hud.update(world, ME, track);
+  if (mode === 'results') hud.results(world, ME, best, record);
+}
+
 function frame(elapsed: number) {
   const live = mode === 'race' || mode === 'results';
   const control = input.read();
@@ -145,15 +213,15 @@ function frame(elapsed: number) {
       accumulator -= DT;
       tick(control);
     }
-    hud.update(world, ME, track);
-    if (mode === 'results') hud.results(world, ME, best, record);
+    showHud();
   }
-  sound.update(world.cars[ME], control.throttle, live && document.visibilityState === 'visible');
-  view.render(prev, world, accumulator / DT, mode === 'paused' ? 0 : Math.min(elapsed, 0.1), ME, mode === 'menu' ? 'orbit' : 'chase');
+  const shown = shift ?? world, me = shift ? 0 : ME;
+  sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible');
+  view.render(prev, shown, accumulator / DT, mode === 'paused' ? 0 : Math.min(elapsed, 0.1), me, mode === 'menu' ? 'orbit' : 'chase');
 }
 
 $<HTMLFormElement>('menu').onsubmit = (e) => { e.preventDefault(); startRace(); };
-for (const id of ['setup', 'quit']) $(id).onclick = () => { newWorld(); setMode('menu'); };
+for (const id of ['setup', 'quit']) $(id).onclick = () => { newGame(); setMode('menu'); };
 addEventListener('resize', measureMenu);
 $('again').onclick = startRace;
 $('restart').onclick = startRace;
@@ -181,9 +249,11 @@ addEventListener('pointerdown', (e) => {
   document.body.classList.add('touch');
 }, true);
 
-hud = new Hud(view.productIcons());
-const form = new OptionsForm($('options'), tracks, view.portraits(PEOPLE.map((p) => p.look)), newWorld);
-newWorld();
+const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => p.look));
+hud = new Hud(icons);
+expressHud = new ExpressHud(icons);
+const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); measureMenu(); });
+newGame();
 setMode('menu');
 $('loading').remove();
 
@@ -191,11 +261,10 @@ if (import.meta.env.DEV) {
   // Test hook: advance without a draw loop, optionally on autopilot.
   Object.assign(window, {
     game: {
-      get world() { return world; }, get mode() { return mode; }, frame, startRace, view,
+      get world() { return world; }, get shift() { return shift; }, get city() { return city; }, get mode() { return mode; }, frame, startRace, view,
       run(ticks: number, auto = true, extra: Partial<CarInput> = {}) {
-        for (let i = 0; i < ticks; i++) tick({ ...(auto ? driveAi(world, ME, track, { grip: 0.92, speed: 1, reaction: 10, greed: 1 }) : input.read()), ...extra });
-        hud.update(world, ME, track);
-        if (mode === 'results') hud.results(world, ME, best, record);
+        for (let i = 0; i < ticks; i++) tick({ ...(auto ? shift ? driveCourier(shift, city) : driveAi(world, ME, track, { grip: 0.92, speed: 1, reaction: 10, greed: 1 }) : input.read()), ...extra });
+        showHud();
       },
     },
   });

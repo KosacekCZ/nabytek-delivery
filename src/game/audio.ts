@@ -95,6 +95,11 @@ export class Sound {
     this.tone(780 + count * 105, 0.16, 0.22, 'triangle', 0.07);
   }
 
+  /** A blip for a trick, higher for each one in a row. */
+  tip(combo: number) {
+    this.tone(620 + combo * 110, 0.14, 0.24);
+  }
+
   /** Cash register, or a flat note for arriving empty. */
   sale(paid: boolean) {
     if (paid) [1319, 1760, 2093].forEach((f, i) => this.tone(f, 0.4, 0.26, 'triangle', i * 0.09));

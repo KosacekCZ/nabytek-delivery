@@ -1,0 +1,212 @@
+import { forwardSpeed } from '../sim/car.ts';
+import { CATALOG } from '../sim/catalog.ts';
+import type { City } from '../sim/city.ts';
+import { TICK_RATE } from '../sim/config.ts';
+import { earned, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
+import { TARGET_COLOR, TIER_COLORS } from '../render/expressView.ts';
+import { $, el, formatMoney, hex, pop, text } from './hud.ts';
+import type { Shift } from './records.ts';
+
+const STUNTS: Record<Stunt, string> = { close: 'Close call', drift: 'Drift', air: 'Big air', smash: 'Smash' };
+/** Titles by earnings. */
+const TITLES: [from: number, title: string][] = [
+  [40000, 'Legend of Nábytek'], [28000, 'Express king'], [18000, 'Master mover'], [10000, 'Trusted courier'], [4000, 'Apprentice courier'], [0, 'Lost with a wardrobe'],
+];
+const clockText = (ticks: number) => {
+  const s = Math.max(0, Math.ceil(ticks / TICK_RATE));
+  return s >= 100 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s);
+};
+
+/** On-screen display and results of the Express mode. */
+export class ExpressHud {
+  private map = $<HTMLCanvasElement>('map');
+  private city!: City;
+  private streets!: Path2D;
+  private toMap!: (x: number, z: number) => [number, number];
+  private money = 0;
+  private messageEnds = 0;
+  private built = '';
+  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /** `icons` holds one picture per CATALOG entry; `faces` one per customer, set for each shift. */
+  constructor(private icons: string[]) {}
+  private customers: { name: string; face: string }[] = [];
+
+  begin(world: ExpressWorld, city: City, customers: { name: string; face: string }[]) {
+    this.city = city;
+    this.customers = customers;
+    this.money = this.messageEnds = 0;
+    this.built = '';
+    $('message').hidden = $('wrong').hidden = true;
+    $('tips').replaceChildren();
+    text('boostnote', 'Boost');
+    const size = 208, pad = 12, xs = city.nodes.map((p) => p.x), zs = city.nodes.map((p) => p.z);
+    const x0 = Math.min(...xs), z0 = Math.min(...zs), k = (size - pad * 2) / (Math.max(...xs) - x0), h = (Math.max(...zs) - z0) * k + pad * 2;
+    this.toMap = (x, z) => [pad + (x - x0) * k, pad + (z - z0) * k];
+    this.map.width = size * 2;
+    this.map.height = Math.ceil(h) * 2;
+    this.map.getContext('2d')!.scale(2, 2);
+    this.streets = new Path2D();
+    for (const { a, b } of city.streets) {
+      this.streets.moveTo(...this.toMap(city.nodes[a].x, city.nodes[a].z));
+      this.streets.lineTo(...this.toMap(city.nodes[b].x, city.nodes[b].z));
+    }
+    this.update(world);
+  }
+
+  /** Call after each tick, to show what happened in it. */
+  react(world: ExpressWorld) {
+    for (const e of world.events) {
+      if (e.type === 'tip') this.feed(`${STUNTS[e.stunt]} +${formatMoney(e.value)}`, e.combo > 1 ? `×${e.combo}` : '');
+      else if (e.type === 'knock') this.feed('Scratched the furniture', '−10%', 'bad');
+      else if (e.type === 'cancel') this.message(world, `${this.name(e.who)} cancelled the order`, 'You took too long. Find another customer.', '');
+      else if (e.type === 'load') {
+        this.message(world, `${this.name(e.order.who)}: ${e.order.load.map((k) => CATALOG[k].name).join(', ')}`, `${formatMoney(e.order.fee)} delivery fee, ${e.order.distance} m${e.seconds ? `. +${e.seconds} s` : ''}`, '');
+      } else if (e.type === 'deliver') {
+        this.message(world, `+${formatMoney(e.delivery.fee)}`, `${RATINGS[e.delivery.rating].name}${e.seconds ? ` +${e.seconds} s on the clock` : ''}`, 'won');
+      }
+    }
+    if (world.tick >= this.messageEnds) $('message').hidden = true;
+  }
+
+  private name = (who: number) => this.customers[who].name;
+
+  private message(world: ExpressWorld, headline: string, detail: string, kind: string) {
+    text('headline', headline);
+    text('detail', detail);
+    const box = $('message');
+    box.className = kind;
+    box.hidden = false;
+    pop(box);
+    this.messageEnds = world.tick + 2.6 * TICK_RATE;
+  }
+
+  private feed(label: string, extra: string, kind = '') {
+    const li = el('li', kind, label);
+    if (extra) li.append(el('b', '', extra));
+    li.onanimationend = (e) => { if (e.animationName === 'fade') li.remove(); };
+    $('tips').prepend(li);
+    while ($('tips').children.length > 4) $('tips').lastChild!.remove();
+  }
+
+  update(world: ExpressWorld) {
+    const car = world.cars[0], { order } = world, actual = earned(world), left = actual - this.money;
+    this.money = this.calm || Math.abs(left) < 12 ? actual : this.money + left * 0.12;
+    text('cash', formatMoney(Math.round(this.money)));
+    text('count2', `${world.deliveries.length} delivered`);
+    text('clock', clockText(world.clock));
+    $('shift').classList.toggle('low', world.clock < 10 * TICK_RATE);
+
+    const key = order ? `${order.who},${order.load},${order.to}` : 'none';
+    if (key !== this.built) {
+      this.built = key;
+      $('job').classList.toggle('empty', !order);
+      $('face').replaceChildren();
+      $('goods').replaceChildren();
+      if (order) {
+        const face = document.createElement('img');
+        face.src = this.customers[order.who].face;
+        face.alt = '';
+        $('face').append(face);
+        $('goods').append(...order.load.map((k) => this.icon(k)));
+      }
+    }
+    if (order) {
+      const spot = this.city.spots[order.to];
+      text('who', `Deliver to ${this.name(order.who)}`);
+      text('far', `${Math.round(this.city.route(car.x, car.z, spot).length)} m`);
+      text('fee', formatMoney(Math.round((order.fee * order.condition) / 10) * 10));
+      const share = order.left / order.limit, rating = RATINGS.findIndex((r) => share >= r.left);
+      $('patience').style.width = `${share * 100}%`;
+      $('patience').className = ['good', 'fair', 'poor'][rating] ?? 'poor';
+      text('condition', order.condition < 1 ? `Condition ${Math.round(order.condition * 100)}%` : `${Math.ceil(order.left / TICK_RATE)} s before ${this.name(order.who)} cancels`);
+    } else {
+      text('who', 'Stop in a coloured ring to load an order');
+      text('far', '');
+      text('fee', '');
+      text('condition', 'Orange is near, blue is further, purple is far and pays most');
+    }
+
+    text('speed', String(Math.round(Math.abs(forwardSpeed(car)) * 4.4)));
+    $('fill').style.width = `${car.boost * 100}%`;
+    $('boost').classList.toggle('hot', car.boosting);
+    this.drawMap(world);
+  }
+
+  private icon(kind: number) {
+    const img = document.createElement('img');
+    img.src = this.icons[kind];
+    img.alt = img.title = CATALOG[kind].name;
+    return img;
+  }
+
+  private drawMap(world: ExpressWorld) {
+    const g = this.map.getContext('2d')!, { city } = this, car = world.cars[0], { order } = world;
+    const line = (points: { x: number; z: number }[]) => {
+      g.beginPath();
+      for (const p of points) g.lineTo(...this.toMap(p.x, p.z));
+    };
+    const dot = (x: number, z: number, r: number, color: number) => {
+      g.beginPath();
+      g.arc(...this.toMap(x, z), r, 0, 7);
+      g.fillStyle = hex(color);
+      g.fill();
+      g.lineWidth = 1.5;
+      g.strokeStyle = '#fff';
+      g.stroke();
+    };
+    g.clearRect(0, 0, 400, 400);
+    g.lineCap = g.lineJoin = 'round';
+    for (const { kind, quad } of city.open) {
+      line(quad);
+      g.fillStyle = kind === 'park' ? 'rgba(96,170,80,.85)' : 'rgba(214,204,186,.85)';
+      g.fill();
+    }
+    g.strokeStyle = 'rgba(12,17,29,.75)'; g.lineWidth = 8; g.stroke(this.streets);
+    g.strokeStyle = '#fff'; g.lineWidth = 3.5; g.stroke(this.streets);
+    if (order) {
+      const spot = city.spots[order.to];
+      line(city.route(car.x, car.z, spot).points);
+      g.strokeStyle = hex(TARGET_COLOR); g.lineWidth = 4.5; g.stroke();
+      dot(spot.x, spot.z, 7, TARGET_COLOR);
+    } else for (const o of world.offers) dot(city.spots[o.spot].x, city.spots[o.spot].z, 4.5, TIER_COLORS[o.tier]);
+
+    const [x, y] = this.toMap(car.x, car.z);
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.atan2(Math.cos(car.heading), Math.sin(car.heading)));
+    g.beginPath();
+    for (const [px, py] of [[9, 0], [-6, 6], [-3, 0], [-6, -6]]) g.lineTo(px, py);
+    g.closePath();
+    g.fillStyle = hex(world.drivers[0].color);
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#0c111d';
+    g.stroke();
+    g.restore();
+  }
+
+  /** `top` is the best shifts on this device, with `rank` the place of this one or -1. */
+  results(world: ExpressWorld, top: Shift[], rank: number) {
+    const total = earned(world), { deliveries } = world, express = deliveries.filter((d) => d.rating === 0).length;
+    $('verdict').textContent = TITLES.find(([from]) => total >= from)![1];
+    $('earned').textContent = `${formatMoney(total)} earned, ${deliveries.length} delivered, ${express} of them express`;
+    $('best').textContent = [rank === 0 ? 'Best shift here so far.' : '', world.tips ? `${formatMoney(world.tips)} came from tips.` : ''].filter(Boolean).join(' ');
+    $('table').replaceChildren(...top.map((s, i) => {
+      const li = el('li', i === rank ? 'me' : '');
+      li.style.setProperty('--car', hex(s.color));
+      li.append(el('span', '', String(i + 1)), el('span', 'who', s.name), el('b', '', formatMoney(s.money)));
+      return li;
+    }));
+    const block = el('div'), list = el('ol');
+    block.append(el('h3', '', 'Deliveries'), list);
+    list.append(...deliveries.map((d) => {
+      const li = el('li'), goods = el('div', 'goods');
+      li.style.setProperty('--car', d.rating === 0 ? '#ffc928' : '#d0d5dd');
+      goods.append(...d.load.map((k) => this.icon(k)));
+      li.append(el('span', '', this.name(d.who)), goods, el('b', '', formatMoney(d.fee)));
+      return li;
+    }));
+    $('sales').replaceChildren(...(deliveries.length ? [block] : [el('p', '', 'Nothing delivered this time. Stop inside a ring to load, then follow the green arrow.')]));
+  }
+}

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Nábytek delivery</title>
-<meta name="claude:search" content="A 3D arcade furniture delivery race played in the browser. Race three computer-driven vans through Czech cities, load beds, tables and chairs on the way, and be first to each checkpoint to sell everything on board. The most money wins. Pick the driver, map, vehicle, colour, number of laps and rival difficulty, then drive with the keyboard or touch.">
+<meta name="claude:search" content="A 3D arcade furniture delivery game played in the browser. Race three computer-driven vans through Czech cities, or play Express and deliver orders across an open city against the clock. In a race, load beds, tables and chairs on the way, and be first to each checkpoint to sell everything on board. The most money wins. Pick the driver, map, vehicle, colour, number of laps and rival difficulty, then drive with the keyboard or touch.">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,6 +34,20 @@
     <ol id="slots" aria-label="Furniture on board"></ol>
     <small id="note"></small>
   </div>
+  <div id="purse" data-for="express"><b id="cash"></b><small id="count2"></small></div>
+  <div id="shift" data-for="express">
+    <b id="clock" role="timer" aria-label="Seconds left"></b>
+    <div id="job">
+      <div id="face"></div>
+      <div id="brief">
+        <p><span id="who"></span> <b id="far"></b></p>
+        <div id="bar"><i id="patience"></i></div>
+        <small id="condition"></small>
+      </div>
+      <div id="pay"><div id="goods"></div><b id="fee"></b></div>
+    </div>
+  </div>
+  <ul id="tips" data-for="express" aria-live="polite"></ul>
   <div id="message" role="status" hidden><b id="headline"></b><span id="detail"></span></div>
   <p id="wrong" hidden>Wrong way</p>
   <p id="count" aria-live="assertive"></p>
@@ -54,7 +68,8 @@
   </svg>
   <h1>Nábytek delivery</h1>
   <div class="scroll">
-    <p class="rules">First to each Dovážka sells their load. Most money wins.</p>
+    <p class="rules" data-for="race">First to each Dovážka sells their load. Most money wins.</p>
+    <p class="rules" data-for="express">Load an order, follow the arrow, beat the clock.</p>
     <div id="options"></div>
     <p class="taps">You accelerate automatically. Hold Drift in corners to charge your boost.</p>
   </div>
@@ -70,7 +85,7 @@
 <section id="paused" class="card">
   <h2>Paused</h2>
   <button id="resume" class="go">Resume</button>
-  <div class="pair"><button id="restart">Restart race</button><button id="quit">Change setup</button></div>
+  <div class="pair"><button id="restart">Restart</button><button id="quit">Change setup</button></div>
 </section>
 
 <section id="results" class="card">
@@ -81,7 +96,7 @@
     <div id="sales"></div>
   </div>
   <p id="best"></p>
-  <div class="pair"><button id="again" class="go">Race again</button><button id="setup">Change setup</button></div>
+  <div class="pair"><button id="again" class="go">Play again</button><button id="setup">Change setup</button></div>
 </section>
 <script type="module" src="/src/main.ts"></script>
 </body>

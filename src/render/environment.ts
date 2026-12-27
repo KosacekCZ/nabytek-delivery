@@ -8,7 +8,9 @@ import { THEMES, type Theme } from './themes.ts';
 export type Distance = (x: number, z: number) => number;
 export type Surface = (x: number, z: number) => number;
 export type Ground = (x: number, z: number, dist: number) => THREE.Color;
-export interface Site { scene: THREE.Scene; track: Track; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds }
+/** A road that scenery is placed along: a race track, or the outer streets of the open city. */
+export type Road = Pick<Track, 'map' | 'length' | 'pose' | 'height'>;
+export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds }
 export interface Bounds { x0: number; x1: number; z0: number; z1: number; cx: number; cz: number }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -22,7 +24,7 @@ const smooth = (a: number, b: number, v: number) => {
 export const parkiness = (x: number, z: number, dist: number) =>
   smooth(0.45, 0.62, Math.sin(x * 0.019 + 2) * Math.cos(z * 0.017 + 1)) * smooth(34, 46, dist);
 
-function groundColor(theme: Theme): Ground {
+export function groundColor(theme: Theme): Ground {
   const [base, light, dark] = theme.ground.map((c) => new THREE.Color(c)), park = new THREE.Color(theme.park);
   return (x, z, dist) => {
     const n = Math.sin(x * 0.07 + Math.sin(z * 0.05) * 2) * Math.cos(z * 0.06);
@@ -50,8 +52,8 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, anisotropy: n
   scene.fog = new THREE.Fog(theme.sky.horizon, ...theme.fog);
   buildSky(site);
   buildTerrain(site);
-  buildRoad(site, anisotropy);
-  buildTrackside(site);
+  buildRoad(site, track, anisotropy);
+  buildTrackside(site, track);
   return buildCity(site);
 }
 
@@ -63,7 +65,7 @@ function followCamera(mesh: THREE.Mesh) {
   };
 }
 
-function buildSky({ scene, theme }: Site) {
+export function buildSky({ scene, theme }: Site) {
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(1400, 32, 20),
     new THREE.ShaderMaterial({
@@ -101,7 +103,7 @@ function buildSky({ scene, theme }: Site) {
   scene.add(clouds);
 }
 
-function buildTerrain({ scene, theme, distance, surface, ground, bounds: b }: Site) {
+export function buildTerrain({ scene, theme, distance, surface, ground, bounds: b }: Site) {
   const margin = 168, w = b.x1 - b.x0 + margin * 2, d = b.z1 - b.z0 + margin * 2;
   const geo = new THREE.PlaneGeometry(w, d, Math.round(w / 8), Math.round(d / 8)).rotateX(-Math.PI / 2).translate(b.cx, 0, b.cz);
   const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3);
@@ -150,7 +152,7 @@ function roadTexture(base: string, anisotropy: number) {
   return t;
 }
 
-function buildRoad({ scene, track, theme, ground }: Site, anisotropy: number) {
+function buildRoad({ scene, theme, ground }: Site, track: Track, anisotropy: number) {
   const n = track.samples.length, hw = TRACK.halfWidth;
   const at = (i: number, d: number, lift = 0) => {
     const p = track.at(i), x = p.x + p.tz * d, z = p.z - p.tx * d;
@@ -238,7 +240,7 @@ function buildRoad({ scene, track, theme, ground }: Site, anisotropy: number) {
   scene.add(trim);
 }
 
-function banner(text: string, bg: string, fg: string, w: number, h: number) {
+export function banner(text: string, bg: string, fg: string, w: number, h: number) {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
   c.width = 1024; c.height = Math.round((1024 * h) / w);
   g.fillStyle = bg;
@@ -257,14 +259,14 @@ function banner(text: string, bg: string, fg: string, w: number, h: number) {
 }
 
 /** Group placed beside the track with +z pointing along it and +x to the left. */
-export function anchor(track: Track, s: number, d: number) {
+export function anchor(track: Road, s: number, d: number) {
   const p = track.pose(s, d), g = new THREE.Group();
   g.position.set(p.x, track.height(p.x, p.z), p.z);
   g.rotation.y = p.heading;
   return g;
 }
 
-function buildTrackside({ scene, track, theme }: Site) {
+function buildTrackside({ scene, theme }: Site, track: Track) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), [main, accent, third] = theme.wall;
   const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
   const solid = (parts: THREE.BufferGeometry[]) => {

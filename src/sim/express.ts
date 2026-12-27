@@ -1,0 +1,383 @@
+import { angleDiff, clamp, collideCars, forwardSpeed, NO_INPUT, spawnState, stepCar, type CarInput, type CarState } from './car.ts';
+import { City, STREET, type Spot } from './city.ts';
+import { CAR, CAR_SPECS, COUNTDOWN_TICKS, DT, TICK_RATE } from './config.ts';
+import { hash, kindAt, loadValue } from './delivery.ts';
+import { bounce, createTraffic, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
+import type { Driver } from './world.ts';
+
+/** Rules and balance of the Express mode. Times are in seconds, money in Kč. */
+export const EXPRESS = {
+  offers: 11,
+  /** Offers kept within `nearby` metres of a van that has nothing on board. */
+  close: 3,
+  nearby: 230,
+  zone: 7.5,
+  stopSpeed: 6,
+  handling: 0.6,
+  /** The clock in the mode where deliveries earn time. */
+  startTime: 70,
+  /** Seconds added on loading, by tier. */
+  loadTime: [5, 8, 12],
+  /** Allowance for an order: a fixed part plus its distance at this pace. */
+  baseTime: 9,
+  pace: 17,
+  /** Every delivery costs at least this much, as the start button says. */
+  baseFee: 600,
+  perMetre: 2.2,
+  perPiece: 120,
+  valueShare: 0.02,
+  /** Loss of the fee for each hard knock, and the lowest it can go. */
+  knock: 0.1,
+  worst: 0.5,
+  knockSpeed: 10,
+  tips: { close: 20, drift: 14, air: 45, smash: 5 },
+  comboTicks: 5 * TICK_RATE,
+  maxCombo: 5,
+  gravity: 24,
+};
+/** `left` is the least share of the order's time that must remain. `time` is added to the clock. */
+export const RATINGS = [
+  { name: 'Express!', left: 0.45, bonus: 1.5, time: 14 },
+  { name: 'On time', left: 0.15, bonus: 1.2, time: 9 },
+  { name: 'Just made it', left: 0, bonus: 1, time: 5 },
+];
+/** Fixed length in minutes, or 0 to earn time with deliveries. */
+export const CLOCK_CHOICES = [0, 3, 5];
+/** Distances that make an order short, medium or long. */
+export const TIERS = [300, 560, Infinity];
+
+export interface Offer { spot: number; to: number; load: number[]; distance: number; tier: number; fee: number; who: number }
+export interface Order extends Offer { left: number; limit: number; condition: number }
+export interface Delivery { who: number; load: number[]; fee: number; rating: number }
+
+export type Stunt = 'close' | 'drift' | 'air' | 'smash';
+export type ExpressEvent =
+  | { type: 'load'; order: Order; seconds: number }
+  | { type: 'deliver'; delivery: Delivery; seconds: number }
+  | { type: 'cancel'; who: number }
+  | { type: 'tip'; stunt: Stunt; value: number; combo: number }
+  | { type: 'knock' }
+  | { type: 'land'; seconds: number }
+  | { type: 'smash' };
+
+export interface ExpressCar extends CarState {
+  /** Height of the wheels, and climb rate. */
+  y: number; vy: number;
+  /** Ticks since leaving the ground, 0 while on it. */
+  air: number;
+}
+
+/** Full state of a shift as plain data, like World. `cars` and `drivers` hold one entry each. */
+export interface ExpressWorld {
+  tick: number;
+  raceTick: number;
+  settings: { map: string; clock: number; seed: number };
+  drivers: Driver[];
+  cars: ExpressCar[];
+  traffic: TrafficCar[];
+  offers: Offer[];
+  order: Order | null;
+  /** Ticks left of loading or unloading, with the van held still. */
+  handling: number;
+  /** Ticks left on the clock. */
+  clock: number;
+  /** Tick each prop was last knocked over, and by what velocity. */
+  smashed: Record<number, { tick: number; vx: number; vz: number }>;
+  deliveries: Delivery[];
+  tips: number;
+  combo: number;
+  comboEnds: number;
+  /** Ticks of the current drift. */
+  drift: number;
+  lastHit: number;
+  lastKnock: number;
+  issued: number;
+  over: boolean;
+  events: ExpressEvent[];
+}
+
+export const SMASH_TICKS = 25 * TICK_RATE;
+
+export function createExpress(city: City, driver: Driver, clock: number, seed: number): ExpressWorld {
+  const start = Math.floor(city.streets.length / 2), { length, tx, tz } = city.streets[start];
+  const p = city.at(start, length * 0.42, -STREET.lane);
+  const world: ExpressWorld = {
+    tick: 0, raceTick: -COUNTDOWN_TICKS, settings: { map: city.map.id, clock, seed }, drivers: [driver],
+    cars: [{ ...spawnState(p.x, p.z, Math.atan2(tx, tz)), y: city.ground(p.x, p.z), vy: 0, air: 0 }],
+    traffic: createTraffic(city, seed, start),
+    offers: [], order: null, handling: 0, clock: (clock ? clock * 60 : EXPRESS.startTime) * TICK_RATE,
+    smashed: {}, deliveries: [], tips: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999, issued: 0, over: false, events: [],
+  };
+  while (world.offers.length < EXPRESS.offers) world.offers.push(newOffer(world, city, world.offers.length < EXPRESS.close));
+  return world;
+}
+
+/** Deterministic: depends only on the seed, how many offers came before and where the van is. */
+function newOffer(world: ExpressWorld, city: City, close: boolean): Offer {
+  const n = world.issued++, { seed } = world.settings, car = world.cars[0], taken = new Set(world.offers.map((o) => o.spot));
+  const reach = (s: Spot) => Math.hypot(s.x - car.x, s.z - car.z);
+  const free = city.spots.map((_, i) => i).filter((i) => {
+    const d = reach(city.spots[i]);
+    return !taken.has(i) && d > 45 && (!close || d < EXPRESS.nearby);
+  });
+  const spot = free[Math.floor(hash(seed, n, 31) * free.length)] ?? 0, from = city.spots[spot];
+  const aim = [220, 430, 720][Math.floor(hash(seed, n, 32) * 3)] * (0.85 + 0.3 * hash(seed, n, 33));
+  let to = 0, miss = Infinity;
+  city.spots.forEach((s, i) => {
+    const d = city.between(from, s), off = Math.abs(d - aim) + hash(seed + n, i, 34) * 60;
+    if (i !== spot && d > 130 && off < miss) { miss = off; to = i; }
+  });
+  const most = Math.max(1, CAR_SPECS[world.drivers[0].model].capacity - 2);
+  const load = Array.from({ length: 1 + Math.floor(hash(seed, n, 35) * most) }, (_, i) => kindAt(seed + n, i));
+  const distance = Math.round(city.between(from, city.spots[to]));
+  return {
+    spot, to, load, distance, tier: TIERS.findIndex((t) => distance < t), who: Math.floor(hash(seed, n, 36) * 4),
+    fee: Math.round((EXPRESS.baseFee + distance * EXPRESS.perMetre + load.length * EXPRESS.perPiece + loadValue(load) * EXPRESS.valueShare) / 10) * 10,
+  };
+}
+
+/** Move the farthest offers closer, so there is always something to do. */
+function refreshOffers(world: ExpressWorld, city: City) {
+  const car = world.cars[0], dist = (o: Offer) => Math.hypot(city.spots[o.spot].x - car.x, city.spots[o.spot].z - car.z);
+  world.offers.sort((a, b) => dist(a) - dist(b));
+  const near = world.offers.filter((o) => dist(o) < EXPRESS.nearby).length;
+  for (let i = near; i < EXPRESS.close; i++) {
+    world.offers.pop();
+    world.offers.push(newOffer(world, city, true));
+  }
+}
+
+export const earned = (w: ExpressWorld) => w.tips + w.deliveries.reduce((sum, d) => sum + d.fee, 0);
+
+/** Advance one tick. The only thing that changes a shift. */
+export function stepExpress(world: ExpressWorld, input: CarInput, city: City) {
+  world.tick++;
+  world.raceTick++;
+  world.events = [];
+  const car = world.cars[0];
+  stepTraffic(world.traffic, city, car, world.settings.seed);
+  if (world.raceTick <= 0) return;
+
+  if (world.over) input = { ...NO_INPUT, brake: forwardSpeed(car) > 1 ? 0.6 : 0 };
+  if (world.handling > 0) hold(world, city);
+  else drive(world, input, city);
+  if (world.over) return;
+
+  if (world.combo && world.tick > world.comboEnds) world.combo = 0;
+  if (world.order && world.handling === 0 && --world.order.left <= 0) {
+    world.events.push({ type: 'cancel', who: world.order.who });
+    dropOrder(world, city);
+  }
+  if (--world.clock <= 0) world.over = true;
+}
+
+function dropOrder(world: ExpressWorld, city: City) {
+  world.order = null;
+  world.combo = 0;
+  world.cars[0].load = [];
+  refreshOffers(world, city);
+}
+
+/** Standing at the kerb while furniture is carried in or out. */
+function hold(world: ExpressWorld, city: City) {
+  const car = world.cars[0];
+  Object.assign(car, { vx: 0, vz: 0, slip: 0, drifting: false, boosting: false, impact: 0 });
+  if (--world.handling > 0) return;
+  const { order } = world;
+  if (order) {
+    const share = order.left / order.limit, rating = RATINGS.findIndex((r) => share >= r.left);
+    const delivery = { who: order.who, load: order.load, rating, fee: Math.round((order.fee * order.condition * RATINGS[rating].bonus) / 10) * 10 };
+    // Time gets scarcer the longer the shift lasts.
+    const seconds = world.settings.clock ? 0 : Math.round(RATINGS[rating].time * Math.max(0.5, 1 - world.deliveries.length * 0.025));
+    world.deliveries.push(delivery);
+    world.clock += seconds * TICK_RATE;
+    world.events.push({ type: 'deliver', delivery, seconds });
+    const { combo } = world;
+    dropOrder(world, city);
+    world.combo = combo;
+    return;
+  }
+  const i = offerAt(world, city);
+  if (i < 0) return;
+  const [offer] = world.offers.splice(i, 1), limit = Math.round((EXPRESS.baseTime + offer.distance / EXPRESS.pace) * TICK_RATE);
+  world.order = { ...offer, left: limit, limit, condition: 1 };
+  car.load = [...offer.load];
+  world.offers.push(newOffer(world, city, false));
+  const seconds = world.settings.clock ? 0 : EXPRESS.loadTime[offer.tier];
+  world.clock += seconds * TICK_RATE;
+  world.events.push({ type: 'load', order: world.order, seconds });
+}
+
+const within = (car: CarState, spot: Spot) => (car.x - spot.x) ** 2 + (car.z - spot.z) ** 2 < EXPRESS.zone ** 2;
+const offerAt = (world: ExpressWorld, city: City) => world.offers.findIndex((o) => within(world.cars[0], city.spots[o.spot]));
+
+function drive(world: ExpressWorld, input: CarInput, city: City) {
+  const car = world.cars[0], spec = CAR_SPECS[world.drivers[0].model], { x, z } = car;
+  // No grip in the air: coast, with a little say in where the nose points.
+  if (car.air) input = { ...NO_INPUT, throttle: 0.1, steer: input.steer * 0.3 };
+  car.d = 0;
+  stepCar(car, input, spec, city.map.grip, () => putOnRoad(car, city));
+  car.offroad = !car.air && city.blockAt(car.x, car.z)?.kind === 'park' && city.nearest(car.x, car.z).dist > STREET.wall;
+  let hit = keepInside(car, city, CAR.halfWidth);
+  for (const o of city.obstacles) {
+    const dx = o.x - car.x, dz = o.z - car.z, d = Math.hypot(dx, dz), r = o.r + CAR.halfWidth;
+    if (d >= r || d < 1e-6) continue;
+    car.x = o.x - (dx / d) * r;
+    car.z = o.z - (dz / d) * r;
+    hit = Math.max(hit, bounce(car, dx / d, dz / d));
+  }
+
+  const ground = city.ground(car.x, car.z);
+  if (!car.air && ground > car.y + 0.6) {
+    // The tall end of a ramp
+    hit = Math.max(hit, Math.hypot(car.vx, car.vz));
+    car.impact = Math.max(car.impact, hit);
+    Object.assign(car, { x, z, vx: -car.vx * 0.3, vz: -car.vz * 0.3 });
+  } else rideGround(world, car, ground);
+
+  if (car.y - city.height(car.x, car.z) < 1.2) hit = Math.max(hit, hitTraffic(world, car));
+  if (world.over) return;
+  if (hit > EXPRESS.knockSpeed) knock(world);
+  smashProps(world, city, car);
+  stunts(world, car);
+
+  if (car.air || Math.abs(forwardSpeed(car)) > EXPRESS.stopSpeed) return;
+  if (world.order ? within(car, city.spots[world.order.to]) : offerAt(world, city) >= 0) world.handling = Math.round(EXPRESS.handling * TICK_RATE);
+}
+
+function rideGround(world: ExpressWorld, car: ExpressCar, ground: number) {
+  const vy = car.vy - EXPRESS.gravity * DT, fall = car.y + vy * DT;
+  if (car.air) {
+    car.air++;
+    car.y = Math.max(fall, ground);
+    car.vy = vy;
+    if (fall > ground) return;
+    const seconds = car.air * DT;
+    car.air = 0;
+    car.vy = 0;
+    if (seconds > 0.3) world.events.push({ type: 'land', seconds });
+    if (seconds > 0.45) tip(world, 'air', EXPRESS.tips.air * seconds * 1.5, 0.15);
+  } else if (fall > ground + 0.05) {
+    car.air = 1;
+    car.vy = vy;
+    car.y = fall;
+  } else {
+    // Clipping a ramp from the side lifts the van in one tick, which must not count as climbing.
+    const steepest = Math.hypot(car.vx, car.vz) * 0.2;
+    car.vy = clamp((ground - car.y) / DT, -steepest, steepest);
+    car.y = ground;
+  }
+}
+
+function hitTraffic(world: ExpressWorld, car: ExpressCar) {
+  let worst = 0;
+  const fx = Math.sin(car.heading), fz = Math.cos(car.heading), v = forwardSpeed(car);
+  for (const t of world.traffic) {
+    const dx = t.x - car.x, dz = t.z - car.z, along = dx * fx + dz * fz, across = Math.abs(dx * fz - dz * fx);
+    const passed = t.ahead && along <= 0;
+    t.ahead = along > 0;
+    if (Math.abs(along) > 8 || across > 6) continue;
+    t.impact = 0;
+    const before = car.impact;
+    car.impact = 0;
+    // Vans shove cars aside without losing much of their own speed.
+    collideCars(car, t, 0.5, 1.5);
+    const hard = car.impact;
+    car.impact = Math.max(before, hard);
+    if (hard > 1) {
+      if (!t.loose) t.spin = (dx * fz - dz * fx > 0 ? 1 : -1) * Math.min(4, hard * 0.13) * (along > 0 ? 1 : -1);
+      t.loose = 100;
+      world.lastHit = world.tick;
+      worst = Math.max(worst, hard);
+    } else if (passed && across < 3.5 && v > 20 && !t.loose && world.tick - world.lastHit > 30) tip(world, 'close', EXPRESS.tips.close, 0.08);
+  }
+  return worst;
+}
+
+function knock(world: ExpressWorld) {
+  // One crash can touch several things over a few ticks.
+  if (world.tick - world.lastKnock < 40) return;
+  world.lastKnock = world.tick;
+  world.combo = 0;
+  world.drift = 0;
+  if (!world.order) return;
+  world.order.condition = Math.max(EXPRESS.worst, Math.round((world.order.condition - EXPRESS.knock) * 100) / 100);
+  world.events.push({ type: 'knock' });
+}
+
+function smashProps(world: ExpressWorld, city: City, car: ExpressCar) {
+  if (car.air || Math.hypot(car.vx, car.vz) < 5) return;
+  city.props.forEach((p, i) => {
+    if (Math.abs(p.x - car.x) > 3 || Math.abs(p.z - car.z) > 3 || (p.x - car.x) ** 2 + (p.z - car.z) ** 2 > 4.4) return;
+    const last = world.smashed[i];
+    if (last && world.tick - last.tick < SMASH_TICKS) return;
+    world.smashed[i] = { tick: world.tick, vx: car.vx, vz: car.vz };
+    world.events.push({ type: 'smash' });
+    if (world.order) world.tips += EXPRESS.tips.smash;
+  });
+}
+
+function stunts(world: ExpressWorld, car: ExpressCar) {
+  if (car.drifting && Math.abs(car.slip) > 4) { world.drift++; return; }
+  const seconds = Math.min(3, world.drift * DT);
+  world.drift = 0;
+  if (seconds > 0.6) tip(world, 'drift', EXPRESS.tips.drift * seconds, 0);
+}
+
+/** Style pays only with an order on board, and more for each trick in a row. Boost comes either way. */
+function tip(world: ExpressWorld, stunt: Stunt, base: number, boost: number) {
+  const car = world.cars[0];
+  car.boost = Math.min(1, car.boost + boost);
+  if (!world.order) return;
+  world.combo = Math.min(EXPRESS.maxCombo, world.combo + 1);
+  world.comboEnds = world.tick + EXPRESS.comboTicks;
+  const value = Math.round(base * world.combo);
+  world.tips += value;
+  world.events.push({ type: 'tip', stunt, value, combo: world.combo });
+}
+
+function putOnRoad(car: ExpressCar, city: City) {
+  const { street, along } = city.nearest(car.x, car.z), { tx, tz, length } = city.streets[street];
+  const ahead = tx * Math.sin(car.heading) + tz * Math.cos(car.heading) >= 0;
+  const p = city.at(street, clamp(along, 15, length - 15), ahead ? -STREET.lane : STREET.lane);
+  Object.assign(car, { ...p, heading: ahead ? Math.atan2(tx, tz) : Math.atan2(-tx, -tz), vx: 0, vz: 0, steer: 0, slip: 0, y: city.ground(p.x, p.z), vy: 0, air: 0, resetCooldown: 90 });
+}
+
+/** Where to go next: the customer, or the nearest offer. */
+export function destination(world: ExpressWorld, city: City): Spot {
+  if (world.order) return city.spots[world.order.to];
+  const car = world.cars[0];
+  let best = Infinity, spot = city.spots[world.offers[0].spot];
+  for (const o of world.offers) {
+    const s = city.spots[o.spot], d = Math.hypot(s.x - car.x, s.z - car.z);
+    if (d < best) { best = d; spot = s; }
+  }
+  return spot;
+}
+
+/** Autopilot for tests and development. `pace` 0..1 is how close it drives to the limit. */
+export function driveCourier(world: ExpressWorld, city: City, pace = 0.8): CarInput {
+  const car = world.cars[0], spot = destination(world, city), { points, length } = city.route(car.x, car.z, spot), v = forwardSpeed(car);
+  const straight = Math.hypot(spot.x - car.x, spot.z - car.z);
+  const aim = length < 30 ? spot : City.along(points, 9 + Math.max(0, v) * 0.35);
+  // Keep right, so as not to meet every car head on.
+  const a = Math.atan2(aim.x - car.x, aim.z - car.z), side = length < 30 ? 0 : -2;
+  const dx = aim.x + Math.cos(a) * side - car.x, dz = aim.z - Math.sin(a) * side - car.z;
+  const error = angleDiff(Math.atan2(dx, dz), car.heading);
+  let limit = 50 * pace;
+  // Slow for the next corner that turns, and for the stop.
+  let left = Math.hypot(points[1].x - points[0].x, points[1].z - points[0].z);
+  for (let i = 1; i < points.length - 1 && left < 90; i++) {
+    const p = points[i - 1], q = points[i], r = points[i + 1];
+    const bend = Math.abs(angleDiff(Math.atan2(r.x - q.x, r.z - q.z), Math.atan2(q.x - p.x, q.z - p.z)));
+    if (bend > 0.6) { limit = Math.min(limit, Math.sqrt((17 * pace) ** 2 + 40 * pace * Math.max(0, left - 12))); break; }
+    left += Math.hypot(r.x - q.x, r.z - q.z);
+  }
+  limit = Math.min(limit, Math.sqrt(9 + 46 * pace * Math.max(0, Math.min(length, straight) - 4)));
+  if (Math.abs(error) > 0.9) limit = Math.min(limit, 9);
+  car.stuckTicks = Math.abs(v) < 1.5 && world.handling === 0 ? car.stuckTicks + 1 : 0;
+  return {
+    ...NO_INPUT, steer: clamp(-error * 2.6, -1, 1), throttle: v < limit ? 1 : 0, brake: v > limit + 1 ? clamp((v - limit) / 6, 0.2, 1) : 0,
+    reset: car.stuckTicks > 100,
+  };
+}
