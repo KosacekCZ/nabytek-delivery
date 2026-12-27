@@ -39,7 +39,7 @@ const newCode = () => [...crypto.getRandomValues(new Uint8Array(CODE_LENGTH))].m
 const UNREACHABLE = 'The service that connects players could not be reached. Check your internet connection and try again.';
 const explain = (type: string) =>
   type === 'silent' ? 'Your friend\'s page is not answering. Ask them to bring the game to the front, then try again.'
-  : type === 'blocked' ? 'Your friend\'s page answered, but your networks do not allow a direct connection. Try a phone hotspot on one side.'
+  : type === 'blocked' ? 'Your friend\'s page answered, but your networks block the connection. Try a phone hotspot on one side.'
   : type === 'peer-unavailable' ? 'There is no room with this code. Check it, or ask your friend for a new one.'
   : type === 'browser-incompatible' ? 'This browser cannot connect to other players.' : UNREACHABLE;
 
