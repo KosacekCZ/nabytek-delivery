@@ -73,7 +73,7 @@ describe('express rules', () => {
     for (let i = 0; i < 60; i++) stepExpress(w, [NO_INPUT], city);
     expect(w.couriers[0].order).toBeNull();
     expect(w.couriers[0].deliveries[0].rating).toBe(0);
-    expect(w.couriers[0].deliveries[0].fee).toBeGreaterThanOrEqual(EXPRESS.baseFee * 1.5);
+    expect(w.couriers[0].deliveries[0].fee).toBeGreaterThanOrEqual(EXPRESS.baseFee * EXPRESS.payout * 1.5);
     expect(w.clock).toBe(clock - 60 + RATINGS[0].time * 60);
   });
 

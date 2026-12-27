@@ -72,3 +72,16 @@ test('bad codes are refused, and bad parts of one ignored', () => {
   expect(p.data!.stats).toEqual({ races: 0, wins: 0, shifts: 0, deliveries: 0, pieces: 0, money: 0 });
   expect(bestEarnings('praha', 1)).toBeNull();
 });
+
+test('race records from when furniture sold for its full price are worth what it sells for now', () => {
+  localStorage.setItem('coral-circuit.earned.praha.1', '130000');
+  expect(bestEarnings('praha', 1)).toBe(78000);
+  saveEarnings('praha', 1, 80000);
+  expect(bestEarnings('praha', 1)).toBe(80000);
+  const code = (records: object) => PlayerProfile.read(`NABYTEK1-${Buffer.from(JSON.stringify({ id: '0123456789abcdef', name: 'Eva', stats: {}, records })).toString('base64url')}`)!;
+  new PlayerProfile().use(code({ races: [['praha', 1, 131000], ['brno', 2, 200000]] }));
+  expect(bestEarnings('praha', 1)).toBe(80000);
+  expect(bestEarnings('brno', 2)).toBe(120000);
+  new PlayerProfile().use(code({ sales: [['brno', 2, 150000]] }));
+  expect(bestEarnings('brno', 2)).toBe(150000);
+});

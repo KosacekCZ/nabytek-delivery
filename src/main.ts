@@ -7,7 +7,6 @@ import { COLORS, OptionsForm } from './game/options.ts';
 import { PEOPLE } from './game/people.ts';
 import { NAME_LENGTH, PlayerProfile } from './game/profile.ts';
 import { cleanGear, COSMETICS, CRATE_PRICE, gearColor } from './game/cosmetics.ts';
-import { racePay, shiftPay } from './game/pay.ts';
 import { Garage } from './game/garage.ts';
 import { ProfileView } from './game/profileView.ts';
 import { RoomPanel } from './game/roomPanel.ts';
@@ -48,8 +47,6 @@ let play: HostPlay | GuestPlay | null = null;
 let prev: Before;
 let accumulator = 0;
 let resultsAt = 0;
-/** What the game that just ended added to the garage. */
-let paid = 0;
 let clearTextAt = 0;
 let best: number | null = null;
 let record = false;
@@ -95,7 +92,7 @@ function setMode(next: Mode) {
 function showBalance() {
   const { balance } = profile.locker, crates = Math.floor(balance / CRATE_PRICE);
   $('balance').textContent = formatMoney(balance);
-  $('banked').firstElementChild!.textContent = `${formatMoney(paid)} paid into your garage. You have ${formatMoney(balance)}, ${crates ? `enough for ${crates === 1 ? 'a crate' : `${crates} crates`}.` : `${formatMoney(CRATE_PRICE - balance)} short of a crate.`}`;
+  $('banked').firstElementChild!.textContent = `You have ${formatMoney(balance)}, ${crates ? `enough for ${crates === 1 ? 'a crate' : `${crates} crates`}.` : `${formatMoney(CRATE_PRICE - balance)} short of a crate.`}`;
   $('spend').textContent = crates ? 'Open a crate' : 'Garage';
 }
 
@@ -268,9 +265,7 @@ function tickShift(s: ExpressWorld, control: CarInput) {
   // The last ten seconds tick.
   if (!s.over && s.clock < 600 && Math.ceil(before / 60) !== Math.ceil(s.clock / 60)) sound.tone(s.clock < 240 ? 988 : 740, 0.09, 0.25);
   if (s.over && !wasOver) {
-    const { deliveries: { length: deliveries } } = s.couriers[me];
-    paid = shiftPay(earned(s.couriers[me]), deliveries, s.settings.clock);
-    profile.add({ shifts: 1, deliveries, money: paid });
+    profile.add({ shifts: 1, deliveries: s.couriers[me].deliveries.length, money: earned(s.couriers[me]) });
     hud.announce('Time!');
     sound.fanfare(together() ? ranking(s)[0] === me : s.couriers[me].deliveries.length > 2);
     resultsAt = s.tick + 130;
@@ -329,9 +324,8 @@ function startLap(lap: number) {
 
 /** The last checkpoint has been sold, by anyone. */
 function finishRace() {
-  const { money: earned, sold, passed } = world.cars[me];
-  paid = racePay(earned, passed, world.settings.laps);
-  profile.add({ races: 1, wins: standings(world)[0] === me ? 1 : 0, pieces: sold, money: paid });
+  const { money: earned, sold } = world.cars[me];
+  profile.add({ races: 1, wins: standings(world)[0] === me ? 1 : 0, pieces: sold, money: earned });
   if (!together() && earned > (best ?? 0)) {
     best = earned;
     record = true;

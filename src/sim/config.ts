@@ -16,6 +16,8 @@ export const TRACK = {
 export const CHECKPOINTS = 5;
 
 export const PICKUP = {
+  /** Share of the shop price that a piece sells for in a race, so that a race of one lap earns one to two crates. */
+  saleShare: 0.6,
   /** Metres between rows of furniture. */
   spacing: 46,
   reachAlong: 2.6,

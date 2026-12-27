@@ -62,7 +62,9 @@ export function kindAt(slot: number, gen: number): number {
   return 0;
 }
 
-export const loadValue = (load: number[]) => load.reduce((sum, k) => sum + CATALOG[k].price, 0);
+/** What a product sells for in a race. */
+export const salePrice = (kind: number) => Math.round((CATALOG[kind].price * PICKUP.saleShare) / 10) * 10;
+export const loadValue = (load: number[]) => load.reduce((sum, k) => sum + salePrice(k), 0);
 
 const cheapest = (load: number[]) => load.reduce((m, k, i) => (CATALOG[k].price < CATALOG[load[m]].price ? i : m), 0);
 

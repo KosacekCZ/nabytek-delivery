@@ -1,7 +1,7 @@
 import { forwardSpeed } from '../sim/car.ts';
 import { CATALOG } from '../sim/catalog.ts';
 import { CAR_SPECS, CHECKPOINTS, PICKUP, TICK_RATE } from '../sim/config.ts';
-import { loadValue } from '../sim/delivery.ts';
+import { loadValue, salePrice } from '../sim/delivery.ts';
 import type { Track } from '../sim/track.ts';
 import { roadOrder, standings, type World } from '../sim/world.ts';
 
@@ -185,8 +185,8 @@ export class Hud {
         return slot;
       }));
       if (!added) return;
-      const { name, price } = CATALOG[load.at(-1)!];
-      text('note', `${name}, ${formatMoney(price)}`);
+      const kind = load.at(-1)!;
+      text('note', `${CATALOG[kind].name}, ${formatMoney(salePrice(kind))}`);
       this.noteEnds = world.tick + NOTE_TICKS;
     });
     if (world.tick >= this.noteEnds) text('note', load.length === 0 ? 'Drive over furniture to load it' : load.length === capacity ? 'Full, only pricier pieces swap in' : '');

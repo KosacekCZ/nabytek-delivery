@@ -19,7 +19,7 @@ an open city. Three.js, TypeScript, Vite.
 ## Express rules
 
 - Stop in a coloured ring to load an order, then get it to the customer before they cancel. The arrow beside the clock points straight at the drop-off; the map shows the way by road.
-- The fee starts at 600 Kč and grows with distance, pieces and value. Fast deliveries pay up to 1.5 times as much.
+- The fee starts at 1 800 Kč and grows with distance, pieces and value. Fast deliveries pay up to 1.5 times as much.
 - With an order on board, close calls, drifts and jumps earn tips, more for each one in a row. Hard knocks cut the fee.
 - The shift is 3 or 5 minutes, or open-ended with each delivery adding time.
 
@@ -47,9 +47,8 @@ browser picks the weather for everyone.
 
 ## Money, crates and cosmetics
 
-Every finished game, in both modes and with friends, pays 50 000 to 100 000 Kč into the player's garage: one crate's worth for
-taking part, less for driving under 60 % of a race or making fewer than two deliveries, and up to another for the money made in the
-game (`src/game/pay.ts`). The money on screen and the records are the full amounts. A cardboard crate costs 50 000 Kč
+The money of every finished game, in both modes and with friends, goes to the player's garage. In a race furniture sells for 60 % of
+its shop price (`PICKUP.saleShare`), in Express every fee is tripled (`EXPRESS.payout`). A cardboard crate costs 50 000 Kč
 and holds one item. The chances are 55 % for a colour, 25 % for rims, a hat or
 glasses, 15 % for a nitro flame or a trail and 5 % for a special
 vehicle; within these every item is equally likely. An item the player already has pays back half of the price.

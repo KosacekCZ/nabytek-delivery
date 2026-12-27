@@ -1,9 +1,10 @@
 import { angleDiff, clamp, collideCars, forwardSpeed, NO_INPUT, spawnState, stepCar, type CarInput, type CarState } from './car.ts';
+import { CATALOG } from './catalog.ts';
 import { City, STREET, type Spot } from './city.ts';
 import { CAR, CAR_SPECS, COUNTDOWN_TICKS, DT, TICK_RATE } from './config.ts';
 import { cityField } from './field.ts';
 import { BARRICADE, createItems, STONE, stepItems, type ItemEvent, type ItemState } from './items.ts';
-import { hash, kindAt, loadValue } from './delivery.ts';
+import { hash, kindAt } from './delivery.ts';
 import { bounce } from './bounce.ts';
 import { createTraffic, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
 import { WEATHER, type Weather } from './weather.ts';
@@ -29,7 +30,9 @@ export const EXPRESS = {
   /** Allowance for an order: a fixed part plus its distance at this pace. */
   baseTime: 9,
   pace: 17,
-  /** Every delivery costs at least this much, as the start button says. */
+  /** Every fee is raised by this, to earn about as much as in a race. */
+  payout: 3,
+  /** Every delivery costs at least this much before `payout`, as the start button says. */
   baseFee: 600,
   perMetre: 2.2,
   perPiece: 120,
@@ -152,10 +155,10 @@ function newOffer(world: ExpressWorld, id: number, city: City, close: boolean): 
   });
   const most = Math.max(1, CAR_SPECS[world.drivers[id].model].capacity - 2);
   const load = Array.from({ length: 1 + Math.floor(hash(seed, n, 35) * most) }, (_, i) => kindAt(seed + n, i));
-  const distance = Math.round(city.between(from, city.spots[to]));
+  const distance = Math.round(city.between(from, city.spots[to])), value = load.reduce((sum, k) => sum + CATALOG[k].price, 0);
   return {
     spot, to, load, distance, tier: TIERS.findIndex((t) => distance < t), who: Math.floor(hash(seed, n, 36) * EXPRESS.customers),
-    fee: Math.round((EXPRESS.baseFee + distance * EXPRESS.perMetre + load.length * EXPRESS.perPiece + loadValue(load) * EXPRESS.valueShare) / 10) * 10,
+    fee: Math.round(((EXPRESS.baseFee + distance * EXPRESS.perMetre + load.length * EXPRESS.perPiece + value * EXPRESS.valueShare) * EXPRESS.payout) / 10) * 10,
   };
 }
 
