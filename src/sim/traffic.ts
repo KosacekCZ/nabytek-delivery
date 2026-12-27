@@ -1,4 +1,5 @@
-import { angleDiff, type Body, type CarState } from './car.ts';
+import { bounce } from './bounce.ts';
+import { angleDiff, type Body } from './car.ts';
 import { STREET, type City } from './city.ts';
 import { DT } from './config.ts';
 import { hash } from './delivery.ts';
@@ -69,7 +70,7 @@ export function createTraffic(city: City, seed: number, clear: number): TrafficC
   });
 }
 
-export function stepTraffic(cars: TrafficCar[], city: City, players: CarState[], seed: number) {
+export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number; z: number }[], seed: number) {
   const busy = new Set(cars.filter((c) => c.turning).map((c) => endNode(city, c.street, c.reverse)));
   const room = (self: TrafficCar, street: number, reverse: boolean, from: number) => {
     let gap = Infinity;
@@ -135,17 +136,4 @@ export function keepInside(c: Body, city: City, r: number) {
   c.x = p.x + nx * limit;
   c.z = p.z + nz * limit;
   return bounce(c, nx, nz);
-}
-
-/** Take out the speed towards a surface whose normal into the wall is (nx, nz). */
-export function bounce(c: Body, nx: number, nz: number) {
-  const vn = c.vx * nx + c.vz * nz;
-  if (vn <= 0) return 0;
-  const tx = nz, tz = -nx, vt = (c.vx * tx + c.vz * tz) * (1 - Math.min(0.3, vn * 0.015));
-  c.vx = tx * vt - nx * vn * 0.25;
-  c.vz = tz * vt - nz * vn * 0.25;
-  const dir = Math.sign(vt) || 1, turn = angleDiff(Math.atan2(tx * dir, tz * dir), c.heading);
-  if (Math.abs(turn) < Math.PI / 2) c.heading += turn * 0.12;
-  c.impact = Math.max(c.impact, vn);
-  return vn;
 }

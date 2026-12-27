@@ -9,6 +9,7 @@ import { NAME_LENGTH, PlayerProfile } from './game/profile.ts';
 import { ProfileView } from './game/profileView.ts';
 import { RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
+import { ItemSlot } from './game/itemSlot.ts';
 import type { TuneId } from './game/score.ts';
 import { VolumePanel } from './game/volume.ts';
 import { joinRoom, openRoom } from './net/peer.ts';
@@ -22,6 +23,7 @@ import { clamp, type CarInput } from './sim/car.ts';
 import { City } from './sim/city.ts';
 import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
 import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
+import { BANANA, NITRO, OIL, type ItemEvent } from './sim/items.ts';
 import { MAPS } from './sim/maps.ts';
 import { Track } from './sim/track.ts';
 import { createWorld, standings, stepWorld, type Driver, type World } from './sim/world.ts';
@@ -58,6 +60,7 @@ const input = new LocalInput($('pads'));
 const sound = new Sound();
 let hud: Hud;
 let expressHud: ExpressHud;
+let slot: ItemSlot;
 let view: View;
 try {
   view = new View($<HTMLCanvasElement>('stage'));
@@ -213,6 +216,16 @@ function advance(control: CarInput) {
   if (play instanceof GuestPlay) prev = play.before;
 }
 
+/** Sounds of items and broken things, for this player's own. */
+function hearItem(e: ItemEvent) {
+  if (e.type === 'item') sound.item();
+  else if (e.type === 'use') e.item === NITRO ? sound.nitro() : sound.drop();
+  else if (e.type === 'lamp') sound.clang();
+  else if (e.type === 'hydrant') sound.splash();
+  else if (e.item === BANANA || e.item === OIL) sound.slip();
+  else sound.hit(12);
+}
+
 function tickShift(s: ExpressWorld, control: CarInput) {
   prev = snapshot();
   const wasOver = s.over, before = s.clock;
@@ -228,6 +241,7 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'tip') sound.tip(e.combo);
     else if (e.type === 'land') sound.hit(7);
     else if (e.type === 'smash') sound.hit(5);
+    else if (e.type === 'item' || e.type === 'use' || e.type === 'trap' || e.type === 'lamp' || e.type === 'hydrant') hearItem(e);
   }
   expressHud.react(s);
   if (s.clock < 1200 !== before < 1200) sound.music.setHurry(s.clock < 1200);
@@ -268,7 +282,8 @@ function tick(control: CarInput) {
     if (e.car !== me) continue;
     if (e.type === 'pickup') sound.pickup(car.load.length);
     else if (e.type === 'sale') sound.sale(e.value > 0);
-    else sound.tone(196, 0.35, 0.25);
+    else if (e.type === 'late') sound.tone(196, 0.35, 0.25);
+    else hearItem(e);
   }
   if (world.over && !wasOver) finishRace();
   else if (car.passed > before && car.passed % CHECKPOINTS === 0) startLap(car.passed / CHECKPOINTS + 1);
@@ -306,6 +321,7 @@ function finishRace() {
 }
 
 function showHud() {
+  slot.update((shift ?? world).cars[me]);
   if (shift) return expressHud.update(shift);
   hud.update(world, me, track);
   if (mode === 'results') hud.results(world, me, best, record);
@@ -320,6 +336,7 @@ function frame(elapsed: number, draw = true) {
     while (accumulator >= DT) {
       accumulator -= DT;
       tick(control);
+      input.taken();
     }
     showHud();
   }
@@ -473,6 +490,7 @@ function showRoom() {
 const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => p.look));
 hud = new Hud(icons);
 expressHud = new ExpressHud(icons);
+slot = new ItemSlot(view.itemIcons());
 const form = new OptionsForm($('options'), tracks, cities, portraits, () => { newGame(); updateRoom(); measureMenu(); sound.music.prepare(cityTune()); });
 new ProfileView(profile, () => { newGame(); updateRoom(); });
 newGame();

@@ -34,7 +34,7 @@ export class HostPlay {
     const queue = this.queues[seat], due = this.acks[seat] + queue.length + 1;
     // The channel keeps order, so anything else is a broken or tampered client.
     if (n !== due) return;
-    queue.push(...keys.slice(0, 120).map((k) => Number(k) & 127));
+    queue.push(...keys.slice(0, 120).map((k) => Number(k) & 255));
   }
 
   tick(control: CarInput) {
@@ -51,7 +51,12 @@ export class HostPlay {
 
   private take(seat: number) {
     const queue = this.queues[seat];
-    if (queue.length > BACKLOG) this.acks[seat] += queue.splice(0, queue.length - 2).length;
+    if (queue.length > BACKLOG) {
+      const skipped = queue.splice(0, queue.length - 2);
+      this.acks[seat] += skipped.length;
+      // Using an item is a single press, which must not get lost.
+      if (skipped.some((k) => k & 128)) queue[0] |= 128;
+    }
     if (queue.length) {
       this.last[seat] = queue.shift()!;
       this.acks[seat]++;

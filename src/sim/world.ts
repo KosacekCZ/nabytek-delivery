@@ -2,6 +2,8 @@ import { driveAi } from './ai.ts';
 import { collideCars, constrainToTrack, NO_INPUT, resetToTrack, spawnCar, stepCar, type CarInput, type CarState } from './car.ts';
 import { CAR_SPECS, COUNTDOWN_TICKS, DIFFICULTIES } from './config.ts';
 import { collect, deliver, type DeliveryEvent, type PickupState, type Sale } from './delivery.ts';
+import { trackField } from './field.ts';
+import { createItems, stepItems, type ItemEvent, type ItemState } from './items.ts';
 import type { Track } from './track.ts';
 
 /** `look` names the character to draw. `model` indexes CAR_SPECS; `skill` indexes the difficulty's skill list. */
@@ -20,12 +22,13 @@ export interface World {
   cars: CarState[];
   /** One entry per track.slots. */
   pickups: PickupState[];
+  items: ItemState;
   /** Sales log: entry i is the car that reached checkpoint i first, counted over all laps. */
   sales: Sale[];
   /** Set once the last checkpoint is claimed: there is nothing left to earn. */
   over: boolean;
   /** What happened this tick, for sound and messages. */
-  events: DeliveryEvent[];
+  events: (DeliveryEvent | ItemEvent)[];
 }
 
 /** Drivers are listed in grid order, front first. */
@@ -36,6 +39,7 @@ export function createWorld(track: Track, drivers: Driver[], laps = 1, difficult
     settings: { map: track.map.id, laps, difficulty },
     drivers,
     pickups: track.slots.map(() => ({ gen: 0, readyAt: 0 })),
+    items: createItems(trackField(track)),
     sales: [],
     over: false,
     events: [],
@@ -46,7 +50,7 @@ export function createWorld(track: Track, drivers: Driver[], laps = 1, difficult
 /**
  * Advance one tick. `inputs` holds one entry per human slot; AI slots ignore theirs.
  * Mutates `world` and depends on nothing else, so a server or a rollback client can run it as is.
- * A client that only `predicts` moves the cars, and leaves who gets what to the host.
+ * A client that only `predicts` moves the cars and items, and leaves who sells what to the host.
  */
 export function stepWorld(world: World, inputs: (CarInput | undefined)[], track: Track, predict = false) {
   world.tick++;
@@ -63,9 +67,13 @@ export function stepWorld(world: World, inputs: (CarInput | undefined)[], track:
   const before = world.cars.map((c) => c.progress);
   world.cars.forEach((c, i) => stepCar(c, applied[i], CAR_SPECS[world.drivers[i].model], track.map.grip, () => resetToTrack(c, track)));
   for (let i = 0; i < world.cars.length; i++) {
-    for (let j = i + 1; j < world.cars.length; j++) collideCars(world.cars[i], world.cars[j]);
+    for (let j = i + 1; j < world.cars.length; j++) {
+      // One may be flying over the other.
+      if (Math.abs(world.cars[i].hop - world.cars[j].hop) < 1.2) collideCars(world.cars[i], world.cars[j]);
+    }
   }
   for (const c of world.cars) constrainToTrack(c, track);
+  stepItems(world, applied, trackField(track));
   if (world.over || predict) return;
   collect(world, track);
   deliver(world, before, track);

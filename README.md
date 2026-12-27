@@ -22,6 +22,17 @@ an open city. Three.js, TypeScript, Vite.
 - With an order on board, close calls, drifts and jumps earn tips, more for each one in a row. Hard knocks cut the fee.
 - The shift is 3 or 5 minutes, or open-ended with each delivery adding time.
 
+## Items and street furniture
+
+In both modes, drive through a bubble to pick up an item and press E (or its button on a phone) to use it. You can hold one at a time.
+
+- Banana peel: whoever hits it spins round. Engine oil: a puddle that takes the grip away and stays.
+- Super nitro: 2.5 seconds, faster than the boost and free of it.
+- Barricade: stops slow vans and costs fast ones most of their speed. Stone figure: a solid object that slides, topples and rolls when hit.
+- Lamp posts fall over. Fire hydrants throw the van that breaks them about 2 m up. Both are back after a minute.
+
+Everything is put down behind the van. In a race the computer drivers use items too. In Express, traffic slips on them and queues behind barricades.
+
 ## Layout
 
 - `src/sim/`: the race itself. Fixed 60 Hz, no DOM or Three.js, state is plain JSON.
@@ -35,6 +46,8 @@ an open city. Three.js, TypeScript, Vite.
 - Products, prices and weights: `src/sim/catalog.ts`. Their models: `src/render/furniture.ts`, same order.
 - Delivery rules: `src/sim/delivery.ts`, with `CHECKPOINTS` and `PICKUP` in `src/sim/config.ts`.
 - Car handling, capacity and AI difficulty: `src/sim/config.ts`. Car bodies: `src/render/carModel.ts`, same ids.
+- Items: rules and balance in `src/sim/items.ts`, where they and the lamps and hydrants are in `src/sim/field.ts`, models in
+  `src/render/itemsView.ts`. How the computer uses them: `itemNow` in `src/sim/ai.ts`.
 - Express rules and balance: `EXPRESS` in `src/sim/express.ts`. Streets, ramps and stops: `src/sim/city.ts`, generated
   from the map id. Traffic: `src/sim/traffic.ts`. Drawing: `src/render/openCity.ts` (static) and `expressView.ts` (moving).
 - Race maps: street corners in `src/sim/maps.ts`, colours by day and night in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`.

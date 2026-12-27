@@ -1,4 +1,4 @@
-import { CAR, DT, PICKUP, TRACK, type CarSpec } from './config.ts';
+import { CAR, DT, HOP, OIL_GRIP, PICKUP, TRACK, TURBO, type CarSpec } from './config.ts';
 import type { Track } from './track.ts';
 
 /** Everything a driver can do in one tick. This is all a client would send over the wire. */
@@ -9,9 +9,11 @@ export interface CarInput {
   drift: boolean;
   boost: boolean;
   reset: boolean;
+  /** Use the item on board. Acts once for each press. */
+  use: boolean;
 }
 
-export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false };
+export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false };
 
 /** Plain data only, so a snapshot is a JSON copy. Forward is (sin heading, cos heading). */
 export interface CarState {
@@ -41,6 +43,14 @@ export interface CarState {
   resetCooldown: number;
   /** Lateral shift an AI driver is using to get round traffic. */
   dodge: number;
+  /** Index in ITEMS of the item on board, or -1. */
+  item: number;
+  /** 1 while the key to use it is down. */
+  held: number;
+  /** Ticks left of a super nitro, of spinning on a banana peel, and of driving on oily tyres. */
+  turbo: number; spin: number; oil: number;
+  /** Height above the road in a race and climb rate, after a hydrant. The open city has its own way to fly. */
+  hop: number; hopV: number;
 }
 
 /** What a collision needs to know. */
@@ -52,6 +62,7 @@ export function spawnState(x: number, z: number, heading: number): CarState {
     x, z, heading, vx: 0, vz: 0, steer: 0, boost: 0.35,
     boosting: false, drifting: false, offroad: false, slip: 0, impact: 0, index: 0, s: 0, d: 0,
     progress: 0, passed: 0, load: [], unloading: 0, money: 0, sold: 0, wins: 0, stuckTicks: 0, resetCooldown: 0, dodge: 0,
+    item: -1, held: 0, turbo: 0, spin: 0, oil: 0, hop: 0, hopV: 0,
   };
 }
 
@@ -72,10 +83,19 @@ export function maxYawRate(speed: number, drift: boolean, grip: number) {
 
 /** `surface` is the share of dry-road grip. `reset` puts the car back on the road. */
 export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: number, reset: () => void) {
-  const grip = spec.grip * surface;
   c.impact = 0;
   if (c.resetCooldown > 0) c.resetCooldown--;
   if (input.reset && c.resetCooldown === 0) reset();
+  const flying = c.hop > 0 || c.hopV > 0;
+  if (c.spin > 0) input = NO_INPUT;
+  else if (flying) input = { ...NO_INPUT, throttle: 0.1, steer: input.steer * 0.3 };
+  if (c.oil > 0) {
+    input = { ...input, steer: input.steer + Math.sin(c.oil * 0.17) * 0.45 };
+    surface *= OIL_GRIP;
+    c.oil--;
+  }
+
+  const grip = spec.grip * surface;
 
   let fx = Math.sin(c.heading), fz = Math.cos(c.heading);
   let vf = c.vx * fx + c.vz * fz;
@@ -85,14 +105,16 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
   c.drifting = input.drift && vf > 12 && Math.abs(c.steer) > 0.15;
   c.offroad = Math.abs(c.d) > TRACK.halfWidth + 0.8;
 
-  c.boosting = input.boost && c.boost > 0 && vf > 3;
+  const turbo = c.turbo > 0;
+  if (turbo) c.turbo--;
+  c.boosting = !turbo && input.boost && c.boost > 0 && vf > 3;
   if (c.boosting) c.boost = Math.max(0, c.boost - CAR.boostDrain * DT);
   else c.boost += CAR.boostRegen * DT;
   if (c.drifting && Math.abs(vl) > 3) c.boost += CAR.driftCharge * spec.charge * DT;
   c.boost = Math.min(1, c.boost);
 
-  const top = (c.boosting ? CAR.boostTopSpeed : CAR.topSpeed) * spec.topSpeed;
-  const power = CAR.accel * spec.accel + (c.boosting ? CAR.boostAccel : 0);
+  const top = (turbo ? TURBO.topSpeed : c.boosting ? CAR.boostTopSpeed : CAR.topSpeed) * spec.topSpeed;
+  const power = CAR.accel * spec.accel + (turbo ? TURBO.accel : c.boosting ? CAR.boostAccel : 0);
   const ratio = Math.max(0, vf) / top;
   vf += clamp(input.throttle, 0, 1) * power * (1 - ratio * ratio) * DT;
   if (input.brake > 0) {
@@ -100,7 +122,8 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
     else vf = Math.max(-CAR.reverseMax, vf - CAR.reverseAccel * input.brake * DT);
   }
   if (input.throttle < 0.05) vf -= vf * CAR.drag * 3 * DT;
-  if (c.offroad && vf > CAR.grassTopSpeed) vf = Math.max(CAR.grassTopSpeed, vf - CAR.grassDrag * DT);
+  if (c.spin > 0) { c.spin--; vf -= vf * 1.2 * DT; }
+  if (c.offroad && !turbo && !flying && vf > CAR.grassTopSpeed) vf = Math.max(CAR.grassTopSpeed, vf - CAR.grassDrag * DT);
 
   if (c.unloading > 0) {
     c.unloading--;
@@ -124,6 +147,13 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
   c.vz = fz * vf - fx * vl;
   c.x += c.vx * DT;
   c.z += c.vz * DT;
+
+  if (!flying) return;
+  c.hopV -= HOP.gravity * DT;
+  c.hop += c.hopV * DT;
+  if (c.hop > 0) return;
+  c.hop = c.hopV = 0;
+  c.impact = 7;
 }
 
 /** Update track position and progress, and keep the car inside the barriers. */
@@ -159,7 +189,7 @@ export function constrainToTrack(c: CarState, track: Track) {
 
 export function resetToTrack(c: CarState, track: Track) {
   const d = clamp(c.d, -4, 4), p = track.pose(c.s, d);
-  Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90 });
+  Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90, spin: 0, hop: 0, hopV: 0 });
 }
 
 /** Two circles per car. `pushA` and `pushB` scale how much each is thrown; 1 and 1 are equal masses. */

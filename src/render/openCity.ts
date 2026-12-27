@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RAMP, STREET, type City } from '../sim/city.ts';
-import { buildBlocks, buildLamps, buildLandmarks, Chunks, houseBuilder, instanced, plantTrees } from './city.ts';
+import { buildBlocks, buildLandmarks, Chunks, houseBuilder, instanced, plantTrees } from './city.ts';
 import { banner, buildSky, buildTerrain, groundColor, type Road, type Site } from './environment.ts';
 import { box, merge, Quads, random, tint } from './geo.ts';
 import type { Theme } from './themes.ts';
@@ -37,12 +37,6 @@ export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
   for (const o of city.obstacles) if (o.kind === 'tree') trees.push({ x: o.x, z: o.z, size: 0.9 + r() * 0.5 });
   plantTrees(site, trees);
   city.obstacles.forEach((o) => { if (o.kind === 'fountain') buildFountain(site, o.x, o.z); });
-
-  const poles = city.streets.flatMap((s, i) => [0.18, 0.42, 0.62, 0.85].map((share, k) => {
-    const side = (i + k) % 2 ? 1 : -1, p = city.at(i, s.length * share, side * (STREET.wall + 0.1));
-    return new THREE.Matrix4().makeRotationY(Math.atan2(s.tx, s.tz) + (side > 0 ? Math.PI : 0)).setPosition(p.x, city.height(p.x, p.z), p.z);
-  }));
-  buildLamps(scene, theme, poles);
   return animate;
 }
 

@@ -72,6 +72,10 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #boost { height: 14px; margin: 8px 0 4px; border-radius: 7px; background: var(--glass); padding: 3px; }
 #fill { height: 100%; border-radius: 4px; background: var(--sun); }
 #boost.hot #fill { background: #6fe6ff; }
+#item { position: absolute; right: 24px; bottom: 158px; display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 8px; border-radius: var(--radius); background: var(--glass); text-shadow: none; font-size: 16px; }
+#item img { width: 60px; height: 60px; border-radius: 12px; background: var(--soft); }
+#item kbd { min-width: 28px; padding: 3px 8px; border-radius: 7px; background: var(--sun); color: var(--navy); font: inherit; font-weight: 700; text-align: center; }
+#item.none { padding: 6px 14px; font-size: 14px; opacity: .75; } #item.none :is(img, kbd), #pads .none img { display: none; }
 #wrong { position: absolute; top: 28%; left: 50%; transform: translateX(-50%); background: var(--red); padding: 10px 26px; border-radius: 99px; font-size: 24px; font-weight: 600; text-shadow: none; white-space: nowrap; }
 #count { position: absolute; inset: 34% 0 auto; text-align: center; font-size: clamp(72px, 17vmin, 160px); line-height: 1; font-weight: 700; letter-spacing: -.04em; }
 .pop { animation: pop .35s ease-out; }
@@ -185,7 +189,7 @@ legend { font-size: 14px; font-weight: 500; padding: 0 0 5px; }
 .driver img { width: 100%; max-width: 66px; aspect-ratio: 1; border-radius: 8px; display: block; }
 #start { flex: none; margin-top: clamp(10px, 2.2vh, 24px); }
 /* Key help sits in a corner cut out of the picture. */
-.keys { position: fixed; right: 0; bottom: 0; padding: 16px 24px 18px 22px; max-width: calc(100vw - min(43vw, 500px) - 48px); display: flex; flex-wrap: wrap; justify-content: end; gap: 6px 20px; pointer-events: none; background: var(--white); color: var(--muted); border-radius: var(--radius) 0 0; font-size: 14px; z-index: 1; }
+.keys { position: fixed; right: 0; bottom: 0; padding: 16px 24px 18px 22px; max-width: calc(100vw - min(43vw, 500px) - 48px); display: flex; flex-wrap: wrap; justify-content: end; gap: 6px 15px; pointer-events: none; background: var(--white); color: var(--muted); border-radius: var(--radius) 0 0; font-size: 14px; z-index: 1; }
 .keys::before, .keys::after { content: ""; position: absolute; width: 16px; height: 16px; background: radial-gradient(circle at 0 0, transparent 15.5px, var(--white) 16px); }
 .keys::before { right: 8px; bottom: 100%; }
 .keys::after { right: 100%; bottom: 8px; }
@@ -267,6 +271,10 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 #pads div { display: flex; gap: 10px; pointer-events: auto; }
 #pads button { width: 76px; height: 76px; padding: 0; background: rgb(12 17 29 / .55); touch-action: none; }
 #pads .on { background: var(--white); color: var(--navy); }
+#pads [data-pad=use] { position: absolute; right: 16px; bottom: 204px; pointer-events: auto; background: var(--white); box-shadow: 0 0 0 3px var(--sun); }
+#pads [data-pad=use].none { visibility: hidden; }
+#pads [data-pad=use] img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.touch #item { display: none; }
 .touch #hud { --map: 110px; }
 .touch #map { bottom: auto; left: auto; top: 72px; right: 16px; object-position: right top; }
 .touch[data-game=express] #message { left: 50%; }
@@ -324,6 +332,7 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
   .board { margin-top: 2px; gap: 2px; } .board li { font-size: 12px; padding: 1px 8px 1px 14px; }
   #target { top: 8px; width: 240px; padding: 8px 12px; } #target p { font-size: 14px; margin-top: 4px; } #distance { font-size: 20px; } #hud #rival { font-size: 12px; }
   #message { top: 96px; padding-block: 6px; } #message b { font-size: 18px; } #message.won b { font-size: 26px; }
+  #pads [data-pad=use] { bottom: 104px; }
   .touch #hud { --map: 84px; } .touch #map { top: 66px; } .touch[data-game=race] #dash { right: 280px; bottom: 16px; } #hud #note { font-size: 12px; } .touch #cargo { padding: 6px 10px; } .touch #slots li { width: 36px; height: 36px; }
   .card { gap: 8px; padding: 14px 18px; } h2 { font-size: 24px; } #table { gap: 3px; } #table li { padding-block: 4px; font-size: 14px; }
 }

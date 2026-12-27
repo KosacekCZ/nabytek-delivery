@@ -26,11 +26,11 @@ export class Smoke {
     scene.add(points);
   }
 
-  emit(x: number, y: number, z: number, color: THREE.Color, alpha: number) {
+  emit(x: number, y: number, z: number, color: THREE.Color, alpha: number, up = 0) {
     const i = this.next;
     this.next = (i + 1) % MAX;
     this.pos.set([x, y, z], i * 3);
-    this.vel.set([(Math.random() - 0.5) * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2], i * 3);
+    this.vel.set([(Math.random() - 0.5) * 2, 0.8 + up + Math.random(), (Math.random() - 0.5) * 2], i * 3);
     this.col.set([color.r, color.g, color.b, alpha], i * 4);
     this.size[i] = 0.7;
     this.life[i] = 1;

@@ -199,7 +199,7 @@ export class CarModel {
   private body = new THREE.Group();
   private wheels: { pivot: THREE.Group; r: number }[] = [];
   private brakeLight = new THREE.MeshBasicMaterial({ color: 0x7a0a0a });
-  private flames: THREE.Mesh[] = [];
+  private flames: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private travel = 0;
   private cargo = new THREE.Group();
   private loaded = '';
@@ -313,7 +313,7 @@ export class CarModel {
   }
 
   /** `roll` and `pitch` are body lean on the suspension, in radians. */
-  animate(dt: number, speed: number, steer: number, roll: number, pitch: number, braking: boolean, boosting: boolean) {
+  animate(dt: number, speed: number, steer: number, roll: number, pitch: number, braking: boolean, boosting: boolean, turbo: boolean) {
     this.travel += speed * dt;
     this.wheels.forEach(({ pivot, r }, i) => {
       pivot.rotation.y = i < 2 ? -steer * 0.42 : 0;
@@ -326,8 +326,10 @@ export class CarModel {
     this.driver.head.rotation.y += (-steer * 0.45 - this.driver.head.rotation.y) * k;
     this.brakeLight.color.setHex(braking ? 0xff2a1a : this.night ? 0xb81410 : 0x7a0a0a);
     for (const f of this.flames) {
-      f.visible = boosting;
-      f.scale.set(1, 1, 0.75 + Math.random() * 0.6);
+      f.visible = boosting || turbo;
+      const fat = turbo ? 1.8 : 1;
+      f.scale.set(fat, fat, (turbo ? 2 : 0.75) + Math.random() * 0.6);
+      f.material.color.setHex(turbo ? 0xff8a2b : 0x7fe9ff);
     }
   }
 }

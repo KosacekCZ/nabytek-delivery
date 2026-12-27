@@ -54,6 +54,13 @@ export const CAR = {
   halfLength: 2.15,
 };
 
+/** The rush of a super nitro, which leaves the boost gauge alone. */
+export const TURBO = { topSpeed: 80, accel: 42 };
+/** Share of grip left on oil. */
+export const OIL_GRIP = 0.3;
+/** Being thrown into the air by a hydrant: 9.8 m/s against this gravity is about 2 m up. */
+export const HOP = { launch: 9.8, gravity: 24 };
+
 /** Handling of a vehicle, as multiples of the CAR values, and how many pieces of furniture it holds. */
 export interface CarSpec { id: string; name: string; topSpeed: number; accel: number; grip: number; charge: number; capacity: number }
 export const CAR_SPECS: CarSpec[] = [

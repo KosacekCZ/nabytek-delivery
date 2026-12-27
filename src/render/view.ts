@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { angleDiff, forwardSpeed, type CarState } from '../sim/car.ts';
 import { CAR_SPECS } from '../sim/config.ts';
+import { cityField, trackField } from '../sim/field.ts';
+import { ITEM } from '../sim/items.ts';
 import type { Track } from '../sim/track.ts';
 import { City } from '../sim/city.ts';
 import type { ExpressCar, ExpressWorld } from '../sim/express.ts';
@@ -13,6 +15,7 @@ import { furniture, furnitureMaterial } from './furniture.ts';
 import { SkidMarks, Smoke } from './effects.ts';
 import { buildEnvironment } from './environment.ts';
 import { ExpressView } from './expressView.ts';
+import { itemModels, ItemsView } from './itemsView.ts';
 import { buildOpenCity } from './openCity.ts';
 import { themeFor, type Theme } from './themes.ts';
 
@@ -39,6 +42,7 @@ export class View {
   /** The one that belongs to the loaded level is set. */
   private delivery?: DeliveryView;
   private express?: ExpressView;
+  private items!: ItemsView;
   private animateScenery!: (t: number) => void;
   /** The heading the camera looks along. */
   yaw = 0;
@@ -51,6 +55,7 @@ export class View {
   /** The player's headlights, at night. */
   private beam?: THREE.SpotLight;
   private smokeColor = new THREE.Color();
+  private water = new THREE.Color();
   /** Smoothed nose-up angle per car, for jumps. */
   private pitch: number[] = [];
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -72,6 +77,11 @@ export class View {
   /** Pictures of each CATALOG product on a transparent ground, as data URLs. */
   productIcons(size = 112) {
     return this.pictures(furniture.map((geo) => new THREE.Mesh(geo, furnitureMaterial)), size, [3.6, 3.1, 5.6], [0, 0.95, 0], null);
+  }
+
+  /** Pictures of each of ITEMS, like the products. */
+  itemIcons(size = 128) {
+    return this.pictures(itemModels(), size, [2.2, 2.6, 6.2], [0, 0.95, 0], null);
   }
 
   private pictures(subjects: THREE.Object3D[], size: number, from: [number, number, number], to: [number, number, number], background: number | null) {
@@ -104,6 +114,7 @@ export class View {
     // Smoke and dust are drawn unlit, so darken them here.
     this.dust.set(theme.dust).multiplyScalar(night ? 0.3 : 1);
     this.smokeColor.set(SMOKE).multiplyScalar(night ? 0.4 : 1);
+    this.water.set(0xd6efff).multiplyScalar(night ? 0.45 : 1);
     // Goods to pick up have to stand out in the dark.
     furnitureMaterial.color.setScalar(night ? 1.7 : 1);
     this.sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
@@ -120,6 +131,7 @@ export class View {
     this.skids = new SkidMarks(this.scene);
     this.delivery = level instanceof City ? undefined : new DeliveryView(this.scene, level);
     this.express = level instanceof City ? new ExpressView(this.scene, level, night) : undefined;
+    this.items = new ItemsView(this.scene, level instanceof City ? cityField(level) : trackField(level), (x, z) => (level instanceof City ? level.ground(x, z) : level.height(x, z)), theme);
     this.beam = undefined;
     if (night) {
       this.beam = new THREE.SpotLight(0xfff0d0, 170, 90, 0.42, 0.9, 1);
@@ -179,6 +191,7 @@ export class View {
     const target = this.models[focus].root.position;
     if ('traffic' in world) this.express?.update(focus, before.traffic, world, alpha, this.time, target);
     else this.delivery?.update(world, focus, this.time);
+    this.items.update(world, alpha, this.time, dt, target, (x, y, z, up) => this.smoke.emit(x, y, z, this.water, 0.5, up));
     this.smoke.update(dt);
 
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
@@ -215,7 +228,7 @@ export class View {
     const ground = (gx: number, gz: number) => this.level.height(gx, gz);
     const x = mix(a.x, b.x), z = mix(a.z, b.z), heading = a.heading + angleDiff(b.heading, a.heading) * alpha;
     const fx = Math.sin(heading), fz = Math.cos(heading), air = 'air' in b, flat = air ? 0.07 : 0.03;
-    const y = (air ? mix((a as ExpressCar).y, (b as ExpressCar).y) : ground(x, z)) + flat;
+    const y = (air ? mix((a as ExpressCar).y, (b as ExpressCar).y) : ground(x, z) + mix(a.hop, b.hop)) + flat;
     const front = ground(x + fx * 1.3, z + fz * 1.3), back = ground(x - fx * 1.3, z - fz * 1.3);
     const left = ground(x + fz * 0.9, z - fx * 0.9), right = ground(x - fz * 0.9, z + fx * 0.9);
     m.root.position.set(x, y, z);
@@ -226,15 +239,18 @@ export class View {
       const climb = speed > 4 ? Math.max(-0.3, Math.min(0.3, Math.atan2(vy, speed) * Math.sign(forwardSpeed(b)))) : nose;
       nose = this.pitch[i] += (climb - this.pitch[i]) * (1 - Math.exp(-12 * dt));
     }
-    m.root.rotation.set(-nose, heading, Math.atan2(left - right, 1.8), 'YXZ');
+    if (b.hop > 0) nose += Math.max(-0.25, Math.min(0.25, b.hopV * 0.025));
+    // A spin on a banana peel is for show: once round, slowing down, while the van slides on.
+    const unspun = Math.max(0, b.spin ? b.spin + 1 - alpha : 0) / ITEM.spin;
+    m.root.rotation.set(-nose, heading + unspun * unspun * Math.PI * 2, Math.atan2(left - right, 1.8), 'YXZ');
     if (dt === 0) return;
 
     const v = forwardSpeed(b), accel = (v - this.lastSpeed[i]) / dt;
     this.lastSpeed[i] = v;
     const grip = Math.min(1, Math.abs(v) / 20);
-    m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting);
+    m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting, b.turbo > 0);
 
-    const flying = air && (b as ExpressCar).air > 0, sliding = !flying && Math.abs(b.slip) > 5 && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6;
+    const flying = b.hop > 0 || air && (b as ExpressCar).air > 0, sliding = !flying && (Math.abs(b.slip) > 5 || b.spin > 0) && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6;
     for (const side of [0.9, -0.9]) {
       const wx = x - fx * 1.3 + fz * side, wz = z - fz * 1.3 - fx * side, wy = ground(wx, wz);
       if (sliding && !b.offroad) this.skids.mark(`${i}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
@@ -254,14 +270,15 @@ export class View {
     const back = (portrait ? 9 : 6.8) + speed * 0.018, up = (portrait ? 3 : 1.9) + roof;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const x = target.x - fx * back, z = target.z - fz * back;
-    this.camera.position.set(x, Math.max(target.y + up, this.level.height(x, z) + 1.4), z);
+    // Stay lower than a van that a hydrant throws up, so that the jump shows.
+    this.camera.position.set(x, Math.max(target.y - car.hop * 0.6 + up, this.level.height(x, z) + 1.4), z);
     this.shake = Math.max(this.shake * Math.exp(-7 * dt), this.calm ? 0 : Math.min(0.5, car.impact * 0.03));
     if (dt > 0) {
       this.camera.position.x += (Math.random() - 0.5) * this.shake;
       this.camera.position.y += (Math.random() - 0.5) * this.shake;
     }
     this.camera.lookAt(target.x + fx * 7, target.y + 0.35 + roof * 0.6, target.z + fz * 7);
-    const fov = (portrait ? 68 : 60) + (this.calm ? 0 : Math.min(speed, 64) * 0.2 + (car.boosting ? 5 : 0));
+    const fov = (portrait ? 68 : 60) + (this.calm ? 0 : Math.min(speed, 64) * 0.2 + (car.turbo ? 12 : car.boosting ? 5 : 0));
     if (Math.abs(fov - this.camera.fov) > 0.01) {
       this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt));
       this.camera.updateProjectionMatrix();

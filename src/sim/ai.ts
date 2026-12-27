@@ -1,6 +1,8 @@
 import { angleDiff, clamp, forwardSpeed, maxYawRate, type CarInput } from './car.ts';
-import { CAR, CAR_SPECS, DIFFICULTIES, TRACK, type Skill } from './config.ts';
+import { CAR, CAR_SPECS, DIFFICULTIES, TRACK, TURBO, type Skill } from './config.ts';
 import { hash, kindAt, slotsAhead, wants } from './delivery.ts';
+import { trackField } from './field.ts';
+import { BANANA, BARRICADE, ITEM, NITRO, OIL } from './items.ts';
 import { CATALOG } from './catalog.ts';
 import type { World } from './world.ts';
 import type { Track } from './track.ts';
@@ -13,7 +15,7 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
   const { catchUp, ease, share } = DIFFICULTIES[world.settings.difficulty];
   const v = forwardSpeed(car);
 
-  if (world.raceTick < skill.reaction) return { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false };
+  if (world.raceTick < skill.reaction) return { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false };
 
   // Traffic: move to the side with more room around the nearest slower car ahead.
   let dodge = 0, nearest = 8 + v * 0.45, blocked = false;
@@ -30,6 +32,18 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
     dodge = o.d + side * 3.1 - lineHere;
     blocked = gap > 3 && gap < 9 && Math.abs(o.d - car.d) < 2 && forwardSpeed(o) < v;
   });
+  // Things on the road, if this driver notices them in time.
+  for (const t of world.items.things) {
+    if (t.kind === BARRICADE && t.hp <= 0 || hash(t.id, id, 9) > skill.greed) continue;
+    const p = track.project(t.x, t.z, t.at), gap = track.delta(p.s, car.s);
+    if (gap < -2 || gap > Math.max(nearest, 14 + v * 0.8)) continue;
+    const clear = (t.kind === BARRICADE ? ITEM.barricade.halfWidth : ITEM.radius[t.kind]) + CAR.halfWidth + 0.6, line = track.lineOffsetAt(p.s);
+    if (Math.abs(p.d - line - car.dodge) > clear && Math.abs(p.d - car.d) > clear) continue;
+    nearest = Math.max(gap, 0);
+    const room = TRACK.halfWidth - 1.3, side = p.d + clear > room ? -1 : p.d - clear < -room ? 1 : car.d < p.d ? -1 : 1;
+    dodge = p.d + side * clear - line || 1e-6;
+    blocked = false;
+  }
   car.dodge += clamp(dodge - car.dodge, -0.09, 0.09);
 
   // Pure pursuit towards a point on the line.
@@ -66,7 +80,7 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
   }
   const straight = limit > CAR.topSpeed * spec.topSpeed && Math.abs(error) < 0.08;
   const boost = car.boost > (car.boosting ? 0.05 : 0.75) && straight && band > -0.03 && !blocked;
-  limit = Math.min(limit, (boost ? CAR.boostTopSpeed : CAR.topSpeed * pace) * spec.topSpeed);
+  limit = Math.min(limit, (car.turbo ? TURBO.topSpeed : boost ? CAR.boostTopSpeed : CAR.topSpeed * pace) * spec.topSpeed);
   if (blocked) limit = Math.min(limit, v - 1);
 
   car.stuckTicks = Math.abs(v) < 2 ? car.stuckTicks + 1 : 0;
@@ -77,7 +91,22 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
     drift: false,
     boost,
     reset: car.stuckTicks > 120,
+    use: itemNow(world, id, track, skill, straight && band > -0.03 && !blocked),
   };
+}
+
+/** Whether this is the moment for the item on board: open road for a nitro, someone close behind for the rest. */
+function itemNow(world: World, id: number, track: Track, skill: Skill, clear: boolean) {
+  const car = world.cars[id];
+  if (car.item < 0 || car.held) return false;
+  if (car.item === NITRO) return clear;
+  // Think about it twice a second. Weaker drivers miss more chances.
+  if (world.tick % 30 !== id || hash(world.tick, id, 5) > skill.greed) return false;
+  const across = car.item === BANANA ? 2 : car.item === OIL ? 3.2 : 3.5;
+  return world.cars.some((o, i) => {
+    const gap = track.delta(o.s, car.s);
+    return i !== id && gap < -8 && gap > -45 && Math.abs(o.d - car.d) < across;
+  });
 }
 
 /** Lateral position of the most worthwhile furniture coming up, or null to stay on the racing line. */
@@ -95,5 +124,12 @@ function furnitureAhead(world: World, id: number, track: Track, skill: Skill, lo
     const score = CATALOG[kind].price / (gap + 12 + across * 6);
     if (score > best) { best = score; d = slot.d; }
   }
+  if (car.item < 0) trackField(track).boxes.forEach((b, i) => {
+    const gap = track.delta(b.s, car.s), box = world.items.boxes[i], across = Math.abs(b.d - car.d);
+    if (gap < 3 || gap > look + 31 || world.tick < box.readyAt || hash(i, id, box.gen + 50) > skill.greed) return;
+    if (across > 1 + gap * 0.16 || track.racingLine.curvature[Math.round(b.s / track.step) % n] > 0.021) return;
+    const score = 6000 / (gap + 12 + across * 6);
+    if (score > best) { best = score; d = b.d; }
+  });
   return d;
 }

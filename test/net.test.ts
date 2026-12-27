@@ -12,7 +12,7 @@ import { human, network, robot } from './network.ts';
 const track = new Track(MAPS[0]);
 
 it('packs a tick of keys into a number and back', () => {
-  for (let k = 0; k < 128; k++) if ((k & 12) !== 12) expect(packInput(unpackInput(k))).toBe(k);
+  for (let k = 0; k < 256; k++) if ((k & 12) !== 12) expect(packInput(unpackInput(k))).toBe(k);
 });
 
 describe('race over a slow connection', () => {

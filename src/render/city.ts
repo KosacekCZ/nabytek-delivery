@@ -176,13 +176,12 @@ export function buildCity(site: Site) {
   const trees = buildBlocks(site, house, r);
   chunks.build(scene, theme);
 
-  // Street trees and lamps on the pavement
+  // Street trees on the pavement
   for (let s = 14, i = 0; s < track.length; s += 23, i++) {
     const p = track.pose(s, (i % 2 ? 1 : -1) * 13.6);
     if (distance(p.x, p.z) > 13) trees.push({ x: p.x, z: p.z, size: 0.62 + r() * 0.2 });
   }
   plantTrees(site, trees);
-  lightStreets(site);
   return buildLandmarks(site);
 }
 
@@ -206,20 +205,29 @@ export function buildBlocks({ theme, distance, bounds: b }: Site, house: House, 
   return trees;
 }
 
+/** Where one of many copies ended up, to move it later. */
+export interface Placed { mesh: THREE.InstancedMesh; slot: number }
+
 export function instanced(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Material, at: THREE.Matrix4[], shadow = true) {
   // Split by area for culling, like the buildings.
-  const cells = new Map<string, THREE.Matrix4[]>();
-  for (const m of at) {
+  const cells = new Map<string, number[]>(), placed: Placed[] = [];
+  for (const [i, m] of at.entries()) {
     const key = `${Math.floor(m.elements[12] / 260)},${Math.floor(m.elements[14] / 260)}`;
-    cells.set(key, [...(cells.get(key) ?? []), m]);
+    cells.set(key, [...(cells.get(key) ?? []), i]);
   }
   for (const list of cells.values()) {
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach((m, i) => mesh.setMatrixAt(i, m));
+    list.forEach((i, slot) => {
+      mesh.setMatrixAt(slot, at[i]);
+      placed[i] = { mesh, slot };
+    });
     mesh.castShadow = shadow;
     mesh.computeBoundingSphere();
+    // Room for a lamp post that falls over
+    mesh.boundingSphere!.radius += 8;
     scene.add(mesh);
   }
+  return placed;
 }
 
 export function plantTrees({ scene, track, theme }: Site, trees: Tree[]) {
@@ -234,32 +242,23 @@ export function plantTrees({ scene, track, theme }: Site, trees: Tree[]) {
     new THREE.Matrix4().compose(new THREE.Vector3(x, track.height(x, z) - 0.1, z), q.setFromAxisAngle(up, i * 1.7), new THREE.Vector3(size, size, size))));
 }
 
-function lightStreets({ scene, track, theme, distance }: Site) {
-  const poles: THREE.Matrix4[] = [];
-  for (let s = 8, i = 0; s < track.length; s += 31, i++) {
-    const side = i % 2 ? 1 : -1, p = track.pose(s, side * 12.4);
-    if (distance(p.x, p.z) < 12) continue;
-    poles.push(new THREE.Matrix4().makeRotationY(p.heading + (side > 0 ? Math.PI : 0)).setPosition(p.x, track.height(p.x, p.z), p.z));
-  }
-  buildLamps(scene, theme, poles);
-}
-
-/** Street lamps with the arm towards local +x. */
+/** Street lamps with the arm towards local +x. Returns the posts, the lights and any pools of light. */
 export function buildLamps(scene: THREE.Scene, theme: Theme, poles: THREE.Matrix4[]) {
   // Arm reaches over the road, towards local +x
-  instanced(scene, merge([
+  const layers = [instanced(scene, merge([
     tint(new THREE.CylinderGeometry(0.08, 0.13, 7, 7).translate(0, 3.4, 0), 0x3b4148), box(2.4, 0.1, 0.1, 1.1, 6.9, 0, 0x3b4148), box(0.8, 0.14, 0.32, 2.2, 6.86, 0, 0x2a2e33),
-  ]), new THREE.MeshLambertMaterial({ vertexColors: true }), poles);
-  instanced(scene, new THREE.BoxGeometry(0.7, 0.06, 0.26).translate(2.2, 6.77, 0), new THREE.MeshBasicMaterial({ color: theme.lit ? 0xffe2a0 : 0xf4f1e4 }), poles, false);
-  if (!theme.lit) return;
+  ]), new THREE.MeshLambertMaterial({ vertexColors: true }), poles),
+  instanced(scene, new THREE.BoxGeometry(0.7, 0.06, 0.26).translate(2.2, 6.77, 0), new THREE.MeshBasicMaterial({ color: theme.lit ? 0xffe2a0 : 0xf4f1e4 }), poles, false)];
+  if (!theme.lit) return layers;
   // Pools of light on the road
   const c = document.createElement('canvas'), g = c.getContext('2d')!, glow = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   c.width = c.height = 128;
   glow.addColorStop(0, 'rgba(255,214,140,.75)'); glow.addColorStop(1, 'rgba(255,214,140,0)');
   g.fillStyle = glow;
   g.fillRect(0, 0, 128, 128);
-  instanced(scene, new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(4.5, 0.12, 0),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -4 }), poles, false);
+  layers.push(instanced(scene, new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2).translate(4.5, 0.12, 0),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -4 }), poles, false));
+  return layers;
 }
 
 /** Stand a landmark behind the outside of the street at a share of the lap, clear of every road. */

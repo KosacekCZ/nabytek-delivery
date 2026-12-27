@@ -1,8 +1,11 @@
 import { angleDiff, clamp, collideCars, forwardSpeed, NO_INPUT, spawnState, stepCar, type CarInput, type CarState } from './car.ts';
 import { City, STREET, type Spot } from './city.ts';
 import { CAR, CAR_SPECS, COUNTDOWN_TICKS, DT, TICK_RATE } from './config.ts';
+import { cityField } from './field.ts';
+import { BARRICADE, createItems, STONE, stepItems, type ItemEvent, type ItemState } from './items.ts';
 import { hash, kindAt, loadValue } from './delivery.ts';
-import { bounce, createTraffic, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
+import { bounce } from './bounce.ts';
+import { createTraffic, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
 import type { Driver } from './world.ts';
 
 /** Rules and balance of the Express mode. Times are in seconds, money in Kč. */
@@ -62,7 +65,7 @@ export type ExpressEvent = { car: number } & (
   | { type: 'knock' }
   | { type: 'land'; seconds: number }
   | { type: 'smash' }
-);
+) | ItemEvent;
 
 export interface ExpressCar extends CarState {
   /** Height of the wheels, and climb rate. */
@@ -102,6 +105,7 @@ export interface ExpressWorld {
   /** Tick each prop was last knocked over, and by what velocity. */
   smashed: Record<number, { tick: number; vx: number; vz: number }>;
   issued: number;
+  items: ItemState;
   over: boolean;
   events: ExpressEvent[];
 }
@@ -120,7 +124,7 @@ export function createExpress(city: City, drivers: Driver[], clock: number, seed
     couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
     traffic: createTraffic(city, seed, start),
     offers: [], clock: (clock ? clock * 60 : EXPRESS.startTime) * TICK_RATE,
-    smashed: {}, issued: 0, over: false, events: [],
+    smashed: {}, issued: 0, items: createItems(cityField(city)), over: false, events: [],
   };
   while (world.offers.length < offerCount(drivers.length)) world.offers.push(newOffer(world, 0, city, world.offers.length < EXPRESS.close));
   return world;
@@ -177,7 +181,9 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
   world.tick++;
   world.raceTick++;
   world.events = [];
-  moveTraffic(world.traffic, city, world.cars, world.settings.seed);
+  // Traffic queues at whatever stands in the road.
+  const blocks = world.items.things.filter((t) => t.kind === STONE || t.kind === BARRICADE && t.hp > 0);
+  moveTraffic(world.traffic, city, [...world.cars, ...blocks], world.settings.seed);
   if (world.raceTick <= 0) return;
 
   world.couriers.forEach((me, id) => {
@@ -188,7 +194,9 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
     else drive(world, id, stop ? { ...NO_INPUT, brake: forwardSpeed(car) > 1 ? 0.6 : 0 } : inputs[id] ?? NO_INPUT, city);
   });
   hitVans(world);
+  stepItems(world, inputs, cityField(city), moveTraffic === stepTraffic ? world.traffic : []);
   if (world.over) return;
+  for (const e of [...world.events]) if (e.type === 'trap' && (e.item === STONE || e.item === BARRICADE)) knock(world, e.car);
 
   world.couriers.forEach((me, id) => {
     if (me.combo && world.tick > me.comboEnds) me.combo = 0;
@@ -257,7 +265,7 @@ const offerAt = (world: ExpressWorld, id: number, city: City) => world.offers.fi
 function drive(world: ExpressWorld, id: number, input: CarInput, city: City) {
   const car = world.cars[id], me = world.couriers[id], spec = CAR_SPECS[world.drivers[id].model], { x, z } = car;
   // No grip in the air: coast, with a little say in where the nose points.
-  if (car.air) input = { ...NO_INPUT, throttle: 0.1, steer: input.steer * 0.3 };
+  if (car.air) input = { ...NO_INPUT, use: input.use, throttle: 0.1, steer: input.steer * 0.3 };
   car.d = 0;
   stepCar(car, input, spec, city.map.grip, () => putOnRoad(car, city));
   car.offroad = !car.air && city.blockAt(car.x, car.z)?.kind === 'park' && city.nearest(car.x, car.z).dist > STREET.wall;
@@ -387,7 +395,7 @@ function putOnRoad(car: ExpressCar, city: City) {
   const { street, along } = city.nearest(car.x, car.z), { tx, tz, length } = city.streets[street];
   const ahead = tx * Math.sin(car.heading) + tz * Math.cos(car.heading) >= 0;
   const p = city.at(street, clamp(along, 15, length - 15), ahead ? -STREET.lane : STREET.lane);
-  Object.assign(car, { ...p, heading: ahead ? Math.atan2(tx, tz) : Math.atan2(-tx, -tz), vx: 0, vz: 0, steer: 0, slip: 0, y: city.ground(p.x, p.z), vy: 0, air: 0, resetCooldown: 90 });
+  Object.assign(car, { ...p, heading: ahead ? Math.atan2(tx, tz) : Math.atan2(-tx, -tz), vx: 0, vz: 0, steer: 0, slip: 0, y: city.ground(p.x, p.z), vy: 0, air: 0, spin: 0, resetCooldown: 90 });
 }
 
 /** Where to go next: the customer, or the nearest offer. */

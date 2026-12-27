@@ -92,7 +92,7 @@ export class Sound {
     this.engine.gain.gain.setTargetAtTime(active ? 0.1 + throttle * 0.09 : 0, t, 0.06);
     const slide = active && !car.offroad ? Math.min(1, Math.max(0, Math.abs(car.slip) - 4) / 8) : 0;
     this.tyres.gain.setTargetAtTime(slide * 0.28, t, 0.05);
-    this.rush.gain.setTargetAtTime(active ? (car.boosting ? 0.5 : 0) + (car.offroad ? Math.min(v / 60, 0.35) : 0) + v * 0.0015 : 0, t, 0.08);
+    this.rush.gain.setTargetAtTime(active ? (car.turbo ? 0.9 : car.boosting ? 0.5 : 0) + (car.offroad ? Math.min(v / 60, 0.35) : 0) + v * 0.0015 : 0, t, 0.08);
   }
 
   tone(freq: number, length: number, volume = 0.3, type: OscillatorType = 'triangle', delay = 0) {
@@ -115,6 +115,47 @@ export class Sound {
   pickup(count: number) {
     this.tone(520 + count * 70, 0.12, 0.28);
     this.tone(780 + count * 105, 0.16, 0.22, 'triangle', 0.07);
+  }
+
+  /** An item picked up, used, or run into. */
+  item() {
+    [660, 880, 1175].forEach((f, i) => this.tone(f, 0.12, 0.22, 'triangle', i * 0.05));
+  }
+
+  drop() {
+    this.tone(300, 0.12, 0.3);
+    this.tone(200, 0.14, 0.3, 'triangle', 0.06);
+  }
+
+  nitro() {
+    this.sweep(180, 1400, 0.7, 0.3, 'sawtooth');
+  }
+
+  slip() {
+    this.sweep(1300, 260, 0.6, 0.3);
+  }
+
+  /** Metal, for a lamp post. */
+  clang() {
+    [410, 623, 1130].forEach((f) => this.tone(f, 0.5, 0.16, 'square'));
+  }
+
+  splash() {
+    this.sweep(240, 900, 0.5, 0.35);
+    this.clang();
+  }
+
+  private sweep(from: number, to: number, length: number, volume: number, type: OscillatorType = 'triangle') {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + length);
+    g.gain.setValueAtTime(volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + length);
+    o.connect(g).connect(this.effects);
+    o.start(t);
+    o.stop(t + length);
   }
 
   /** A blip for a trick, higher for each one in a row. */
