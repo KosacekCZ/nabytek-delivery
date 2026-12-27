@@ -57,10 +57,17 @@ Praha, Brno, Ostrava (in both modes) and the results.
 vans. In Express everyone shares the city, the orders and the clock, and the most money wins. Records on this computer
 count solo games only.
 
-There is no game server. The browsers connect to each other over WebRTC, with the default settings of the free public
-[PeerJS](https://peerjs.com) service, so there is no key or account to set up. The service introduces the players, and its
-relay passes the encrypted game data on where a direct connection fails. Google's public STUN server helps browsers find
-their own address. Some strict company or mobile networks block all of this.
+There is no game server. The browsers connect to each other over WebRTC. The free public [PeerJS](https://peerjs.com) service
+introduces the players and needs no key or account. Google's and Cloudflare's public STUN servers help browsers find their own address.
+Where a router or firewall prevents a direct connection, the encrypted game data needs a relay (TURN server). PeerJS no longer
+runs any, so put the address of a list of them in `.env`, for example from a free [Metered](https://www.metered.ca) account:
+
+```
+VITE_ICE_SERVERS_URL=https://<app>.metered.live/api/v1/turn/credentials?apiKey=<key of one credential>
+```
+
+This key ends up in the page, which Metered allows. Its secret key must not. Without a relay, some players cannot join. A relayed race
+uses about 100 MB an hour for each guest, and Express more.
 
 - `src/net/peer.ts` makes the connections, `src/net/room.ts` keeps the list of players.
 - `src/net/play.ts` runs a shared game. The host's browser runs the real simulation and sends its state 20 times a
