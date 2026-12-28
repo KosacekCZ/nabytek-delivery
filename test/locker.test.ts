@@ -180,6 +180,32 @@ test('only items a player owns can be worn', () => {
   expect(cleanGear(null)).toEqual({});
 });
 
+test('vans are unlocked once, for good, and only with enough money', () => {
+  const p = named(49999), { locker } = p;
+  expect(['courier', 'hauler', 'camper', 'scout', 'tank'].map((id) => locker.hasVan(id))).toEqual([true, false, false, false, false]);
+  expect(locker.buyVan('hauler')).toBe(false);
+  expect(locker.buyVan('tank')).toBe(false);
+  p.add({ money: 70001 });
+  const before = p.code();
+  expect(locker.buyVan('courier')).toBe(true);
+  expect(locker.balance).toBe(120000);
+  for (let i = 0; i < 2; i++) expect(locker.buyVan('hauler')).toBe(true);
+  expect(locker.balance).toBe(70000);
+  expect(new PlayerProfile().locker.hasVan('hauler')).toBe(true);
+  p.use(PlayerProfile.read(before)!);
+  expect([locker.hasVan('hauler'), locker.balance]).toEqual([true, 70000]);
+  const a = p.code();
+  // The same van bought on another device is paid for once.
+  device();
+  const q = new PlayerProfile();
+  q.use(PlayerProfile.read(before)!);
+  expect(q.locker.hasVan('hauler')).toBe(false);
+  q.locker.buyVan('hauler');
+  q.locker.buyVan('scout');
+  q.use(PlayerProfile.read(a)!);
+  expect([q.locker.hasVan('hauler'), q.locker.hasVan('scout'), q.locker.balance]).toEqual([true, true, 20000]);
+});
+
 test('nonsense in a code is ignored', () => {
   const p = new PlayerProfile();
   p.use(PlayerProfile.read(`NABYTEK1-${Buffer.from(JSON.stringify({

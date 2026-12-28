@@ -68,11 +68,13 @@ export const HOP = { launch: 9.8, gravity: 24 };
 
 /** Handling of a vehicle, as multiples of the CAR values, and how many pieces of furniture it holds. */
 export interface CarSpec { id: string; name: string; topSpeed: number; accel: number; grip: number; charge: number; capacity: number }
-export const CAR_SPECS: CarSpec[] = [
-  { id: 'courier', name: 'Courier', topSpeed: 1, accel: 1, grip: 1, charge: 1, capacity: 5 },
-  { id: 'hauler', name: 'Hauler', topSpeed: 1.035, accel: 1.06, grip: 0.92, charge: 1.1, capacity: 5 },
-  { id: 'camper', name: 'Camper', topSpeed: 0.975, accel: 1.14, grip: 1.03, charge: 1.3, capacity: 6 },
-  { id: 'scout', name: 'Scout', topSpeed: 1, accel: 0.96, grip: 1.06, charge: 0.6, capacity: 4 },
+/** One that players can pick, and what it costs to unlock. */
+export interface VanSpec extends CarSpec { price: number }
+export const CAR_SPECS: VanSpec[] = [
+  { id: 'courier', name: 'Courier', topSpeed: 1, accel: 1, grip: 1, charge: 1, capacity: 5, price: 0 },
+  { id: 'hauler', name: 'Hauler', topSpeed: 1.035, accel: 1.06, grip: 0.92, charge: 1.1, capacity: 5, price: 50000 },
+  { id: 'camper', name: 'Camper', topSpeed: 0.975, accel: 1.14, grip: 1.03, charge: 1.3, capacity: 6, price: 50000 },
+  { id: 'scout', name: 'Scout', topSpeed: 1, accel: 0.96, grip: 1.06, charge: 0.6, capacity: 4, price: 50000 },
 ];
 
 /**

@@ -96,6 +96,7 @@ function showBalance() {
   $('balance').textContent = formatMoney(balance);
   $('banked').firstElementChild!.textContent = `You have ${formatMoney(balance)}, ${crates ? `enough for ${crates === 1 ? 'a crate' : `${crates} crates`}.` : `${formatMoney(CRATE_PRICE - balance)} short of a crate.`}`;
   $('spend').textContent = crates ? 'Open a crate' : 'Garage';
+  form.restock();
 }
 
 /** Tell the title-screen camera which part of the window the options cover. */
@@ -107,8 +108,8 @@ function measureMenu() {
 const snapshot = (): Before => play instanceof GuestPlay ? play.before : ({ cars: structuredClone((shift ?? world).cars), traffic: shift ? structuredClone(shift.traffic) : [], mayhem: structuredClone(shift?.mayhem) });
 
 /** This player as others see them. */
-function myProfile(): Profile {
-  const { driver, car, color } = form.value, person = PEOPLE.find((p) => p.id === driver)!, { gear } = profile.locker.data;
+function myProfile(car = form.value.car): Profile {
+  const { driver, color } = form.value, person = PEOPLE.find((p) => p.id === driver)!, { gear } = profile.locker.data;
   return { name: profile.name ?? person.name, look: person.look, color: gearColor(gear) ?? color, gear, model: CAR_SPECS.findIndex((c) => c.id === car) };
 }
 
@@ -155,8 +156,8 @@ function plan(people: Profile[], night: boolean, weather: Weather): Start {
   return { shared, drivers, you: drivers.length - people.length, seed: Math.floor(Math.random() * 1e6), night, weather };
 }
 
-/** Set up whichever mode is chosen. The title screen is always by day, and dry. */
-function newGame(start = plan([myProfile()], false, 'clear')) {
+/** Set up whichever mode is chosen. The title screen is always by day, and dry, and shows locked vans too. */
+function newGame(start = plan([myProfile(form.shownCar)], false, 'clear')) {
   play = null;
   me = start.you;
   sound.weather = start.weather;
@@ -547,7 +548,8 @@ expressHud = new ExpressHud(icons);
 const itemIcons = view.itemIcons();
 slot = new ItemSlot(itemIcons);
 pockets = new Pockets(itemIcons, MAYHEM.slots);
-const form = new OptionsForm($('options'), tracks, cities, portraits, (changed) => {
+const form = new OptionsForm($('options'), tracks, cities, portraits, profile.locker, (changed) => {
+  if (changed === 'car') showBalance();
   // Picking one of the free colours takes the crate colour off.
   if (changed === 'color' && profile.locker.data.gear.paint) {
     profile.locker.wear('paint', null);

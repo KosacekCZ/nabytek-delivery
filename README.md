@@ -87,10 +87,13 @@ vehicle; within these every item is equally likely. An item the player already h
 The garage keeps the rest a secret: until an item is
 found it only counts towards its rarity. Items are only for show: a special vehicle drives like the van picked on the title screen.
 
+The Courier is free. The other vans cost 50 000 Kč each (`price` in `CAR_SPECS`) and are unlocked on the title screen, for every mode.
+A locked van can be looked at there, but the player drives the last one they had. Computer drivers use all of them.
+
 - `src/game/cosmetics.ts`: price, chances and the list of items. Ids are places in the lists and are saved in browsers, so add at
   the end and never reorder. A new special vehicle also needs a body in `src/render/specialCars.ts`, a new rim a style in `rims.ts`,
   a new hat or glasses a model in `accessories.ts`. A driver wears one of each.
-- `src/game/locker.ts`: what a player has. It keeps the money earned per device and every crate ever opened with its price and refund terms. These only grow, and
+- `src/game/locker.ts`: what a player has. It keeps the money earned per device and every crate ever opened with its price and refund terms, and what was paid for each van. These only grow, and
   the balance and items follow from them, so merging an old profile code neither loses nor duplicates anything. Crates are
   saved before their animation starts.
 - `src/game/garage.ts` is the window, `src/render/unboxing.ts` the animation, `src/render/trail.ts` the trails.
