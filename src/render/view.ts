@@ -3,10 +3,14 @@ import { COSMETICS, worn, type Cosmetic } from '../game/cosmetics.ts';
 import { angleDiff, forwardSpeed, type CarState } from '../sim/car.ts';
 import { cityField, trackField } from '../sim/field.ts';
 import { ITEM } from '../sim/items.ts';
+import { BLACKOUT, isOn, STORM } from '../sim/cityEvents.ts';
+import { OVERBOARD } from '../sim/overboard.ts';
+import { hullOf, inTram, passenger, RIDE, VEHICLES } from '../sim/vehicles.ts';
+import { RidesView } from './ridesView.ts';
 import type { Track } from '../sim/track.ts';
 import { City } from '../sim/city.ts';
 import type { ExpressCar, ExpressWorld } from '../sim/express.ts';
-import { inVan, watched, whereabouts, type Mayhem } from '../sim/mayhem.ts';
+import { watched, whereabouts, type Mayhem } from '../sim/mayhem.ts';
 import { MayhemView } from './mayhemView.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
 import type { Weather } from '../sim/weather.ts';
@@ -20,18 +24,23 @@ import { furniture, furnitureMaterial } from './furniture.ts';
 import { SkidMarks, Smoke } from './effects.ts';
 import { buildEnvironment } from './environment.ts';
 import { ExpressView } from './expressView.ts';
-import { itemModels, ItemsView } from './itemsView.ts';
+import { itemModels, ItemsView, PUFF } from './itemsView.ts';
 import { buildOpenCity } from './openCity.ts';
 import { themeFor, type Theme } from './themes.ts';
 import { Falling, weatherSurfaces } from './weather.ts';
 import { Trail } from './trail.ts';
 import { crateModel, Unboxing, wheelModel } from './unboxing.ts';
 
-const SMOKE = 0xeef1f4;
+const SMOKE = 0xeef1f4, HEADLIGHTS = 170;
+/** Share of the light left in a blackout, and how near the fog of a snowstorm is. */
+const DIM = 0.22, WHITEOUT: [number, number] = [18, 120];
 const rear = new THREE.Vector3(), across = new THREE.Vector3();
 
 /** What the last tick started from, for blending between ticks. */
 export interface Before { cars: CarState[]; traffic: TrafficCar[]; mayhem?: Mayhem | null }
+
+/** The vehicle that a player drives, as the camera sees it. */
+interface Seat { root: THREE.Object3D; height: number; body: CarState; van?: CarModel; tram?: boolean }
 
 /** Draws a World or an ExpressWorld. Reads simulation state and never writes to it. */
 export class View {
@@ -47,7 +56,9 @@ export class View {
   private trails: (Trail | undefined)[] = [];
   /** The player's driver, standing by the car on the title screen. */
   private host?: Character;
-  private lastSpeed: number[] = [];
+  private lastSpeed: Record<string, number> = {};
+  /** Stands for the front of a tram that a player drives. */
+  private cab = new THREE.Object3D();
   private smoke!: Smoke;
   private skids!: SkidMarks;
   /** The one that belongs to the loaded level is set. */
@@ -57,6 +68,11 @@ export class View {
   private items!: ItemsView;
   /** Set when it rains or snows. */
   private falling?: Falling;
+  /** Snow of a passing storm, and how far that and a blackout have come, 0 to 1. */
+  private storm?: Falling;
+  private stormy = 0;
+  private dark = 0;
+  private rides?: RidesView;
   private crate?: Unboxing;
   private animateScenery!: (t: number) => void;
   /** The heading the camera looks along. */
@@ -73,8 +89,10 @@ export class View {
   private beam?: THREE.SpotLight;
   private smokeColor = new THREE.Color();
   private water = new THREE.Color();
-  /** Smoothed nose-up angle per car, for jumps. */
-  private pitch: number[] = [];
+  private soot = new THREE.Color(0x1c1a1a);
+  private fire = new THREE.Color(0xff8a2b);
+  /** Smoothed nose-up angle per vehicle, for jumps. */
+  private pitch: Record<string, number> = {};
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -192,13 +210,18 @@ export class View {
     this.express = level instanceof City ? new ExpressView(this.scene, level, night) : undefined;
     this.items = new ItemsView(this.scene, level instanceof City ? cityField(level) : trackField(level), (x, z) => (level instanceof City ? level.ground(x, z) : level.height(x, z)), theme);
     this.beam = undefined;
-    if (night) {
-      this.beam = new THREE.SpotLight(0xfff0d0, 170, 90, 0.42, 0.9, 1);
+    // In an open city also by day, for a blackout.
+    if (night || level instanceof City) {
+      this.beam = new THREE.SpotLight(0xfff0d0, night ? HEADLIGHTS : 0, 90, 0.42, 0.9, 1);
       this.scene.add(this.beam, this.beam.target);
     }
   }
 
   private unload() {
+    this.storm = undefined;
+    this.stormy = this.dark = 0;
+    this.rides?.dispose();
+    this.rides = undefined;
     this.host?.dispose();
     this.mayhem?.dispose();
     this.mayhem = undefined;
@@ -242,15 +265,17 @@ export class View {
     this.host?.dispose();
     this.host = new Character(world.drivers[focus].look, false, onHead(world.drivers[focus]));
     this.scene.add(this.host.root);
-    this.lastSpeed = world.cars.map(() => 0);
+    this.lastSpeed = {};
     this.yaw = world.cars[focus].heading;
     this.shake = 0;
     this.smoke.clear();
     this.skids.clear();
-    this.pitch = world.cars.map(() => 0);
+    this.pitch = {};
     this.delivery?.reset();
     this.express?.reset(customers, world.drivers.length);
     this.mayhem?.dispose();
+    this.rides?.dispose();
+    this.rides = 'mayhem' in world && world.mayhem ? new RidesView(this.scene, this.theme.night) : undefined;
     this.mayhem = 'mayhem' in world && world.mayhem ? new MayhemView(this.scene, this.level as City, world as ExpressWorld & { mayhem: Mayhem }, this.theme.night) : undefined;
   }
 
@@ -258,25 +283,32 @@ export class View {
   render(before: Before, world: World | ExpressWorld, alpha: number, dt: number, focus: number, mode: 'orbit' | 'chase', look: { yaw: number; pitch: number } | null = null) {
     this.time += dt;
     this.animateScenery(this.time);
-    world.cars.forEach((car, i) => this.placeCar(i, before.cars[i], car, alpha, dt));
-    this.models.forEach((m, i) => { m.root.visible = mode === 'chase' || i === focus; });
-    this.models[focus].driver.root.visible = mode === 'chase';
     this.host!.root.visible = mode === 'orbit';
-    world.cars.forEach((car, i) => this.models[i].carry(car.load));
+    const seats = 'mayhem' in world && world.mayhem ? this.placeRides(before, world as ExpressWorld & { mayhem: Mayhem }, alpha, dt) : undefined;
+    if (!seats) world.cars.forEach((car, i) => {
+      this.placeCar(this.models[i], `${i}`, before.cars[i], car, alpha, dt);
+      this.models[i].carry(car.load);
+    });
+    if (!seats || mode === 'orbit') this.models.forEach((m, i) => { m.root.visible = mode === 'chase' || i === focus; });
+    if (!seats || mode === 'orbit') this.models[focus].driver.root.visible = mode === 'chase';
     const mayhem = 'mayhem' in world ? world.mayhem : null, eye = mayhem ? watched(world as ExpressWorld, focus) : focus, onFoot = !!mayhem?.players[eye].out;
     if (mayhem) {
       this.mayhem!.update(before.mayhem, world as ExpressWorld & { mayhem: Mayhem }, alpha, this.time, dt);
-      this.models.forEach((m, i) => { if (!inVan(mayhem, i)) m.driver.root.visible = false; else if (mode === 'chase') m.driver.root.visible = true; });
+      this.splashes(world as ExpressWorld & { mayhem: Mayhem }, dt);
     }
-    const target = onFoot ? this.mayhem!.places[eye] : this.models[eye].root.position;
+    const seat = seats?.[eye], target = onFoot ? this.mayhem!.places[eye] : seat?.root.position ?? this.models[eye].root.position;
     if ('traffic' in world) this.express?.update(focus, before.traffic, world, alpha, this.time, target);
     else this.delivery?.update(world, focus, this.time);
-    this.items.update(world, alpha, this.time, dt, target, (x, y, z, up) => this.smoke.emit(x, y, z, this.water, 0.5, up));
+    this.items.update(world, alpha, this.time, dt, target, (x, y, z, up, puff) => {
+      const [color, thick] = puff === PUFF.soot ? [this.soot, 0.6] as const : puff === PUFF.fire ? [this.fire, 0.75] as const : puff === PUFF.dust ? [this.smokeColor, 0.5] as const : [this.water, 0.5] as const;
+      this.smoke.emit(x, y, z, color, thick, up);
+    });
     this.smoke.update(dt);
 
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
     else if (onFoot && eye === focus && look) this.follow(target, look, whereabouts(world as ExpressWorld, eye), dt);
     else if (onFoot) this.chase({ ...world.cars[eye], ...whereabouts(world as ExpressWorld, eye), hop: 0, turbo: 0, boosting: false }, target, dt, 1.5, 5.2);
+    else if (seat) this.chase(seat.body, target, dt, seat.height, seat.tram ? 15 : undefined);
     else this.chase(world.cars[eye], target, dt, this.models[eye].height);
 
     this.models.forEach((m, i) => {
@@ -287,13 +319,41 @@ export class View {
     this.sun.target.position.copy(target);
     this.sun.position.set(...this.theme.sun.dir).normalize().multiplyScalar(155).add(target);
     if (this.beam) {
-      const { root } = this.models[eye];
-      root.updateMatrixWorld();
-      root.localToWorld(this.beam.position.set(0, 3.2, 1));
-      root.localToWorld(this.beam.target.position.set(0, 0, 26));
+      const root = onFoot ? undefined : seat?.root ?? this.models[eye].root;
+      if (root) {
+        root.updateMatrixWorld();
+        root.localToWorld(this.beam.position.set(0, 3.2, 1));
+        root.localToWorld(this.beam.target.position.set(0, 0, 26));
+      } else {
+        // A torch, where the camera looks
+        const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+        this.beam.position.set(target.x, target.y + 2.2, target.z);
+        this.beam.target.position.set(target.x + fx * 18, target.y, target.z + fz * 18);
+      }
     }
-    this.falling?.update(this.camera, dt);
+    this.mood(mode === 'chase' ? mayhem : null, target, dt);
+    this.falling?.update(this.camera, target, dt);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Fade a blackout and a snowstorm in and out. */
+  private mood(mayhem: Mayhem | null, target: THREE.Vector3, dt: number) {
+    const towards = (v: number, on: boolean) => Math.max(0, Math.min(1, v + (on ? dt : -dt) / 1.5));
+    this.dark = mayhem ? towards(this.dark, isOn(mayhem, BLACKOUT)) : 0;
+    this.stormy = mayhem ? towards(this.stormy, isOn(mayhem, STORM)) : 0;
+    const light = 1 - this.dark * (1 - DIM * (this.theme.night ? 1.4 : 1)), base = this.theme.night ? 1 : 0;
+    this.renderer.toneMappingExposure = 1.05 * light;
+    // The headlights make up for it.
+    if (this.beam) this.beam.intensity = HEADLIGHTS * Math.max(base, this.dark * 5);
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog && this.level instanceof City) {
+      const [near, far] = this.theme.fog;
+      fog.near = near + (WHITEOUT[0] - near) * this.stormy;
+      fog.far = far + (WHITEOUT[1] - far) * this.stormy;
+    }
+    if (this.stormy && !this.storm) this.storm = new Falling(this.scene, 'snow', this.theme.night, this.calm ? 0.35 : 1);
+    if (this.storm) this.storm.visible = this.stormy > 0.1;
+    if (this.stormy) this.storm!.update(this.camera, target, dt);
   }
 
   /** Drop resolution on machines that can't hold the frame rate. Give it real frame times. */
@@ -303,12 +363,67 @@ export class View {
       this.ratio = Math.max(0.75, this.ratio * 0.8);
       this.slowFrames = 0;
       this.falling?.thin();
+      this.storm?.thin();
       this.resize();
     }
   }
 
-  private placeCar(i: number, a: CarState, b: CarState, alpha: number, dt: number) {
-    const m = this.models[i], mix = (p: number, q: number) => p + (q - p) * alpha;
+  /** Put every vehicle of a game of Mayhem where it is, with whoever sits in it. Returns the one that each player drives. */
+  private placeRides(before: Before, world: ExpressWorld & { mayhem: Mayhem }, alpha: number, dt: number) {
+    const { models } = this, rides = this.rides!, { players, parked, sinking } = world.mayhem, used = new Set<number>(), seats: (Seat | undefined)[] = [];
+    rides.begin();
+    const put = (key: string, ride: number, paint: number, hull: number, was: CarState | undefined, car: CarState) => {
+      // Someone who has just changed vehicles did not fly there.
+      const from = was && Math.hypot(was.x - car.x, was.z - car.z) < 5 ? was : car, van = ride < RIDE.car ? models[ride] : undefined, other = van ? undefined : rides.take(key, ride, paint);
+      if (van) {
+        used.add(ride);
+        van.root.visible = true;
+        van.carry(car.load);
+        this.placeCar(van, `${ride}`, from, car, alpha, dt);
+      } else {
+        other!.carry(car.load);
+        this.placeCar(other!, key, from, car, alpha, dt);
+      }
+      const { x, y, z } = (van ?? other!).root.position, worn = 1 - hull / VEHICLES.smoking;
+      if (hull > 0 && hull < hullOf(ride) && worn > 0 && Math.random() < dt * (6 + worn * 26)) this.smoke.emit(x + Math.sin(car.heading) * 1.6, y + 1.2, z + Math.cos(car.heading) * 1.6, worn > 0.5 ? this.soot : this.smokeColor, 0.3 + worn * 0.35, 1.2);
+      return { root: (van ?? other!).root, height: (van ?? other!).height, body: car, van };
+    };
+    // Everyone sits in their own van again, unless they are found elsewhere below.
+    models.forEach((m) => { m.driver.root.visible = false; });
+    players.forEach((p, i) => {
+      if (inTram(p)) {
+        const t = world.trams[p.ride - RIDE.tram], at = (this.level as City).tram!.pose(t.s - 4 - t.v * (1 - alpha) / 60);
+        this.cab.position.set(at.x, this.level.height(at.x, at.z), at.z);
+        this.cab.rotation.set(0, at.heading, 0);
+        seats[i] = { root: this.cab, height: 3.4, body: { ...world.cars[i], x: at.x, z: at.z, heading: at.heading, vx: p.vx, vz: p.vz, slip: 0, impact: 0, hop: 0, turbo: 0, boosting: false }, tram: true };
+        return;
+      }
+      if (p.ride < 0) return;
+      const seat = seats[i] = put(`d${i}`, p.ride, p.paint, p.hull, before.cars[i], world.cars[i]), beside = passenger(world.mayhem, i);
+      seat.van?.board(p.out || p.arrested ? undefined : models[i].driver, beside >= 0 ? models[beside].driver : undefined);
+    });
+    for (const v of parked) put(`p${v.id}`, v.ride, v.paint, v.hull, before.mayhem?.parked.find((o) => o.id === v.id)?.car, v.car);
+    for (const v of sinking) put(`s${v.id}`, v.ride, v.paint, 0, before.mayhem?.sinking.find((o) => o.id === v.id)?.car, v.car);
+    models.forEach((m, i) => { if (!used.has(i)) m.root.visible = false; });
+    rides.sweep();
+    return seats;
+  }
+
+  /** Water thrown up round whoever and whatever has just hit it. */
+  private splashes({ mayhem }: { mayhem: Mayhem }, dt: number) {
+    const { river } = (this.level as City).layout;
+    if (!river) return;
+    const top = river.level - OVERBOARD.water, wet = [...mayhem.sinking.map((v) => ({ ...v.car, big: 3 })), ...mayhem.players.filter((p) => p.wet).map((p) => ({ ...p, big: 1 }))];
+    for (const o of wet) {
+      if (o.y > top + 0.1 || o.y < top - 2.5) continue;
+      const v = Math.hypot(o.vx, o.vz);
+      for (let k = 0; k < o.big * 2; k++) if (Math.random() < dt * (8 + v * 9)) this.smoke.emit(o.x + (Math.random() - 0.5) * (1 + o.big), top + 0.4, o.z + (Math.random() - 0.5) * (1 + o.big), this.water, 0.7, 1 + v * 0.8);
+    }
+  }
+
+  /** `key` tells the vehicles apart from frame to frame. Only a van has wheels that turn, and a trail. */
+  private placeCar(m: CarModel | { root: THREE.Object3D; height: number }, key: string, a: CarState, b: CarState, alpha: number, dt: number) {
+    const mix = (p: number, q: number) => p + (q - p) * alpha;
     const ground = (gx: number, gz: number) => this.level.height(gx, gz);
     const x = mix(a.x, b.x), z = mix(a.z, b.z), heading = a.heading + angleDiff(b.heading, a.heading) * alpha;
     const fx = Math.sin(heading), fz = Math.cos(heading), air = 'air' in b, flat = air ? 0.07 : 0.03;
@@ -321,7 +436,7 @@ export class View {
       // In the open city the ground can drop away: follow the climb rate, and ease into it.
       const { vx, vz, vy } = b as ExpressCar, speed = Math.hypot(vx, vz);
       const climb = speed > 4 ? Math.max(-0.3, Math.min(0.3, Math.atan2(vy, speed) * Math.sign(forwardSpeed(b)))) : nose;
-      nose = this.pitch[i] += (climb - this.pitch[i]) * (1 - Math.exp(-12 * dt));
+      nose = this.pitch[key] = (this.pitch[key] ?? 0) + (climb - (this.pitch[key] ?? 0)) * (1 - Math.exp(-12 * dt));
     }
     if (b.hop > 0) nose += Math.max(-0.25, Math.min(0.25, b.hopV * 0.025));
     // A spin on a banana peel is for show: once round, slowing down, while the van slides on.
@@ -329,18 +444,18 @@ export class View {
     m.root.rotation.set(-nose, heading + unspun * unspun * Math.PI * 2, Math.atan2(left - right, 1.8), 'YXZ');
     if (dt === 0) return;
 
-    const v = forwardSpeed(b), accel = (v - this.lastSpeed[i]) / dt;
-    this.lastSpeed[i] = v;
+    const v = forwardSpeed(b), accel = (v - (this.lastSpeed[key] ?? 0)) / dt;
+    this.lastSpeed[key] = v;
     const grip = Math.min(1, Math.abs(v) / 20);
-    this.trails[i]?.update(rear.set(x - fx * 1.6, y, z - fz * 1.6), across.set(-fz, 0, fx), Math.hypot(b.vx, b.vz), dt);
-    m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting, b.turbo > 0);
+    if ('animate' in m) this.trails[Number(key)]?.update(rear.set(x - fx * 1.6, y, z - fz * 1.6), across.set(-fz, 0, fx), Math.hypot(b.vx, b.vz), dt);
+    if ('animate' in m) m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting, b.turbo > 0);
 
     const flying = b.hop > 0 || air && (b as ExpressCar).air > 0, sliding = !flying && (Math.abs(b.slip) > 5 || b.spin > 0) && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6, { weather } = this.theme;
     for (const side of [0.9, -0.9]) {
       const wx = x - fx * 1.3 + fz * side, wz = z - fz * 1.3 - fx * side, wy = ground(wx, wz);
       // Every wheel leaves a rut in snow.
-      if ((sliding || weather === 'snow' && !flying && Math.abs(v) > 1) && !b.offroad) this.skids.mark(`${i}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
-      else this.skids.lift(`${i}${side}`);
+      if ((sliding || weather === 'snow' && !flying && Math.abs(v) > 1) && !b.offroad) this.skids.mark(`${key}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
+      else this.skids.lift(`${key}${side}`);
       if ((sliding || dusty) && Math.random() < dt * 28) this.smoke.emit(wx, wy + 0.25, wz, dusty ? this.dust : this.smokeColor, dusty ? 0.5 : 0.35);
       else if (weather !== 'clear' && !flying && v > 14 && Math.random() < dt * v * 0.3) this.smoke.emit(wx, wy + 0.15, wz, weather === 'rain' ? this.water : this.dust, weather === 'rain' ? 0.2 : 0.26);
     }
@@ -373,20 +488,22 @@ export class View {
   }
 
   /** Behind someone on foot, wherever they look, and no further back than the houses allow. */
-  private follow(target: THREE.Vector3, { yaw, pitch }: { yaw: number; pitch: number }, { vx, vz }: { vx: number; vz: number }, dt: number) {
+  private follow(target: THREE.Vector3, { yaw, pitch }: { yaw: number; pitch: number }, { vx, vz, wet }: { vx: number; vz: number; wet?: number }, dt: number) {
     if (this.camera.view?.enabled) this.camera.clearViewOffset();
     this.yaw = yaw;
-    const fx = Math.sin(yaw) * Math.cos(pitch), fz = Math.cos(yaw) * Math.cos(pitch), top = target.y + 2.1, field = cityField(this.level as City), free = (d: number) => {
+    const fx = Math.sin(yaw) * Math.cos(pitch), fz = Math.cos(yaw) * Math.cos(pitch), top = target.y + (wet ? 1 : 2.1), field = cityField(this.level as City), free = (d: number) => {
       const at = { x: target.x - fx * d, z: target.z - fz * d, heading: 0, vx: 0, vz: 0, impact: 0 }, { x, z } = at;
       field.confine(at as never, 0.3);
       return Math.hypot(at.x - x, at.z - z) < 0.01;
     };
-    let back = 0.8;
-    while (back < 5.4 && free(back + 0.4)) back += 0.4;
+    // Out on the river there is nothing in the way.
+    let back = wet ? 7 : 0.8;
+    while (!wet && back < 5.4 && free(back + 0.4)) back += 0.4;
     this.back += (back - this.back) * (back < this.back ? 1 : 1 - Math.exp(-6 * dt));
     const x = target.x - fx * this.back, z = target.z - fz * this.back;
-    this.camera.position.set(x, Math.max(top + Math.sin(pitch) * this.back, this.level.height(x, z) + 0.4), z);
-    this.camera.lookAt(target.x + fx * 4, top - Math.sin(pitch) * 4, target.z + fz * 4);
+    const surface = wet ? (this.level as City).layout.river!.level - OVERBOARD.water + 1 : this.level.height(x, z) + 0.4;
+    this.camera.position.set(x, Math.max(top + Math.sin(pitch) * this.back, surface) + (wet ? 1.2 : 0), z);
+    this.camera.lookAt(target.x + fx * (wet ? 0 : 4), top - Math.sin(pitch) * 4 * (wet ? 0 : 1), target.z + fz * (wet ? 0 : 4));
     const fov = (this.camera.aspect < 1 ? 70 : 62) + (this.calm ? 0 : Math.min(8, Math.hypot(vx, vz) * 0.4));
     this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt));
     this.camera.updateProjectionMatrix();

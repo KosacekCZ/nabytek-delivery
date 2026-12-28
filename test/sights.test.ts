@@ -12,7 +12,7 @@ describe.each(MAPS.map((m) => [m.name, new City(m), new Track(m)] as const))('%s
 
   it('all find room by their street, clear of the road and each other', () => {
     const lots = citySights(city, city.distance, (x, z) => !river || river.bank(x, z) > 9, STREET.wall + 0.6);
-    expect(lots.map((l) => l.id)).toEqual(city.layout.sights.map(([id]) => id));
+    expect(lots.map((l) => l.id)).toEqual([...city.layout.sights.map(([id]) => id), 'hospital']);
     lots.forEach((a, i) => lots.slice(i + 1).forEach((b) => expect(overlap(a, b)).toBe(false)));
     for (const { id } of lots) expect(SIGHTS[id]).toBeDefined();
   });

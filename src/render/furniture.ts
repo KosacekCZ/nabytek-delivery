@@ -151,6 +151,13 @@ const SHAPES: Record<string, () => THREE.BufferGeometry[]> = {
     ...range(6, (i) => box(0.045, 0.6, 0.05, 0.57 + i * 0.062, 0.31, 1.07, i % 2 ? 0x8a6446 : 0x6e4c33)), box(0.03, 0.62, 0.03, -0.9, 0.31, 1.05, 0x5d5148),
     soft(1.68, 0.3, 1.98, 0, 0.72, 0, 0xfbfaf6), ...range(5, (i) => box(0.02, 0.01, 1.94, -0.56 + i * 0.28, 0.872, 0, 0xd9dde0)), ...range(6, (i) => box(1.46, 0.01, 0.02, 0, 0.872, -0.8 + i * 0.32, 0xd9dde0)),
   ],
+  goldSofa: () => {
+    const gold = 0xffc21e, deep = 0xd9920a, pale = 0xffe27a;
+    return [
+      box(2.3, 0.34, 0.95, 0, 0.36, 0, deep), soft(1.02, 0.24, 0.86, -0.53, 0.62, 0.05, gold), soft(1.02, 0.24, 0.86, 0.53, 0.62, 0.05, gold), soft(2.3, 0.86, 0.28, 0, 0.82, -0.42, gold),
+      ...both((s) => [soft(0.3, 0.66, 1, s * 1.16, 0.62, 0, gold), box(0.12, 0.2, 0.12, s * 1.05, 0.1, 0.36, pale), box(0.12, 0.2, 0.12, s * 1.05, 0.1, -0.36, pale), soft(0.44, 0.4, 0.16, s * 0.66, 0.92, -0.2, pale)]),
+    ];
+  },
   mattress: () => [
     soft(1.5, 0.42, 2.1, 0, 0.36, 0, 0xfdfcf8), box(1.52, 0.06, 2.12, 0, 0.36, 0, 0x7fb6dc), ...range(15, (i) => box(0.09, 0.02, 0.09, -0.48 + (i % 3) * 0.48, 0.575, -0.8 + Math.floor(i / 3) * 0.4, 0xb9d6ea)),
   ],
@@ -180,6 +187,22 @@ export const furniture = CATALOG.map((p) => {
   const g = merge(SHAPES[p.shape]());
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!;
-  return g.translate(-(min.x + max.x) / 2, -min.y, -(min.z + max.z) / 2);
+  g.translate(-(min.x + max.x) / 2, -min.y, -(min.z + max.z) / 2);
+  g.computeBoundingBox();
+  return g;
 });
 export const furnitureMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+
+/** Pieces of furniture on top of each other, two to a layer, as one pile that rests on y = 0. */
+export function stack(load: number[], size: number) {
+  let top = 0;
+  return load.map((kind, i) => {
+    const m = new THREE.Mesh(furniture[kind], furnitureMaterial), pair = load.length > 1 && !(i === load.length - 1 && i % 2 === 0), tall = (k: number) => (k < load.length ? furniture[load[k]].boundingBox!.max.y * size : 0);
+    m.scale.setScalar(size);
+    m.position.set(pair ? (i % 2 ? 0.95 : -0.95) * size : 0, top, 0);
+    m.rotation.y = i % 2 ? Math.PI : 0;
+    m.castShadow = true;
+    if (i % 2) top += Math.max(tall(i), tall(i - 1)) * 0.9;
+    return m;
+  });
+}

@@ -19,4 +19,7 @@ export const CATALOG: Product[] = [
   { name: 'Sportovní Matrace', price: 7990, shape: 'mattress', weight: 9 }, // named
   // Price from the product page.
   { name: 'Dekorace', price: 89, shape: 'stoneFigure', weight: 7 }, // named
+  // Never ordered: it only turns up in Mayhem.
+  { name: 'Golden sofa', price: 99990, shape: 'goldSofa', weight: 0 },
 ];
+export const GOLDEN_SOFA = CATALOG.length - 1;

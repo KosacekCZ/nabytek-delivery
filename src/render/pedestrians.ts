@@ -57,6 +57,8 @@ export class PedestriansView {
   private crowd: Walker[] = [];
   private fallen = new Map<number, Ragdoll>();
   private lastTime = 0;
+  /** How far each of the people at a sale has walked. */
+  private walked = new Map<number, number>();
   private joints = new Float64Array(JOINTS * 3);
   private world = new Float64Array(JOINTS * 3);
   private around: Surroundings;
@@ -154,7 +156,10 @@ export class PedestriansView {
       let body = this.fallen.get(key);
       if (up || !body) {
         const p = shopper(t, k, now), a = shopper(t, k, now - 6), b = shopper(t, k, now + 6), speed = Math.hypot(b.x - a.x, b.z - a.z) / (12 * DT);
-        this.step(p, Math.atan2(b.x - a.x, b.z - a.z), speed, 0, now + k * 20, person.size);
+        // Their pace changes all the time, so the steps follow the way they have come.
+        const way = (this.walked.get(key) ?? k) + speed * dt;
+        this.walked.set(key, way);
+        this.step(p, Math.atan2(b.x - a.x, b.z - a.z), way, 0, person.size);
         if (up) {
           this.draw(person, share < 1 ? this.shrink(this.joints, share) : this.joints, person.size * share);
           continue;
@@ -170,13 +175,13 @@ export class PedestriansView {
   /** Put a walker's joints at `p` into `joints`, in mid-step. */
   private stand(w: Walker, { size }: Person, tick: number, p: { x: number; z: number }) {
     const { city } = this, a = walkerAt(city, w, tick, -0.4), b = walkerAt(city, w, tick, 0.4);
-    this.step(p, Math.atan2(b.x - a.x, b.z - a.z), Math.abs(w.pace), Math.abs(w.pace) > 2 ? 1 : 0, tick, size);
+    this.step(p, Math.atan2(b.x - a.x, b.z - a.z), Math.abs(w.pace) * tick * DT, Math.abs(w.pace) > 2 ? 1 : 0, size);
   }
 
-  private step(p: { x: number; z: number }, h: number, pace: number, run: number, tick: number, size: number) {
+  private step(p: { x: number; z: number }, h: number, way: number, run: number, size: number) {
     const { city, joints } = this, sin = Math.sin(h), cos = Math.cos(h);
     const swing = run ? 0.75 : 0.48, step = 4 * 0.52 * Math.sin(swing) * size * (run ? 1.5 : 1);
-    stride(((pace * tick * DT) / step) * Math.PI * 2, swing, run, joints);
+    stride((way / step) * Math.PI * 2, swing, run, joints);
     const y = city.ground(p.x, p.z) + 0.05;
     for (let k = 0; k < joints.length; k += 3) {
       const x = joints[k] * size, z = joints[k + 2] * size;

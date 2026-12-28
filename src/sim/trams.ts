@@ -171,11 +171,13 @@ export function claimed(trams: Tram[], line: TramLine) {
 /**
  * One tick of the trams. They wait for whatever is on the track, and at junctions in `busy`.
  * `walking` tells who will be on the road at a later tick, as people cross without looking.
+ * A player drives those in `held`, and none of the others moves on while they stand `still`.
  * Returns the players that a tram rang its bell at.
  */
-export function stepTrams(trams: Tram[], line: TramLine, players: P[], others: P[], busy: Set<number>, tick: number, walking: (tick: number) => P[] = () => []) {
+export function stepTrams(trams: Tram[], line: TramLine, players: P[], others: P[], busy: Set<number>, tick: number, walking: (tick: number) => P[] = () => [], held = new Set<number>(), still = false) {
   const rung: number[] = [], every = TICK_RATE / 2, later = new Map<number, P[]>();
   trams.forEach((t, kind) => {
+    if (held.has(kind)) return;
     let gap = Infinity;
     for (const { node, from } of line.junctions) {
       const left = line.ahead(t.s, from);
@@ -200,6 +202,7 @@ export function stepTrams(trams: Tram[], line: TramLine, players: P[], others: P
       return true;
     };
     others.forEach(inTheWay);
+    if (held.size || still) trams.forEach((o, i) => { if (i !== kind) gap = Math.min(gap, Math.max(0, line.ahead(t.s, o.s - tramLength(i)) - TRAM.gap)); });
     // Nobody may step in front of it, or walk into its side.
     const v = Math.max(t.v, TRAM.passing), long = tramLength(kind);
     if (line.junctions.some(({ from, to }) => line.ahead(t.s, from) < TRAM.look || line.ahead(t.s, to) < TRAM.look)) for (let k = every; k <= TRAM.foresee; k += every) {
@@ -216,7 +219,7 @@ export function stepTrams(trams: Tram[], line: TramLine, players: P[], others: P
       t.rang = tick;
       rung.push(id);
     });
-    const want = Math.min(line.speed(t.s), gap < 0.1 ? 0 : Math.sqrt(2 * TRAM.brake * 0.7 * gap));
+    const want = still ? 0 : Math.min(line.speed(t.s), gap < 0.1 ? 0 : Math.sqrt(2 * TRAM.brake * 0.7 * gap));
     t.v = Math.max(0, t.v + Math.max(-TRAM.brake * DT, Math.min(TRAM.accel * DT, want - t.v)));
   });
   rollTrams(trams, line);

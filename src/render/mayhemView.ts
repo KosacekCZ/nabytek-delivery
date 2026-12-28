@@ -5,11 +5,13 @@ import { DT } from '../sim/config.ts';
 import type { ExpressWorld } from '../sim/express.ts';
 import { CROWD } from '../sim/items.ts';
 import type { Mayhem } from '../sim/mayhem.ts';
+import { stack } from './furniture.ts';
+import { GoodsView } from './goodsView.ts';
 import { onHead } from './driverCar.ts';
 import { Figure } from './figure.ts';
 import { box, merge, random, tint } from './geo.ts';
 import { headlightGlow } from './headlights.ts';
-import { JOINTS, HIP_L, HIP_R, Ragdoll, stride } from './ragdoll.ts';
+import { ELBOW_L, HAND_L, JOINTS, HIP_L, HIP_R, Ragdoll, stride } from './ragdoll.ts';
 
 /** As large as the passers-by. */
 const SIZE = 1.2;
@@ -97,6 +99,9 @@ export class MayhemView {
   private fallen: (Ragdoll | undefined)[] = [];
   private steps: number[] = [];
   private police: PoliceCar[];
+  private goods: GoodsView;
+  /** What each player carries, and which order that is. */
+  private arms: { root: THREE.Group; load: string }[];
   private signs: THREE.Sprite[] = [];
   private joints = new Float64Array(JOINTS * 3);
   private shared;
@@ -111,10 +116,12 @@ export class MayhemView {
       sale: lettering('VÝPRODEJ −50 %', '#ffffff', '#e0322a', 640, 128),
     };
     this.figures = world.drivers.map((d) => new Figure(d.look, onHead(d)));
+    this.goods = new GoodsView(scene, city);
+    this.arms = world.drivers.map(() => ({ root: new THREE.Group(), load: '' }));
     this.places = world.drivers.map(() => new THREE.Vector3());
     this.steps = world.drivers.map(() => 0);
     this.police = world.mayhem.police.map(() => new PoliceCar(this.shared));
-    scene.add(...this.figures.map((f) => f.root), ...this.police.map((p) => p.root));
+    scene.add(...this.figures.map((f) => f.root), ...this.arms.map((a) => a.root), ...this.police.map((p) => p.root));
   }
 
   update(before: Mayhem | null | undefined, world: ExpressWorld & { mayhem: Mayhem }, alpha: number, time: number, dt: number) {
@@ -122,14 +129,16 @@ export class MayhemView {
     mayhem.players.forEach((p, i) => {
       const figure = this.figures[i], out = !!p.out;
       figure.root.visible = out;
+      this.carry(i, p.hands?.load ?? []);
       if (!out) { this.fallen[i] = undefined; return; }
-      const was = before?.players[i], a = was?.out ? was : p, x = mix(a.x, p.x), z = mix(a.z, p.z), h = a.heading + angleDiff(p.heading, a.heading) * alpha, y = city.ground(x, z) + 0.05, { joints } = this;
+      const was = before?.players[i], a = was?.out ? was : p, x = mix(a.x, p.x), z = mix(a.z, p.z), h = a.heading + angleDiff(p.heading, a.heading) * alpha, y = p.wet ? p.y : city.ground(x, z) + 0.05, { joints } = this;
       this.places[i].set(x, y, z);
       if (!p.down) {
         this.fallen[i] = undefined;
         const ahead = p.vx * Math.sin(h) + p.vz * Math.cos(h), speed = Math.abs(ahead), run = Math.min(1, Math.max(0, speed - 5) / 3), swing = Math.min(1, speed / 3) * (0.5 + run * 0.35);
         this.steps[i] += (ahead * dt) / (0.62 + run * 0.35);
         stride(this.steps[i] * Math.PI, swing, run, joints);
+        if (p.hands) this.lift(i, joints, x, y, z, h, mix(a.lean, p.lean));
         this.place(joints, x, y, z, h);
         figure.pose(joints, SIZE);
       } else {
@@ -139,10 +148,10 @@ export class MayhemView {
           this.place(joints, x, y, z, h);
           body = this.fallen[i] = new Ragdoll(joints, SIZE, p.vx, p.vz, random(world.tick + i));
         }
-        body.move(dt, { ground: (gx, gz) => city.ground(gx, gz) + 0.05, wall: () => null, vans: [] });
+        body.move(dt, { ground: (gx, gz) => (p.wet ? -1e3 : city.ground(gx, gz) + 0.05), wall: () => null, vans: [] });
         // The simulation says where they are, the ragdoll only in which pose.
-        const j = body.at, dx = x - (j[HIP_L * 3] + j[HIP_R * 3]) / 2, dz = z - (j[HIP_L * 3 + 2] + j[HIP_R * 3 + 2]) / 2;
-        for (let k = 0; k < j.length; k += 3) { joints[k] = j[k] + dx; joints[k + 1] = j[k + 1]; joints[k + 2] = j[k + 2] + dz; }
+        const j = body.at, dx = x - (j[HIP_L * 3] + j[HIP_R * 3]) / 2, dz = z - (j[HIP_L * 3 + 2] + j[HIP_R * 3 + 2]) / 2, dy = p.wet ? y + 0.1 - (j[HIP_L * 3 + 1] + j[HIP_R * 3 + 1]) / 2 : 0;
+        for (let k = 0; k < j.length; k += 3) { joints[k] = j[k] + dx; joints[k + 1] = j[k + 1] + dy; joints[k + 2] = j[k + 2] + dz; }
         figure.pose(joints, SIZE);
       }
     });
@@ -157,6 +166,8 @@ export class MayhemView {
       unit.root.rotation.set(car.air ? 0 : -Math.atan2(at(1.3, 0) - at(-1.3, 0), 2.6), h, car.air ? 0 : Math.atan2(at(0, 0.9) - at(0, -0.9), 1.8), 'YXZ');
       unit.flash(time + i * 0.37, this.calm);
     });
+
+    this.goods.update(world, time, this.calm);
 
     const sales = world.items.things.filter((t) => t.kind === CROWD);
     while (this.signs.length < sales.length) {
@@ -173,6 +184,26 @@ export class MayhemView {
     });
   }
 
+  private carry(i: number, load: number[]) {
+    const arms = this.arms[i], key = load.join();
+    arms.root.visible = load.length > 0;
+    if (key === arms.load) return;
+    arms.load = key;
+    arms.root.clear();
+    if (load.length) arms.root.add(...stack(load, 0.5));
+  }
+
+  /** Hands under the pile, which leans to one side as it is about to fall. */
+  private lift(i: number, j: Float64Array, x: number, y: number, z: number, h: number, lean: number) {
+    for (const [k, s] of [[0, 1], [1, -1]]) {
+      j.set([s * 0.33, 0.86, 0.16], (ELBOW_L + k) * 3);
+      j.set([s * 0.26, 0.84 - lean * s * 0.1, 0.4], (HAND_L + k) * 3);
+    }
+    const { root } = this.arms[i];
+    root.position.set(x + Math.sin(h) * 0.72, y + 0.84 * SIZE, z + Math.cos(h) * 0.72);
+    root.rotation.set(0, h, -lean * 0.75, 'YXZ');
+  }
+
   private place(j: Float64Array, x: number, y: number, z: number, h: number) {
     const sin = Math.sin(h), cos = Math.cos(h);
     for (let k = 0; k < j.length; k += 3) {
@@ -186,6 +217,8 @@ export class MayhemView {
   dispose() {
     this.figures.forEach((f) => f.dispose());
     this.police.forEach((p) => p.dispose());
+    this.goods.dispose();
+    this.arms.forEach((a) => a.root.removeFromParent());
     this.signs.forEach((s) => { s.removeFromParent(); s.material.dispose(); });
     const { body, paint, sign, halo, sale, glow } = this.shared;
     for (const o of [body, paint, sign.map!, sign, halo, sale, glow?.geometry]) o?.dispose();

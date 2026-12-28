@@ -75,6 +75,7 @@ const FALL = {
 export class Falling {
   private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private speed: THREE.Vector3;
+  /** Where the subject was in the last frame. */
   private eye = new THREE.Vector3();
   private ahead = new THREE.Vector3();
   private moved = new THREE.Vector3();
@@ -127,14 +128,14 @@ export class Falling {
     scene.add(this.mesh);
   }
 
-  /** Call after the camera has moved. `dt` is 0 while paused. */
-  update(camera: THREE.Camera, dt: number) {
+  /** Call after the camera has moved. `subject` is whom it follows: their speed slants the rain, not that of a camera swinging round them. `dt` is 0 while paused. */
+  update(camera: THREE.Camera, subject: THREE.Vector3, dt: number) {
     const { drift, middle, streak, time } = this.mesh.material.uniforms;
     if (dt > 0) {
-      this.moved.copy(camera.position).sub(this.eye).divideScalar(dt);
+      this.moved.copy(subject).sub(this.eye).divideScalar(dt);
       // The first frame, and a van put back on the road, are not speed.
       if (!this.seen || this.moved.length() > 120) this.moved.set(0, 0, 0);
-      this.eye.copy(camera.position);
+      this.eye.copy(subject);
       this.seen = true;
       time.value = (time.value + dt) % 1000;
       const { x, y, z } = this.speed;
@@ -145,6 +146,8 @@ export class Falling {
     camera.getWorldDirection(this.ahead).setY(0).normalize();
     middle.value.copy(camera.position).addScaledVector(this.ahead, BOX.z * 0.36);
   }
+
+  set visible(on: boolean) { this.mesh.visible = on; }
 
   /** Fewer of them, for a slow computer. */
   thin() { this.mesh.geometry.instanceCount = Math.max(500, Math.round(this.mesh.geometry.instanceCount * 0.6)); }

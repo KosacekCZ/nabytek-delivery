@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { City, STREET } from '../src/sim/city.ts';
 import { createExpress, earned, stepExpress } from '../src/sim/express.ts';
 import { MAPS } from '../src/sim/maps.ts';
-import { PACES } from '../src/sim/mayhem.ts';
+import { whereabouts, PACES } from '../src/sim/mayhem.ts';
+import { RIDE } from '../src/sim/vehicles.ts';
 
 /** A whole game between computers. One file for each city, so that they run side by side. */
 export function playGame(map: string) {
@@ -12,7 +13,10 @@ export function playGame(map: string) {
     while (!w.over && w.raceTick < 60 * 601) {
       stepExpress(w, [], city);
       if (w.tick % 20) continue;
-      for (const c of w.cars) expect(Number.isFinite(c.x + c.z + c.y) && city.distance(c.x, c.z) < STREET.wall).toBe(true);
+      // Without a vehicle, their car is nowhere. In the river they are out of the city.
+      const { players, parked } = w.mayhem!;
+      for (const c of [...w.cars.filter((_, i) => players[i].ride >= 0 && players[i].ride < RIDE.tram), ...parked.map((v) => v.car)]) expect(Number.isFinite(c.x + c.z + c.y) && city.distance(c.x, c.z) < STREET.wall).toBe(true);
+      players.forEach((p, i) => { const at = whereabouts(w, i); expect(p.wet > 0 || p.arrested > 0 || p.with >= 0 || city.distance(at.x, at.z) < STREET.wall + 0.5).toBe(true); });
       expect(w.items.things.length).toBeLessThanOrEqual(90);
     }
     expect(w.over).toBe(true);

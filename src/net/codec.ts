@@ -4,7 +4,7 @@
  */
 
 /** Top-level keys in a fixed order. Those in `FRESH` have nothing to do with their previous value. Add new keys here. */
-const KEYS = ['k', 'r', 'over', 'c', 'i', 'a', 'ai', 'boxes', 'things', 'gone', 'laid', 'broken', 'pickups', 'couriers', 'offers', 'clock', 'issued', 'e', 'sales', 'smashed', 'traffic', 'struck', 'trams', 'mayhem', 'police'];
+const KEYS = ['k', 'r', 'over', 'c', 'i', 'a', 'ai', 'boxes', 'things', 'gone', 'laid', 'broken', 'pickups', 'couriers', 'offers', 'clock', 'issued', 'e', 'sales', 'smashed', 'traffic', 'struck', 'trams', 'mayhem', 'police', 'parked', 'sinking', 'goods', 'city'];
 const FRESH = new Set(['e', 'boxes', 'things', 'gone', 'broken', 'sales', 'smashed', 'traffic', 'struck']);
 
 class BitWriter {

@@ -85,10 +85,11 @@ export function crossing(city: City, seed: number, struck: Struck, tick: number,
 interface Street { tick: number; cars: CarState[]; struck: Struck; settings: { seed: number }; events: unknown[] }
 type Moving = P & { heading: number; vx: number; vz: number };
 
-/** Knock over whoever is hit by a van, by a car that was knocked off its lane, or by a flying stone. */
-export function hitPedestrians(world: Street, city: City, traffic: Bystander[], things: Thing[]) {
+/** Knock over whoever is hit by a van, by one of `trams` that a player drives, by a car that was knocked off its lane, or by a flying stone. */
+export function hitPedestrians(world: Street, city: City, traffic: Bystander[], things: Thing[], trams: { c: CarState; id: number }[] = []) {
   const { cars, struck, tick } = world, moving = (o: Moving) => Math.hypot(o.vx, o.vz) > PEDESTRIANS.topple;
   const vans = cars.map((c, id) => ({ c, id })).filter(({ c }) => moving(c) && (c as CarState & { y: number }).y - city.ground(c.x, c.z) < PEDESTRIANS.height);
+  vans.push(...trams.filter(({ c }) => moving(c)));
   const others: { o: Moving; stone: boolean }[] = [
     ...traffic.filter((c) => c.loose && moving(c)).map((o) => ({ o, stone: false })),
     ...things.filter((t) => t.kind === STONE && moving(t) && t.y < PEDESTRIANS.height).map((o) => ({ o, stone: true })),

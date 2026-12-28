@@ -260,7 +260,7 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 #plan { font-size: 14px; color: var(--muted); }
 
 /* Mayhem: Express with sabotage. It has data-game=express too. */
-body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], #item, [data-pad=use]) { display: none !important; }
+body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], #item, #pads > [data-pad=use]) { display: none !important; }
 [data-mayhem] .difficulty { grid-column: 1 / -1; }
 #pockets { position: absolute; right: 24px; bottom: 158px; display: flex; gap: 8px; list-style: none; padding: 0; text-shadow: none; }
 #pockets li { position: relative; width: 76px; height: 76px; border-radius: 14px; background: var(--glass); }
@@ -270,10 +270,21 @@ body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], 
 #pockets .rare { box-shadow: 0 0 0 3px var(--sun); }
 #pockets li:has(~ .full span) span { display: none; }
 #pockets span { position: absolute; right: 0; bottom: calc(100% + 12px); width: max-content; padding: 4px 12px; border-radius: 99px; background: var(--glass); font-size: 14px; animation: fade 2.2s forwards; }
-#heat { position: absolute; left: 24px; top: 236px; width: 230px; padding: 10px 14px; border-radius: var(--radius); background: var(--glass); text-shadow: none; }
+#side { position: absolute; left: 24px; top: 236px; width: 230px; display: grid; gap: 8px; text-shadow: none; }
+#side > div { padding: 10px 14px; border-radius: var(--radius); background: var(--glass); }
 #heat[hidden] { display: none; }
 #strikes { font-size: 16px; font-weight: 600; }
 #hud #heatnote { display: block; font-size: 13px; line-height: 1.3; color: #d0d5dd; }
+#secret { line-height: 1.25; } #hud #secret small { display: block; font-size: 12px; color: #d0d5dd; } #objective { font-size: 15px; font-weight: 600; } #secret.done { box-shadow: inset 0 0 0 2px #19c37d; }
+#prompt { position: absolute; left: 50%; top: 72%; translate: -50% 0; display: flex; gap: 10px; text-shadow: none; }
+#prompt[hidden], #news[hidden], #hull[hidden] { display: none; }
+#prompt span { padding: 7px 16px 7px 8px; border-radius: 99px; background: var(--navy); font-size: 17px; font-weight: 600; white-space: nowrap; }
+#prompt kbd { display: inline-block; min-width: 28px; margin-right: 10px; padding: 2px 9px; border-radius: 99px; background: var(--sun); color: var(--navy); font: inherit; font-weight: 700; text-align: center; }
+#news { padding: 4px 16px; border-radius: 99px; background: var(--red); font-size: 16px; font-weight: 600; text-shadow: none; white-space: nowrap; font-variant-numeric: tabular-nums; } #news.gold { background: var(--sun); color: var(--navy); }
+#hull { height: 7px; margin-top: 8px; border-radius: 4px; background: var(--glass); overflow: hidden; } #hull i { display: block; height: 100%; background: #19c37d; } #hull.fair i { background: #ffa726; } #hull.poor i { background: #ff5a4d; }
+#map.dark { visibility: hidden; }
+#honours { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; } #honours:empty { display: none; }
+#honours li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 14px 7px 20px; font-size: 14px; font-weight: 600; background-image: linear-gradient(90deg, var(--car) 7px, transparent 7px); } #honours small { display: block; font-weight: 400; opacity: .8; }
 #heat.hot { background: #1747a6; } #heat.hot #heatnote { color: var(--white); }
 #grip { height: 7px; margin: 6px 0; border-radius: 4px; background: rgb(255 255 255 / .22); overflow: hidden; }
 #heat:not(.hot) #grip { display: none; }
@@ -281,9 +292,9 @@ body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], 
 #crew .out { opacity: .55; text-decoration: line-through; }
 #padpockets { position: absolute; right: 16px; bottom: 204px; } #padpockets img { display: block; width: 100%; height: 100%; pointer-events: none; }
 #pads #padpockets button { width: 60px; height: 60px; } #pads #padpockets .full { background: var(--white); box-shadow: 0 0 0 3px var(--sun); }
-.touch #pockets { display: none; } .touch #heat { top: 150px; left: 14px; }
-@media (max-width: 760px) { #heat, .touch #heat { left: 12px; top: 300px; width: 180px; } #pockets { right: 16px; bottom: 140px; } #pockets li { width: 56px; height: 56px; } #padpockets { bottom: 150px; } }
-@media (max-height: 520px) { #heat, .touch #heat { left: 14px; top: 64px; width: 190px; padding: 6px 10px; } #padpockets { bottom: 104px; } }
+.touch #pockets { display: none; } .touch #side { top: 150px; left: 14px; }
+@media (max-width: 760px) { #side, .touch #side { left: 12px; top: 300px; width: 180px; } #pockets { right: 16px; bottom: 140px; } #pockets li { width: 56px; height: 56px; } #padpockets { bottom: 150px; } }
+@media (max-height: 520px) { #side, .touch #side { left: 14px; top: 64px; width: 190px; } #side > div { padding: 6px 10px; } #hud #secret small:first-child { display: none; } #objective { font-size: 13px; } #padpockets { bottom: 104px; } }
 [data-room=guest] :is(.game, .map, .laps, .clock, .difficulty) { display: none; }
 #start:disabled::after { display: none; }
 #start:disabled { padding: 14px 26px; }
@@ -299,9 +310,9 @@ body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], 
 #pads div { display: flex; gap: 10px; pointer-events: auto; }
 #pads button { width: 76px; height: 76px; padding: 0; background: rgb(12 17 29 / .55); touch-action: none; }
 #pads .on { background: var(--white); color: var(--navy); }
-#pads [data-pad=use] { position: absolute; right: 16px; bottom: 204px; pointer-events: auto; background: var(--white); box-shadow: 0 0 0 3px var(--sun); }
-#pads [data-pad=use].none { visibility: hidden; }
-#pads [data-pad=use] img { display: block; width: 100%; height: 100%; pointer-events: none; }
+#pads > [data-pad=use] { position: absolute; right: 16px; bottom: 204px; pointer-events: auto; background: var(--white); box-shadow: 0 0 0 3px var(--sun); }
+#pads > [data-pad=use].none { visibility: hidden; }
+#pads > [data-pad=use] img { display: block; width: 100%; height: 100%; pointer-events: none; }
 .touch #item { display: none; }
 .touch #hud { --map: 110px; }
 .touch #map { bottom: auto; left: auto; top: 72px; right: 16px; object-position: right top; }
@@ -360,7 +371,7 @@ body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], 
   .board { margin-top: 2px; gap: 2px; } .board li { font-size: 12px; padding: 1px 8px 1px 14px; }
   #target { top: 8px; width: 240px; padding: 8px 12px; } #target p { font-size: 14px; margin-top: 4px; } #distance { font-size: 20px; } #hud #rival { font-size: 12px; }
   #message { top: 96px; padding-block: 6px; } #message b { font-size: 18px; } #message.won b { font-size: 26px; }
-  #pads [data-pad=use] { bottom: 104px; }
+  #pads > [data-pad=use] { bottom: 104px; }
   .touch #hud { --map: 84px; } .touch #map { top: 66px; } .touch[data-game=race] #dash { right: 280px; bottom: 16px; } #hud #note { font-size: 12px; } .touch #cargo { padding: 6px 10px; } .touch #slots li { width: 36px; height: 36px; }
   .card { gap: 8px; padding: 14px 18px; } h2 { font-size: 24px; } #table { gap: 3px; } #table li { padding-block: 4px; font-size: 14px; }
 }

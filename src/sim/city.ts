@@ -66,6 +66,8 @@ export class City {
   readonly start: number;
   readonly layout: Layout;
   readonly tram?: TramLine;
+  /** The pavement in front of the hospital, facing the road. */
+  readonly hospital: P & { heading: number };
   /** Shortest street distance and first node on the way, for every pair of nodes. */
   private far: number[][] = [];
   private via: number[][] = [];
@@ -82,6 +84,7 @@ export class City {
     this.placeStops();
     if (stops) this.tram = new TramLine(this, stops);
     this.furnish(seed);
+    this.hospital = this.findHospital();
   }
 
   private layStreets() {
@@ -147,6 +150,12 @@ export class City {
     avenues.filter((_, n) => tram || n % 2 === 0).forEach((street, n) => {
       for (const side of [1, -1] as const) this.stops.push({ street, along: this.part(street, 0.5), side, name: names[n % names.length] });
     });
+  }
+
+  private findHospital() {
+    const { hospital: [name, share, side], nodes } = this.layout, ids = Object.keys(nodes), [a, b] = name.split(' ').map((n) => ids.indexOf(n));
+    const street = this.streets.findIndex((s) => s.a === a && s.b === b), { length, wall } = this.streets[street], along = share * length;
+    return { ...this.at(street, along, side * (wall - 2)), heading: this.heading(street, along) - (side * Math.PI) / 2 };
   }
 
   private furnish(seed: number) {

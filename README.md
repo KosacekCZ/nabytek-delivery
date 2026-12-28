@@ -29,19 +29,31 @@ Ten minutes in the open city, always with four players: the computer drives for 
 
 - Everyone starts in a different part of the city. The map does not show the others, and there are no names over their heads.
 - Everyone has offers of their own, which nobody else sees or can take. Every crash and trap costs part of the fee, and at 0 % the order is lost.
-- Three item slots, on the keys 1, 2 and 3 by their place on the keyboard, so + ě š on a Czech one. E uses the first full slot.
-- Enter gets out of the van and back in. On foot the mouse turns the camera, WASD walks where it looks, and Shift runs. On a phone, drag the picture or use the steering buttons.
+- Three item slots, on the keys 1, 2 and 3 by their place on the keyboard, so + ě š on a Czech one. In a vehicle, E uses the first full slot.
+- Enter gets in and out of any vehicle without a driver: the others' vans, traffic, bulldozers and trams. What you leave stays there unguarded. A driver can take one person along,
+  who gets the wheel when the driver leaves. On foot the mouse turns the camera, WASD walks where it looks, and Shift runs. On a phone, drag the picture or use the steering buttons.
   Items work the same. Whoever is run over lies down for two seconds.
 - A barricade takes 95 % of the speed and breaks. The Dekorace is 1.5 times as large and heavier.
+- Furniture is delivered by hand, at the door. Getting out at the customer's brings it along; elsewhere E takes it out, picks it up, puts it down or loads it. The stack sways, and falls in
+  sharp turns or when someone runs into its bearer. Orders can be fetched on foot too.
+- E also takes furniture out of someone else's vehicle that stands still. It pays 60 % of the fee.
+- Vehicles take damage from traps, rams and walls, and blow up at zero. A hard hit takes one through the railing into the river, in a city that has one. Either way it is gone, and its
+  driver needs another.
 - Rare items, in golden bubbles: Road under construction closes a street with a bulldozer, gravel, cones and barricades. Furniture sale draws a crowd onto the road. Burst water main throws vans up.
-  Car crash sends a black SUV into two or three cars, which close the road for half a minute.
-- Sabotage pays: 1 500 Kč whenever someone runs into your trap, 4 000 Kč if it finishes off their order. The same victim pays again after 4 seconds.
+  Car crash sends a black SUV into two or three cars, which close the road for half a minute. Propane bottle blows up whoever touches it.
+- Sabotage pays: 1 500 Kč whenever someone runs into your trap, 4 000 Kč if it finishes off their order, 6 000 Kč for a destroyed vehicle. The same victim pays again after 4 seconds.
 - The third pedestrian brings two police cars. Staying within 7.5 m of one for 1.5 s, nearly standing, is an arrest; on foot, being within 3.6 m. Being 80 m away from all of them for 8 s
   shakes them off and clears the record.
 - Whoever is arrested keeps their money, watches the others (left and right switch) and gets an item every 8 seconds, which lands in front of the one they watch.
+  The first trap that gets someone sets them free, on foot in front of the hospital. If everyone is arrested, the first one is let go.
+- Every two minutes something happens to the city: a strike (trams and traffic stand still), a blackout (no lamps, map or arrow), a snowstorm, or a golden sofa that pays five times the
+  fee and shows whoever has it on everyone's map. All four come, in a different order each time.
+- Everyone has a secret objective, which pays 10 000 Kč at the end, when all of them are revealed.
+- In the final minute fees double and the police are after everyone. The results have awards.
 
-It is Express with `world.mayhem` set. Rules, balance, police and the computer's players are in `src/sim/mayhem.ts`, the odds and strength of items under `mayhem` in
-`src/sim/items.ts`. Drawing: `src/render/mayhemView.ts` (police, signs) and `figure.ts` (drivers on foot). Where the cars of a crash are follows from the tick (`wreckAt`), so only their
+It is Express with `world.mayhem` set. Rules, balance and police are in `src/sim/mayhem.ts`, vehicles in `vehicles.ts`, furniture in hand in `cargo.ts`, events in `cityEvents.ts`,
+objectives and awards in `goals.ts`, the river in `overboard.ts` and the computer's players in `bots.ts`, the odds and strength of items under `mayhem` in
+`src/sim/items.ts`. Drawing: `src/render/mayhemView.ts` (police, signs), `ridesView.ts` (other vehicles), `goodsView.ts` (furniture on the ground) and `figure.ts` (drivers on foot). Where the cars of a crash are follows from the tick (`wreckAt`), so only their
 resting places are sent.
 
 ## Items and street furniture

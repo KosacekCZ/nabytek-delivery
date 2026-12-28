@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CATALOG } from '../sim/catalog.ts';
 import { DT } from '../sim/config.ts';
 import type { Field } from '../sim/field.ts';
-import { BANG, BARRICADE, CONE, CROWD, DOZER, GEYSER, GRAVEL, isBroken, isRare, ITEM, itemAt, ITEMS, OIL, STONE, SUV, WRECK, wreckAt, type ItemState, type Thing } from '../sim/items.ts';
+import { BANG, BARRICADE, BLAST, BOMB, BURNT, CONE, CROWD, DOZER, GEYSER, GRAVEL, isBroken, isRare, ITEM, itemAt, ITEMS, OIL, STONE, SUV, WRECK, wreckAt, type ItemState, type Thing } from '../sim/items.ts';
 import { buildLamps, type Placed } from './city.ts';
 import { furniture } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
@@ -105,7 +105,7 @@ function gravelHeap() {
   })]);
 }
 
-function bulldozer() {
+export function bulldozer() {
   const yellow = 0xf2b01e, dark = 0x23262b, steel = 0x8d9299, parts = [
     box(1.5, 0.75, 2.3, 0, 1.05, 0.1, yellow), box(1.2, 0.6, 1.1, 0, 1.6, 0.8, yellow), box(1.25, 1.1, 1.05, 0, 2, -0.5, 0x1b232c), box(1.4, 0.12, 1.25, 0, 2.6, -0.5, yellow),
     ...[1, -1].flatMap((x) => [-1, 0.02].map((z) => box(0.1, 1.1, 0.1, x * 0.62, 2, z, yellow))),
@@ -153,13 +153,20 @@ const crashSign = () => {
   return merge([car(suv(), 1), car(red, -1), ...star(0.62, 0.3, 0xf0602a), ...star(0.4, 0.34, 0xffd428)]);
 };
 
+/** A dented orange bottle with a flame on it. */
+const propane = () => merge([
+  cylinder(0.42, 0.42, 1.05, 0.68, 0xf0602a, 20), tint(new THREE.SphereGeometry(0.42, 20, 8, 0, 7, 0, Math.PI / 2).scale(1, 0.7, 1).translate(0, 1.2, 0), 0xf0602a), cylinder(0.36, 0.4, 0.16, 0.1, 0x23262b, 20),
+  cylinder(0.43, 0.43, 0.34, 0.72, 0xf7f5ee, 20), cylinder(0.24, 0.24, 0.24, 1.6, 0x8d9299, 14), cylinder(0.08, 0.08, 0.2, 1.72, 0xc9a227, 8),
+  ...[0, 1, 2, 3].map((i) => tint(new THREE.ConeGeometry(0.11, 0.26, 4).translate(0, 0.73, 0.43), 0xd42a2a).rotateY((i * Math.PI) / 2)),
+]);
+
 /** One model for each of ITEMS, resting on y = 0, as it looks when it is on offer. */
-const MODELS = [bananaPeel, oilCan, nitroBottle, barricade, stoneFigure, roadworkSign, saleStand, burstPipe, crashSign];
-const SIZES = [0.95, 0.85, 0.95, 0.42, 0.72, 0.72, 0.75, 0.8, 0.78];
+const MODELS = [bananaPeel, oilCan, nitroBottle, barricade, stoneFigure, roadworkSign, saleStand, burstPipe, crashSign, propane];
+const SIZES = [0.95, 0.85, 0.95, 0.42, 0.72, 0.72, 0.75, 0.8, 0.78, 0.95];
 
 /** For the pictures on the item slot. */
 export const itemModels = () => MODELS.map((make, i) => {
-  const mesh = new THREE.Mesh(make(), new THREE.MeshLambertMaterial({ vertexColors: true })), size = [1.75, 1.45, 1.25, 0.58, 1, 1, 1.05, 1.15, 1.02][i];
+  const mesh = new THREE.Mesh(make(), new THREE.MeshLambertMaterial({ vertexColors: true })), size = [1.75, 1.45, 1.25, 0.58, 1, 1, 1.05, 1.15, 1.02, 1.1][i];
   mesh.scale.setScalar(size);
   mesh.position.y = i === 0 ? 0.35 : i === 3 ? 0.45 : 0;
   return mesh;
@@ -175,7 +182,10 @@ function puddle() {
   return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
 }
 
-type Emit = (x: number, y: number, z: number, up: number) => void;
+/** What a puff is made of. */
+export const PUFF = { water: 0, soot: 1, fire: 2, dust: 3 };
+type Emit = (x: number, y: number, z: number, up: number, puff?: number) => void;
+const HEAT = [0xfff1a8, 0xffb52e, 0xf2622e, 0x5a2a1c].map((c) => new THREE.Color(c));
 
 /** Items on offer and on the road, lamp posts and hydrants. The same for both modes. */
 export class ItemsView {
@@ -201,13 +211,15 @@ export class ItemsView {
     this.instances('dozer', bulldozer(), matte(), 16);
     this.instances('suv', suv(), matte(), 12);
     this.instances('wreck', wreck(), matte(), 36);
+    this.instances('burnt', wreck(), new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x33302e }), 24);
+    this.instances('fire', new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.88, depthWrite: false, fog: false }), 420, false);
     this.instances('shards', shards(), matte(), 12, false);
     this.instances('gold', new THREE.SphereGeometry(1.2, 20, 14), new THREE.MeshLambertMaterial({ color: 0xffd45a, emissive: 0xf0a010, emissiveIntensity: 0.6, transparent: true, opacity: 0.32, depthWrite: false }), MAX, false);
     this.instances('goldring', new THREE.RingGeometry(1.25, 1.75, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb400, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), MAX, false);
     this.instances('hole', new THREE.CircleGeometry(1.35, 11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14202a, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }), MAX, false);
     this.instances('ring', new THREE.RingGeometry(1.15, 1.5, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x35d6ff, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), MAX, false);
     this.instances('bubble', new THREE.SphereGeometry(1.05, 20, 14), new THREE.MeshLambertMaterial({ color: 0x8fe8ff, emissive: 0x35b6e0, emissiveIntensity: 0.5, transparent: true, opacity: 0.24, depthWrite: false }), MAX, false);
-    this.instances('board', new THREE.BoxGeometry(1.1, 0.3, 0.1), new THREE.MeshLambertMaterial(), ITEM.mostInMayhem * BOARDS);
+    this.instances('board', new THREE.BoxGeometry(1.1, 0.3, 0.1), new THREE.MeshLambertMaterial(), ITEM.mostInMayhem * BOARDS + 200);
     this.instances('spray', new THREE.CylinderGeometry(0.62, 0.16, 1, 12, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: theme.night ? 0x8fb4d0 : 0xd8f1ff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }), 64, false);
 
     const [stump, top] = hydrant(), hydrants = field.fixtures.filter((f) => f.kind === 'hydrant').length;
@@ -234,7 +246,7 @@ export class ItemsView {
     return (this.counts[name] = i + 1) - 1;
   }
 
-  /** `emit` throws up a drop of water. */
+  /** `emit` throws up a drop of water, or another PUFF. */
   update({ items, tick, mayhem }: { items: ItemState; tick: number; mayhem?: unknown }, alpha: number, time: number, dt: number, at: THREE.Vector3, emit: Emit) {
     const { m, ground } = this, near = (p: { x: number; z: number }) => (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < SHOWN * SHOWN;
     this.counts = {};
@@ -291,6 +303,18 @@ export class ItemsView {
       this.put('hole', this.rest(t.x, t.z, t.heading, 0.09));
       this.put('spray', this.m.makeScale(1.5 * force + 0.01, 5.5 * force * wobble + 0.01, 1.5 * force + 0.01).setPosition(t.x, y + 0.05, t.z));
       if (Math.random() < dt * 60 * force) emit(t.x + (Math.random() - 0.5) * 1.6, y + 1 + Math.random() * 4 * force, t.z + (Math.random() - 0.5) * 1.6, 3 * force);
+    } else if (t.kind === BOMB && t.hp <= 0) this.blast(t, (tick + alpha - t.born) * DT, 1, dt, emit);
+    else if (t.kind === BURNT) {
+      const age = (tick + alpha - t.born) * DT, left = (t.until - tick - alpha) * DT, y = this.ground(t.x, t.z), burn = Math.min(1, left / 4);
+      this.put('burnt', this.rest(t.x, t.z, t.heading, 0.04 + (this.calm ? 0 : Math.max(0, 2.4 * age - 4.6 * age * age))).multiply(this.n.makeScale(1, Math.max(0.01, Math.min(1, left)), 1)));
+      this.blast(t, age, 1.15, dt, emit);
+      // It burns on, with soot going up.
+      for (let i = 0; i < 5; i++) {
+        const lick = this.calm ? 0.7 : 0.55 + 0.45 * Math.sin(age * (7 + i) + i * 2.1), along = (i - 2) * 0.62, size = Math.max(0.01, (0.32 + (i % 2) * 0.16) * lick * burn);
+        this.m.makeScale(size, size * 1.9, size).setPosition(t.x + Math.sin(t.heading) * along, y + 1.45 + size, t.z + Math.cos(t.heading) * along);
+        this.glow(this.m, 0.35 + (i % 3) * 0.12);
+      }
+      if (Math.random() < dt * 14 * burn) emit(t.x + (Math.random() - 0.5) * 1.4, y + 2, t.z + (Math.random() - 0.5) * 1.4, 3, PUFF.soot);
     } else if (t.kind === SUV || t.kind === WRECK) this.crashed(t, tick, alpha, dt, emit);
     else if (t.kind === CROWD) return; // drawn with the pedestrians
     else if (t.kind !== BARRICADE) this.put(t.kind === OIL ? 'puddle' : ITEMS[t.kind].id, this.rest(t.x, t.z, t.heading, t.kind === OIL ? 0.1 : 0.03));
@@ -298,16 +322,61 @@ export class ItemsView {
     else this.debris(t, (tick - (t.until - ITEM.barricade.debris) + alpha) * DT);
   }
 
+  /** `heat` goes from white hot at 0 to soot at 1. */
+  private glow(m: THREE.Matrix4, heat: number) {
+    const k = this.put('fire', m), at = Math.max(0, Math.min(2.999, heat * 3)), i = Math.floor(at);
+    if (k >= 0) this.meshes.fire.setColorAt(k, this.paint.copy(HEAT[i]).lerp(HEAT[i + 1], at - i));
+  }
+
+  /** A ball of fire that swells and goes out, with bits of metal flying off. */
+  private blast(t: Thing, age: number, size: number, dt: number, emit: Emit) {
+    const life = BLAST.smoke * DT, y = this.ground(t.x, t.z), k = age / 0.75, r = (n: number) => Math.sin(n * 12.9 + t.id * 3.7) % 1;
+    if (age < 0 || age > life) return;
+    if (k < 1) for (let i = 0; i < 13; i++) {
+      const a = i * 2.4, out = (1 - (1 - k) ** 3) * (i ? 1.1 + (i % 4) * 0.75 : 0) * size, fat = Math.max(0.01, (i ? 0.75 + (i % 3) * 0.32 : 1.9) * size * Math.sin(Math.min(1, k * 1.15 + 0.12) * Math.PI) ** 0.6);
+      this.m.makeScale(fat, fat, fat).setPosition(t.x + Math.cos(a) * out, y + 0.8 + (i % 5) * 0.5 * k * size + k * 1.6, t.z + Math.sin(a) * out);
+      this.glow(this.m, k * 0.85 + (i % 3) * 0.08);
+    }
+    this.bits(t.x, y + 0.8, t.z, age, life, 14, 7 * size, [0x23262b, 0x55595f, 0xf0602a], r);
+    if (Math.random() < dt * 90) emit(t.x + (Math.random() - 0.5) * 3, y + 1 + Math.random() * 2, t.z + (Math.random() - 0.5) * 3, 3, Math.random() < 0.6 ? PUFF.soot : PUFF.fire);
+  }
+
+  /** Pieces that fly off in all directions, bounce once and are gone. */
+  private bits(x: number, y: number, z: number, age: number, life: number, count: number, speed: number, colors: number[], r: (n: number) => number) {
+    if (age < 0 || age > life) return;
+    const size = Math.max(0.01, Math.min(1, (life - age) * 3) * 0.5);
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.4 + r(i) * 0.6, v = speed * (0.45 + Math.abs(r(i + 40)) * 0.75), px = x + Math.cos(a) * v * age, pz = z + Math.sin(a) * v * age, up = 5 + Math.abs(r(i + 9)) * 5, fall = up * age - 10 * age * age;
+      this.m.makeRotationFromEuler(new THREE.Euler(age * (6 + i), a, age * (9 - i % 5))).scale(this.axis.set(size, size, size * 2)).setPosition(px, Math.max(this.ground(px, pz) + 0.08, y + fall), pz);
+      const k = this.put('board', this.m);
+      if (k >= 0) this.meshes.board.setColorAt(k, this.paint.setHex(colors[i % colors.length]));
+    }
+  }
+
   private crashed(t: Thing, tick: number, alpha: number, dt: number, emit: Emit) {
     const age = tick + alpha - t.born, { x, z, heading } = wreckAt(t, tick + alpha), size = Math.max(0.01, Math.min(1, age / 7, (t.until - tick - alpha) / 20)), after = (age - BANG) * DT;
-    // A hop at the bang
-    const hop = after > 0 && after < 0.45 ? Math.sin((after / 0.45) * Math.PI) * 0.55 : 0;
-    const k = this.put(t.kind === SUV ? 'suv' : 'wreck', this.rest(x, z, heading, 0.04 + hop).multiply(this.n.makeScale(size, size, size)));
+    // Thrown up by the bang: the one that stood in the way turns over once, the others jump.
+    const over = t.kind === WRECK && t.at === 1, length = over ? 0.95 : 0.55, up = after > 0 && after < length ? after / length : 0, hop = Math.sin(up * Math.PI) * (over ? 2 : 0.8);
+    this.rest(x, z, heading, 0.04 + hop);
+    if (up && !this.calm) {
+      this.m.multiply(this.n.makeTranslation(0, 0.8, 0)).multiply(over ? new THREE.Matrix4().makeRotationZ(up * Math.PI * 2) : new THREE.Matrix4().makeRotationX(Math.sin(up * Math.PI) * (t.kind === SUV ? 0.32 : -0.22))).multiply(this.n.makeTranslation(0, -0.8, 0));
+    }
+    const k = this.put(t.kind === SUV ? 'suv' : 'wreck', this.m.multiply(this.n.makeScale(size, size, size)));
+    // Rubber from the brakes, dust from the slide
+    const smoking = after < 0 ? t.kind === SUV && after > -0.7 : after < 0.9;
+    if (smoking && Math.random() < dt * 60) emit(x - Math.sin(heading) * 1.7 + (Math.random() - 0.5) * 1.6, this.ground(x, z) + 0.3, z - Math.cos(heading) * 1.7 + (Math.random() - 0.5) * 1.6, 0.6, PUFF.dust);
     if (t.kind === WRECK) {
       if (k >= 0) this.meshes.wreck.setColorAt(k, this.paint.setHex(WRECK_COLORS[t.at % 3]));
       return;
     }
     if (after < 0) return;
+    const mid = { x: t.x + Math.sin(t.lean) * 0.8, z: t.z + Math.cos(t.lean) * 0.8 }, floor = this.ground(mid.x, mid.z);
+    this.bits(mid.x, floor + 1, mid.z, after, 1.5, 26, 9, [0xd8f4ff, 0x9fb7c4, 0x0d0f12, 0xc8372d, 0x2f6fb5], (n) => Math.sin(n * 7.3 + t.id * 1.9));
+    // A flash and sparks
+    if (after < 0.32) for (let i = 0; i < 9; i++) {
+      const a = i * 0.7, out = after * (i ? 12 : 0), fat = Math.max(0.01, (i ? 0.3 : 1.5) * (1 - after / 0.32));
+      this.glow(this.m.makeScale(fat, fat, fat).setPosition(mid.x + Math.cos(a) * out, floor + 1 + (i % 3) * after * 5, mid.z + Math.sin(a) * out), after);
+    }
     this.put('shards', this.rest(t.x, t.z, t.lean, 0.05).multiply(this.n.makeScale(Math.min(1, after * 6), 1, Math.min(1, after * 6))));
     // Steam from the radiator, a burst of it at first
     const y = this.ground(x, z) + 1.4, ahead = 1.7;

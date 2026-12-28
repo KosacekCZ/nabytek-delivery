@@ -14,6 +14,8 @@ export class Sound {
   private rush!: GainNode;
   private rain!: GainNode;
   private wind!: GainNode;
+  /** Two seconds of it. */
+  private noise!: AudioBuffer;
   weather: Weather = 'clear';
   muted = false;
   readonly music = new Music();
@@ -44,6 +46,7 @@ export class Sound {
 
       const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      this.noise = buffer;
       const noise = (freq: number, q: number) => {
         const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), g = ctx.createGain();
         src.buffer = buffer;
@@ -170,6 +173,55 @@ export class Sound {
   crash(near: number) {
     for (const [f, delay] of [[62, 0], [88, 0.05], [51, 0.13]]) this.tone(f, 0.4, 0.6 * near, 'square', delay);
     [523, 811, 1370, 2210].forEach((f, i) => this.tone(f, 0.5, 0.16 * near, 'square', 0.03 + i * 0.05));
+  }
+
+  /** A roar that gets duller as it dies away. */
+  private burst(length: number, volume: number, from: number, to: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, src = this.ctx.createBufferSource(), low = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    src.buffer = this.noise;
+    low.type = 'lowpass';
+    low.frequency.setValueAtTime(from, t);
+    low.frequency.exponentialRampToValueAtTime(to, t + length);
+    g.gain.setValueAtTime(volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + length);
+    src.connect(low).connect(g).connect(this.effects);
+    src.start(t, Math.random() * 0.3);
+    src.stop(t + length);
+  }
+
+  /** `near` is 0 to 1. */
+  explosion(near: number) {
+    this.burst(1.5, near, 2600, 60);
+    this.sweep(150, 28, 0.9, 0.9 * near);
+  }
+
+  /** Locked wheels, just before a crash. */
+  screech(near: number) {
+    this.sweep(1500, 1050, 0.6, 0.16 * near, 'sawtooth');
+    this.sweep(1130, 900, 0.6, 0.12 * near, 'sawtooth');
+  }
+
+  /** Someone or something falls into the river. */
+  plunge() {
+    this.burst(1.1, 0.7, 5000, 300);
+    this.sweep(300, 70, 0.4, 0.4);
+  }
+
+  /** Lift furniture up, or let it fall. */
+  grab() {
+    this.tone(330, 0.09, 0.3);
+    this.tone(495, 0.12, 0.26, 'triangle', 0.06);
+  }
+
+  tumble() {
+    [170, 120, 145, 90].forEach((f, i) => this.tone(f, 0.12, 0.4, 'square', i * 0.07));
+  }
+
+  /** Something happens to the whole city: one of CITY_EVENTS. */
+  news(kind: number) {
+    const tunes = [[392, 392, 523], [523, 370, 262, 185], [784, 740, 698, 659], [784, 988, 1175, 1568]];
+    tunes[kind].forEach((f, i) => this.tone(f, 0.4, 0.34, kind === 3 ? 'triangle' : 'square', i * 0.15));
   }
 
   /** A sly little tune: someone fell for it. */

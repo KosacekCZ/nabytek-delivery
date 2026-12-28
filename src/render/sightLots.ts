@@ -40,10 +40,10 @@ function find(id: string, want: number, from: number, to: number, side: number, 
   return null;
 }
 
-/** Where the sights of an open city go, `front` metres behind the edge of their street. */
+/** Where the sights of an open city and its hospital go, `front` metres behind the edge of their street. */
 export function citySights(city: City, distance: Site['distance'], isDry: (x: number, z: number) => boolean, front: number): SightLot[] {
   const ids = Object.keys(city.layout.nodes), lots: SightLot[] = [];
-  for (const [id, street, share, side] of city.layout.sights) {
+  for (const [id, street, share, side] of [...city.layout.sights, ['hospital', ...city.layout.hospital] as const]) {
     const [a, b] = street.split(' ').map((n) => ids.indexOf(n)), i = city.streets.findIndex((s) => s.a === a && s.b === b);
     if (i < 0) throw new Error(`No street ${street} for ${id}`);
     const { length, wall, kind } = city.streets[i], garden = kind === 'avenue' ? 5 : 0;

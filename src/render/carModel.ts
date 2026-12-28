@@ -148,6 +148,8 @@ export class CarModel {
   private loaded = '';
 
   readonly driver: Character;
+  /** Where the driver sits, or stands in the hatch. */
+  readonly seat: THREE.Vector3;
   readonly tag: NameTag;
   /** Roof height, for framing the car. */
   readonly height: number;
@@ -168,6 +170,7 @@ export class CarModel {
     this.driver = new Character(look, true, extras);
     if (seat) this.driver.root.position.set(seat.x, seat.y, seat.z);
     else this.driver.root.position.set(0, hatch.y + 0.14, hatch.z);
+    this.seat = this.driver.root.position.clone();
     const rim = tint(new THREE.CylinderGeometry(0.42, 0.46, 0.07, 20).translate(0, hatch.y + 0.01, hatch.z), 0x0d0e10);
     this.body.add(this.driver.root);
     const solids = [
@@ -270,6 +273,16 @@ export class CarModel {
       m.castShadow = true;
       this.cargo.add(m);
     });
+  }
+
+  /** Show who is in it: someone at the wheel and someone beside them, who may be the drivers of other vans. */
+  board(driver: Character | undefined, beside: Character | undefined) {
+    for (const [who, x] of [[driver, 0], [beside, this.seat.x ? -2 * this.seat.x : -0.66]] as const) {
+      if (!who) continue;
+      if (who.root.parent !== this.body) this.body.add(who.root);
+      who.root.position.copy(this.seat).setX(this.seat.x + x);
+      who.root.visible = true;
+    }
   }
 
   dispose() {

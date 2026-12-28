@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { City, type Spot } from '../sim/city.ts';
 import { DT } from '../sim/config.ts';
+import { jobOf } from '../sim/cargo.ts';
 import { EXPRESS, offerCount, offersFor, SMASH_TICKS, type ExpressWorld } from '../sim/express.ts';
 import { TRAFFIC, type TrafficCar } from '../sim/traffic.ts';
 import { angleDiff } from '../sim/car.ts';
@@ -15,7 +16,7 @@ import { TramView } from './trams.ts';
 /** Short, medium and long orders, on the road and on the map. */
 export const TIER_COLORS = [0xf2622e, 0x2f8cff, 0xa04be0];
 export const TARGET_COLOR = 0x19c37d;
-const CAR_COLORS = [0xe9ecef, 0x3b4654, 0xc8372d, 0x2f6fb5, 0xd9a321, 0x5d8a57, 0x8f98a3];
+export const CAR_COLORS = [0xe9ecef, 0x3b4654, 0xc8372d, 0x2f6fb5, 0xd9a321, 0x5d8a57, 0x8f98a3];
 const SHOWN = 330;
 /** Customers are drawn larger than life, to be seen from down the street. */
 const PERSON = 1.4;
@@ -24,7 +25,7 @@ const both = (x: number, make: (x: number) => THREE.BufferGeometry) => [make(x),
 const wheels = (front: number, rear: number) => [front, rear].flatMap((z) => both(0.82, (x) => tint(new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12).rotateZ(Math.PI / 2).translate(x, 0.34, z), 0x15171a)));
 const lights = (z: number, y: number, size = 1) => [z, -z].flatMap((at) => both(0.65, (x) => box(0.36 * size, 0.2 * size, 0.06 * size, x, y, at, at > 0 ? 0xfff3c4 : 0xb01818)));
 /** Bodies are white where the paint goes, so each car can be coloured on its own. */
-const TRAFFIC_MODELS = [
+export const TRAFFIC_MODELS = [
   () => merge([box(1.8, 0.62, 4.1, 0, 0.7, 0, 0xffffff), box(1.56, 0.56, 2.1, 0, 1.26, -0.25, 0x1b232c), box(1.5, 0.1, 1.7, 0, 1.57, -0.3, 0xffffff), box(1.84, 0.2, 4.2, 0, 0.42, 0, 0x2a2e33), ...wheels(1.3, -1.3), ...lights(2.05, 0.8)]),
   () => merge([box(1.9, 1.2, 4.2, 0, 1, 0, 0xffffff), box(1.8, 0.62, 3.9, 0, 1.85, -0.1, 0x1b232c), box(1.84, 0.14, 4, 0, 2.2, -0.1, 0xffffff), ...[-1.1, 0.1].map((z) => box(1.88, 0.62, 0.16, 0, 1.85, z, 0xffffff)), box(1.94, 0.2, 4.25, 0, 0.45, 0, 0x2a2e33), ...wheels(1.35, -1.35), ...lights(2.1, 0.9)]),
 ];
@@ -66,12 +67,13 @@ class Marker {
     this.root.add(this.ring, this.beam, this.goods, ...this.people);
   }
 
-  show(spot: Spot, color: number, tall: number, who: number, load: number[], time: number, calm: boolean) {
+  /** `door` marks the door itself, for someone who comes on foot, rather than the place to stop. */
+  show(spot: Spot, color: number, tall: number, who: number, load: number[], time: number, calm: boolean, door = false) {
     this.root.visible = true;
-    const { city } = this, key = `${spot.x},${who},${load}`;
+    const { city } = this, key = `${spot.x},${who},${load},${door}`, at = door ? spot.door : spot, wide = door ? 0.42 : 1;
     if (key !== this.key) {
       this.key = key;
-      this.ring.position.set(spot.x, city.height(spot.x, spot.z) + 0.12, spot.z);
+      this.ring.position.set(at.x, city.height(at.x, at.z) + 0.12, at.z);
       this.beam.position.copy(this.ring.position);
       this.people.forEach((p, i) => {
         p.visible = i === who;
@@ -91,9 +93,9 @@ class Marker {
     }
     this.ring.material.color.setHex(color);
     this.beam.material.color.setHex(color);
-    this.beam.scale.set(1, tall, 1);
+    this.beam.scale.set(wide, tall, wide);
     const beat = calm ? 0 : Math.sin(time * 4);
-    this.ring.scale.set(1 + beat * 0.03, 1, 1 + beat * 0.03);
+    this.ring.scale.set(wide * (1 + beat * 0.03), 1, wide * (1 + beat * 0.03));
     // Hop and turn to be noticed
     const p = this.people[who];
     if (!calm) {
@@ -159,14 +161,14 @@ export class ExpressView {
   /** `me` is the player whose orders are shown. */
   update(me: number, before: TrafficCar[], world: ExpressWorld, alpha: number, time: number, van: THREE.Vector3) {
     const { city } = this, near = (p: { x: number; z: number }) => Math.hypot(p.x - van.x, p.z - van.z) < SHOWN;
-    const { order } = world.couriers[me], offers = world.mayhem?.players[me].arrested ? [] : offersFor(world, me);
+    const order = jobOf(world, me), offers = world.mayhem?.players[me].arrested ? [] : offersFor(world, me);
     this.offers.forEach((m, i) => {
       const o = offers[i], spot = o && city.spots[o.spot];
       m.root.visible = false;
       if (o && !order && near(spot)) m.show(spot, TIER_COLORS[o.tier], 9, o.who, o.load, time, this.calm);
     });
     this.target!.root.visible = false;
-    if (order) this.target!.show(city.spots[order.to], TARGET_COLOR, 60, order.who, [], time, this.calm);
+    if (order) this.target!.show(city.spots[order.to], TARGET_COLOR, 60, order.who, [], time, this.calm, !!world.mayhem?.players[me].hands);
 
     this.placeTraffic(before, world.traffic, alpha);
     this.placeProps(world, alpha);

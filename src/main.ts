@@ -25,7 +25,7 @@ import { clamp, type CarInput } from './sim/car.ts';
 import { City } from './sim/city.ts';
 import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
 import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
-import { BANANA, BANG, NITRO, OIL, SUV, type ItemEvent } from './sim/items.ts';
+import { BANANA, BANG, BOMB, BURNT, NITRO, OIL, SUV, type ItemEvent } from './sim/items.ts';
 import { MAPS } from './sim/maps.ts';
 import { inVan, MAYHEM, PACES, whereabouts, watched } from './sim/mayhem.ts';
 import { Track } from './sim/track.ts';
@@ -252,7 +252,8 @@ function hearItem(e: ItemEvent) {
 }
 
 /** Crashes that have been heard. */
-const crashed = new Set<number>();
+/** Crashes and explosions that have been heard, by thing. */
+const crashed = new Set<string>();
 function tickShift(s: ExpressWorld, control: CarInput) {
   prev = snapshot();
   const wasOver = s.over, before = s.clock;
@@ -261,6 +262,8 @@ function tickShift(s: ExpressWorld, control: CarInput) {
   const car = s.cars[me];
   if (car.impact > 3 && mode === 'race') sound.hit(car.impact);
   for (const e of s.events) {
+    if (e.type === 'city') sound.news(e.kind);
+    else if (e.type === 'finale') { sound.arrest(); sound.music.setHurry(true); }
     if (e.car !== me) continue;
     if (e.type === 'load') sound.pickup(e.order.load.length + 2);
     else if (e.type === 'deliver') sound.sale(true);
@@ -273,6 +276,13 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'enter' || e.type === 'leave') sound.door();
     else if (e.type === 'hurt') sound.oof();
     else if (e.type === 'arrest') sound.arrest();
+    else if (e.type === 'hijack' || e.type === 'along' || e.type === 'wheel') sound.door();
+    else if (e.type === 'grab') sound.grab();
+    else if (e.type === 'steal') sound.sabotage();
+    else if (e.type === 'drop') sound.tumble();
+    else if (e.type === 'splash') sound.plunge();
+    else if (e.type === 'wrecked') sound.oof();
+    else if (e.type === 'release' || e.type === 'goal') sound.fanfare(true);
     else if (e.type === 'escape') sound.fanfare(true);
     else if (e.type === 'sabotage') sound.sabotage();
     else if (e.type === 'ruined') sound.tone(196, 0.5, 0.3);
@@ -284,14 +294,14 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     if (near < 150) sound.siren(s.tick % 52 === 0, 1 - near / 150);
   }
   if (s.mayhem && mode === 'race') for (const t of s.items.things) {
-    const age = s.tick - t.born;
-    if (t.kind !== SUV || age < BANG || crashed.has(t.id)) continue;
-    crashed.add(t.id);
+    const late = s.tick - t.born, noise = t.kind === SUV ? late < BANG ? 'screech' : 'crash' : t.kind === BURNT || t.kind === BOMB && t.hp <= 0 ? 'explosion' : undefined, age = t.kind === SUV ? late : BANG + late;
+    if (!noise || noise === 'screech' && late < BANG - 42 || crashed.has(noise + t.id)) continue;
+    crashed.add(noise + t.id);
     const at = whereabouts(s, watched(s, me)), near = 1 - Math.hypot(t.x - at.x, t.z - at.z) / 120;
-    if (near > 0 && age < BANG + 30) sound.crash(near);
+    if (near > 0 && age < BANG + 30) sound[noise](near);
   }
   expressHud.react(s);
-  if (s.clock < 1200 !== before < 1200) sound.music.setHurry(s.clock < 1200);
+  if (!s.mayhem && s.clock < 1200 !== before < 1200) sound.music.setHurry(s.clock < 1200);
   // The last ten seconds tick.
   if (!s.over && s.clock < 600 && Math.ceil(before / 60) !== Math.ceil(s.clock / 60)) sound.tone(s.clock < 240 ? 988 : 740, 0.09, 0.25);
   if (s.over && !wasOver) {
@@ -392,7 +402,10 @@ function frame(elapsed: number, draw = true) {
   }
   if (!draw || view.renderCrate(Math.min(elapsed, 0.1))) return;
   const shown = play instanceof GuestPlay ? { ...(shift ?? world), ...(shift ? play.shown : { cars: play.shown.cars }) } as World | ExpressWorld : shift ?? world;
-  sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible', inVan(shift?.mayhem ?? null, me));
+  // Whoever sits beside a driver hears the same engine.
+  const wheel = self && self.with >= 0 ? self.with : me;
+  if (shift) sound.weather = shift.settings.weather;
+  sound.update(shown.cars[wheel], control.throttle, live && document.visibilityState === 'visible', inVan(shift?.mayhem ?? null, wheel));
   view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase', input.look);
   if (shift && mode !== 'menu') expressHud.point(shown as ExpressWorld, view.yaw, elapsed);
 }

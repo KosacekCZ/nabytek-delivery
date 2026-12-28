@@ -28,6 +28,8 @@ export class LocalInput {
   touch = matchMedia('(pointer: coarse)').matches;
   /** Where the camera looks while on foot, as a heading and an angle down. Null in the van. */
   look: { yaw: number; pitch: number } | null = null;
+  /** The mouse is being given back because the game asked for it. */
+  private freeing = false;
   /** Called when the browser gives the mouse back to the player, who pressed Escape. */
   onRelease = () => {};
 
@@ -51,7 +53,14 @@ export class LocalInput {
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     });
     for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, (e) => fingers.delete(e.pointerId));
-    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.on && this.look) this.onRelease(); });
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement) return;
+      const own = this.freeing;
+      this.freeing = false;
+      // Back on foot before the browser had let go: take it again.
+      if (own) this.grab();
+      else if (this.on && this.look) this.onRelease();
+    });
 
     addEventListener('keydown', (e) => {
       const action = actionOf(e);
@@ -98,7 +107,7 @@ export class LocalInput {
   /** Take the mouse while someone walks, and give it back otherwise. */
   private grab() {
     const want = this.on && !!this.look && !this.touch, locked = document.pointerLockElement === this.stage;
-    if (locked && !want) document.exitPointerLock();
+    if (locked && !want) { this.freeing = true; document.exitPointerLock(); }
     // Refused right after Escape: the next click on the picture tries again.
     else if (want && !locked) void Promise.resolve(this.stage.requestPointerLock?.()).catch(() => {});
   }

@@ -81,8 +81,24 @@ export function createTraffic(city: City, seed: number, clear: number): TrafficC
 /** Junctions with a car on them. */
 export const junctionsInUse = (cars: TrafficCar[], city: City) => new Set(cars.filter((c) => c.turning).map((c) => endNode(city, c.street, c.reverse)));
 
-/** Nobody drives onto the junctions in `closed`. */
-export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number; z: number }[], seed: number, weather: Weather = 'clear', closed = new Set<number>()) {
+/** Let car `i` go on somewhere else, as far as can be from everyone in `from`. */
+export function sendAway(cars: TrafficCar[], i: number, city: City, from: P[], random: number) {
+  let best = -1, lane: [number, boolean] = [0, false];
+  city.streets.forEach((_, street) => [false, true].forEach((reverse, side) => {
+    const p = lanePose(city, street, reverse, laneLength(city, street) * 0.4);
+    if (cars.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < TRAFFIC.gap * 2)) return;
+    const room = Math.min(300, ...from.map((o) => Math.hypot(o.x - p.x, o.z - p.z))) + hash(street, side, Math.floor(random * 1000)) * 40;
+    if (room > best) { best = room; lane = [street, reverse]; }
+  }));
+  const [street, reverse] = lane, s = laneLength(city, street) * 0.4;
+  Object.assign(cars[i], {
+    ...lanePose(city, street, reverse, s), vx: 0, vz: 0, impact: 0, street, reverse, s, turning: false, next: chooseExit(city, street, reverse, random),
+    speed: 0, loose: 0, spin: 0, ox: 0, oz: 0, oh: 0, ahead: [],
+  });
+}
+
+/** Nobody drives onto the junctions in `closed`, or anywhere while all stand `still`. */
+export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number; z: number }[], seed: number, weather: Weather = 'clear', closed = new Set<number>(), still = false) {
   const feel = WEATHER[weather];
   const busy = new Set([...closed, ...junctionsInUse(cars, city)]);
   const room = (self: TrafficCar, street: number, reverse: boolean, from: number) => {
@@ -139,7 +155,7 @@ export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number
       const dx = player.x - c.x, dz = player.z - c.z, along = dx * fx + dz * fz;
       if (along > 0 && along < 16 && Math.abs(dx * fz - dz * fx) < 2.3) gap = Math.min(gap, along);
     }
-    const want = Math.max(0, Math.min(c.turning ? 7.5 : (TRAFFIC.cruise + (id % 4)) * feel.traffic, (gap - TRAFFIC.gap) * 1.4));
+    const want = still ? 0 : Math.max(0, Math.min(c.turning ? 7.5 : (TRAFFIC.cruise + (id % 4)) * feel.traffic, (gap - TRAFFIC.gap) * 1.4));
     c.speed += Math.max(-22 * feel.brake * DT, Math.min(6 * feel.accel * DT, want - c.speed));
     c.s += c.speed * DT;
 

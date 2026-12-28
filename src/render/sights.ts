@@ -93,6 +93,25 @@ export interface Sight {
 
 /** Famous buildings that stand among the houses, much simplified and smaller than the real ones. */
 export const SIGHTS: Record<string, Sight> = {
+  // Where whoever gets out of police custody is let go in Mayhem. Not a famous one.
+  hospital: { w: 24, d: 16, build(p) {
+    const wall = 0xf4f6f7, band = 0x2f7fc4, red = 0xd92b2b;
+    p.box(24, 17, 13, 0, -4, -1.5, wall);
+    p.box(24.3, 0.7, 13.3, 0, 13, -1.5, band);
+    for (const y of [3.8, 7.1, 10.4]) p.windows(6, 1, 19, y, 0, 5.05, 2.2, 1.7, { frame: 0xdfe5e9 });
+    // Entrance under a canopy, with a red cross over it
+    p.pane(5.4, 2.8, 0.3, 0, 0, 5.1);
+    p.box(8.4, 0.45, 4, 0, 3.1, 6, red);
+    for (const s of [1, -1]) p.box(0.3, 7.1, 0.3, s * 3.9, -4, 7.7, 0xb9c2c9);
+    p.box(6.4, 5, 0.6, 0, 8.6, 5.2, 0xffffff);
+    p.box(1.3, 4, 0.4, 0, 9.1, 5.5, red);
+    p.box(4, 1.3, 0.42, 0, 10.45, 5.5, red);
+    // Helicopter pad
+    p.round(4.6, 4.6, 0.4, 5.5, 13.7, -1.5, 0x7f8890, 28);
+    for (const s of [1, -1]) p.box(0.6, 0.06, 3.4, 5.5 + s * 1.2, 14.1, -1.5, 0xffffff);
+    p.box(2.4, 0.06, 0.6, 5.5, 14.1, -1.5, 0xffffff);
+    p.box(5, 2.6, 5, -7, 13.7, -3, 0xdfe5e9);
+  } },
   // Church of Our Lady before Týn, behind the houses on the square
   tyn: { w: 26, d: 32, build(p) {
     const stone = 0xb8a88c, slate = 0x2e3338;

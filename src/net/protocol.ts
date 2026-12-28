@@ -4,14 +4,16 @@ import type { City } from '../sim/city.ts';
 import { DT } from '../sim/config.ts';
 import type { PickupState } from '../sim/delivery.ts';
 import { stepExpress, type Courier, type ExpressCar, type ExpressEvent, type ExpressWorld } from '../sim/express.ts';
+import type { Goods } from '../sim/cargo.ts';
 import type { ItemState, Thing } from '../sim/items.ts';
 import type { Track } from '../sim/track.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
+import type { Parked } from '../sim/vehicles.ts';
 import type { Weather } from '../sim/weather.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 13;
+export const VERSION = 14;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
@@ -92,12 +94,17 @@ export interface Snap {
   /** In Mayhem: each player's Runner as bare values, like cars, and the police cars one after another. */
   mayhem?: unknown[][];
   police?: number[];
+  /** Vehicles without a driver, each as its own values and then those of its car; furniture on the ground; what is going on in the city, and until when. */
+  parked?: unknown[][];
+  sinking?: unknown[][];
+  goods?: Goods[];
+  city?: number[];
 }
 
 /** Units per metre, radian, and so on. Finer than anyone can see. Values not listed are whole numbers or sent as they are. */
 const SCALE: Record<string, number> = {
   x: 200, z: 200, y: 200, heading: 2000, vx: 100, vz: 100, vy: 100, slip: 100, steer: 100, boost: 500, impact: 10, s: 50, d: 50, progress: 50, dodge: 50,
-  hop: 200, hopV: 100, spin: 500, tip: 500, roll: 500, lean: 500,
+  hop: 200, hopV: 100, spin: 500, tip: 500, roll: 500, lean: 500, swing: 500,
 };
 const pack = (key: string, v: unknown) => (key in SCALE ? Math.round((v as number) * SCALE[key]) : v);
 const unpack = (key: string, v: unknown) => (key in SCALE ? (v as number) / SCALE[key] : v);
@@ -107,6 +114,7 @@ const THING_KEYS: (keyof Thing)[] = ['id', 'kind', 'by', 'x', 'z', 'heading', 'v
 const TRAFFIC_SCALE = [50, 50, 200, 20, 20], TRAFFIC_FIELDS = 7;
 const NEAR = { range: 140, place: 0.05, turn: 0.02, speed: 0.5 }, FAR = { place: 0.4, turn: 0.15, speed: 2 };
 
+const PARKED_KEYS = ['id', 'ride', 'paint', 'hull', 'since', 'order'] as const;
 const POLICE_KEYS = ['x', 'z', 'heading', 'vx', 'vz', 'y', 'vy', 'air', 'boosting'] as const;
 
 /** Units per metre for the place and speed of a tram. */
@@ -192,6 +200,8 @@ export class Encoder {
     if (world.mayhem) {
       snap.mayhem = world.mayhem.players.map((p) => Object.entries(p).map(([key, v]) => pack(key, v)));
       snap.police = world.mayhem.police.flatMap(({ target, car }) => [target, ...POLICE_KEYS.map((key) => (target < 0 ? 0 : pack(key, Number(car[key])) as number))]);
+      const { parked, sinking, goods, event } = world.mayhem, standing = (list: Parked[]) => list.map((v) => [...PARKED_KEYS.map((key) => v[key]), ...Object.entries(v.car).map(([key, w]) => pack(key, w))]);
+      Object.assign(snap, { parked: standing(parked), sinking: standing(sinking), goods, city: [event.kind, event.until] });
     }
     return snap;
   }
@@ -246,7 +256,7 @@ export function apply({ kind, world }: Game, s: Snap) {
   Object.assign(world.struck, s.struck);
   s.trams?.forEach((v, i) => { world.trams[i >> 1][i % 2 ? 'v' : 's'] = v / TRAM_SCALE; });
   if (world.mayhem) {
-    const { players, police } = world.mayhem, each = POLICE_KEYS.length + 1;
+    const { mayhem } = world, { players, police } = mayhem, keys = Object.keys(world.cars[0]), each = POLICE_KEYS.length + 1;
     s.mayhem?.forEach((values, i) => Object.keys(players[i]).forEach((key, n) => { (players[i] as unknown as Record<string, unknown>)[key] = unpack(key, values[n]); }));
     police.forEach((unit, i) => {
       if (!s.police) return;
@@ -254,6 +264,13 @@ export function apply({ kind, world }: Game, s: Snap) {
       POLICE_KEYS.forEach((key, n) => { (unit.car as unknown as Record<string, unknown>)[key] = unpack(key, s.police![i * each + n + 1]); });
       unit.car.boosting = !!unit.car.boosting;
     });
+    const standing = (list: unknown[][]) => list.map((values) => ({
+      ...Object.fromEntries(PARKED_KEYS.map((key, n) => [key, values[n]])), car: Object.fromEntries(keys.map((key, n) => [key, unpack(key, values[PARKED_KEYS.length + n])])),
+    }) as unknown as Parked);
+    if (s.parked) mayhem.parked = standing(s.parked);
+    if (s.sinking) mayhem.sinking = standing(s.sinking);
+    if (s.goods) mayhem.goods = s.goods;
+    if (s.city) [mayhem.event.kind, mayhem.event.until] = s.city;
   }
   coast(world.traffic, ticks);
   const v = s.traffic ?? [];
