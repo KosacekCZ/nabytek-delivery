@@ -72,12 +72,8 @@
   <div><button data-pad="down">Brake</button><button data-pad="drift">Drift</button><button data-pad="boost">Boost</button></div>
 </div>
 
-<div id="tools"><button id="pause">Pause</button><button id="volume" aria-expanded="false" aria-controls="levels">Volume</button>
-  <div id="levels" hidden>
-    <label for="music">Music</label><input id="music" type="range" min="0" max="100" step="5"><output id="musiclevel" for="music"></output>
-    <label for="effects">Sounds</label><input id="effects" type="range" min="0" max="100" step="5"><output id="effectslevel" for="effects"></output>
-  </div>
-</div>
+<div id="tools"><button id="talk" hidden>Mic off</button><button id="pause">Pause</button><button id="settingsbutton">Settings</button></div>
+<ul id="talkers" aria-label="Talking now"></ul>
 
 <form id="menu">
   <svg class="logo" viewBox="44 60 812 188" role="img" aria-label="Nábytek">
@@ -102,6 +98,7 @@
       <p class="code"><span>Room</span> <b id="roomcode"></b> <button type="button" id="invite">Copy link</button> <button type="button" id="leave">Leave</button></p>
       <ol id="players" aria-live="polite"></ol>
       <p id="plan"></p>
+      <p id="voiceline"><span>Voice chat: your microphone is off.</span> <button type="button" id="roommic">Turn on</button></p>
     </section>
     <div id="options"></div>
     <p class="taps">You accelerate automatically. Hold Drift in corners to charge your boost.</p>
@@ -119,10 +116,35 @@
   <div data-for="mayhem"><dt>Mouse</dt><dd>Look around on foot</dd></div>
   <div><dt>R</dt><dd>Reset</dd></div>
   <div><dt>M</dt><dd>Mute</dd></div>
+  <div><dt>V</dt><dd>Talk to friends</dd></div>
 </dl>
 
 <dialog id="garage" aria-label="Garage"></dialog>
 <dialog id="profile" aria-label="Player profile"></dialog>
+<dialog id="settings" aria-labelledby="settingstitle">
+  <h2 id="settingstitle">Settings</h2>
+  <section aria-label="Sound">
+    <h3>Sound</h3>
+    <div class="line"><label for="music">Music</label><input id="music" type="range" min="0" max="100" step="5"><output id="musiclevel" for="music"></output></div>
+    <div class="line"><label for="effects">Sounds</label><input id="effects" type="range" min="0" max="100" step="5"><output id="effectslevel" for="effects"></output></div>
+    <div class="line"><label for="voices">Friends' voices</label><input id="voices" type="range" min="0" max="100" step="5"><output id="voiceslevel" for="voices"></output></div>
+  </section>
+  <section aria-label="Voice chat">
+    <h3>Voice chat</h3>
+    <div class="line"><label for="mic">Microphone</label><input id="mic" type="checkbox" role="switch" aria-describedby="micnote"></div>
+    <p id="micnote" role="status"></p>
+    <div class="line" hidden><span>Level</span><div id="miclevel" aria-hidden="true"><i></i></div></div>
+    <div class="line"><label for="micmode">Others hear you</label><select id="micmode"><option value="hold">While holding V or Talk</option><option value="open">Always, V mutes</option></select></div>
+    <div class="line" hidden><label for="micdevice">Which one</label><select id="micdevice"></select></div>
+    <p>Works in a room with friends. In a game, voices get quieter with distance and are silent beyond 160 m.</p>
+    <p id="voicelines" role="status"></p>
+  </section>
+  <section aria-label="Picture">
+    <h3>Picture</h3>
+    <div class="line"><label for="clouds">Clouds</label><input id="clouds" type="checkbox" role="switch"></div>
+  </section>
+  <button type="button" id="settingsclose" class="close">Close</button>
+</dialog>
 
 <section id="paused" class="card">
   <h2>Paused</h2>

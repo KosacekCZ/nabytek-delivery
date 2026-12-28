@@ -10,6 +10,7 @@ import type { Track } from '../sim/track.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
 import type { Parked } from '../sim/vehicles.ts';
 import type { Weather } from '../sim/weather.ts';
+import type { Signal } from './voice.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
@@ -30,10 +31,12 @@ export interface Start { shared: Shared; drivers: Driver[]; you: number; seed: n
 export type ToHost =
   | { t: 'hello'; v: number; me: Profile }
   | { t: 'me'; me: Profile }
+  | { t: 'voice'; to: number; signal: Signal }
   | { t: 'ping' };
 export type ToGuest =
-  | { t: 'room'; players: Profile[]; you: number; shared: Shared; playing: boolean }
+  | { t: 'room'; players: Profile[]; ids: number[]; you: number; shared: Shared; playing: boolean }
   | { t: 'no'; reason: string }
+  | { t: 'voice'; from: number; signal: Signal }
   | ({ t: 'start' } & Start)
   | { t: 'ping' };
 

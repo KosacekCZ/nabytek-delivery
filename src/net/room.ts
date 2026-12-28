@@ -1,4 +1,5 @@
 import { MAX_PLAYERS, VERSION, type Bytes, type Profile, type Shared, type Start, type ToGuest, type ToHost } from './protocol.ts';
+import type { Signal } from './voice.ts';
 
 /** An open connection to one other player, whatever carries it. Messages arrive in the order they were sent. */
 export interface Link<Out, In> {
@@ -20,12 +21,13 @@ function watch(link: Link<{ t: 'ping' }, never>, gone: () => void) {
   return { heard: () => { heard = Date.now(); }, stop };
 }
 
-export interface RoomState { players: Profile[]; you: number; shared: Shared }
+/** `ids[i]` belongs to player `i` and stays the same when others leave. */
+export interface RoomState { players: Profile[]; ids: number[]; you: number; shared: Shared }
 
 /** Checks what guests claim about themselves. */
 export type Clean = (p: unknown) => Profile;
 
-interface Seat { link: Link<ToGuest, ToHost>; profile?: Profile; place: number; watch: ReturnType<typeof watch> }
+interface Seat { id: number; link: Link<ToGuest, ToHost>; profile?: Profile; place: number; watch: ReturnType<typeof watch> }
 
 /** The room on the computer of whoever opened it. Players are the host, then guests in order of arrival. */
 export class HostRoom {
@@ -35,15 +37,19 @@ export class HostRoom {
   onInput: (place: number, keys: Bytes) => void = () => {};
   /** `place` is where they sat in the running game, or -1. */
   onLeave: (name: string, place: number) => void = () => {};
+  /** Set up a voice connection with the player who has this id. */
+  onSignal: (from: number, signal: Signal) => void = () => {};
   private seats: Seat[] = [];
+  /** The host is 0. */
+  private nextId = 1;
 
   constructor(readonly code: string, private me: Profile, private shared: Shared, private clean: Clean, private shut: () => void) {}
 
-  get state(): RoomState { return { players: [this.me, ...this.guests.map((s) => s.profile!)], you: 0, shared: this.shared }; }
+  get state(): RoomState { return { players: [this.me, ...this.guests.map((s) => s.profile!)], ids: [0, ...this.guests.map((s) => s.id)], you: 0, shared: this.shared }; }
   private get guests() { return this.seats.filter((s) => s.profile); }
 
   accept(link: Link<ToGuest, ToHost>) {
-    const seat: Seat = { link, place: -1, watch: watch(link as never, () => { link.close(); this.drop(seat); }) };
+    const seat: Seat = { id: this.nextId++, link, place: -1, watch: watch(link as never, () => { link.close(); this.drop(seat); }) };
     this.seats.push(seat);
     link.onClose = () => this.drop(seat);
     link.onMessage = (m) => {
@@ -53,7 +59,16 @@ export class HostRoom {
       } else if (m?.t === 'hello') this.greet(seat, m);
       else if (!seat.profile) return;
       else if (m?.t === 'me') { seat.profile = this.clean(m.me); this.changed(); }
+      else if (m?.t === 'voice') this.pass(seat.id, m.to, m.signal);
     };
+  }
+
+  signal(to: number, signal: Signal) { this.pass(0, to, signal); }
+
+  /** Hand a voice signal to the host or on to a guest. */
+  private pass(from: number, to: number, signal: Signal) {
+    if (to === 0) this.onSignal(from, signal);
+    else this.guests.find((s) => s.id === to)?.link.send({ t: 'voice', from, signal });
   }
 
   private greet(seat: Seat, m: { v: number; me: Profile }) {
@@ -126,6 +141,7 @@ export class GuestRoom {
   onChange = () => {};
   onStart: (s: Start) => void = () => {};
   onSnap: (s: Bytes) => void = () => {};
+  onSignal: (from: number, signal: Signal) => void = () => {};
   /** The room is gone, or never let us in. */
   onEnd: (reason: string) => void = () => {};
   private watch: ReturnType<typeof watch>;
@@ -139,10 +155,11 @@ export class GuestRoom {
       this.watch.heard();
       if (m instanceof Uint8Array) this.onSnap(m);
       else if (m.t === 'room') {
-        this.state = { players: m.players, you: m.you, shared: m.shared };
+        this.state = { players: m.players, ids: m.ids, you: m.you, shared: m.shared };
         this.playing = m.playing;
         this.onChange();
       } else if (m.t === 'start') this.onStart(m);
+      else if (m.t === 'voice') this.onSignal(m.from, m.signal);
       else if (m.t === 'no') this.end(m.reason);
     };
     link.send({ t: 'hello', v: VERSION, me });
@@ -150,6 +167,7 @@ export class GuestRoom {
 
   send(m: ToHost | Bytes) { if (!this.ended) this.link.send(m); }
   update(me: Profile) { this.send({ t: 'me', me }); }
+  signal(to: number, signal: Signal) { this.send({ t: 'voice', to, signal }); }
 
   private end(reason: string) {
     if (this.ended) return;

@@ -1,7 +1,8 @@
 import type { Sound } from './audio.ts';
 import { $ } from './hud.ts';
 
-export interface Volume { music: number; effects: number }
+export interface Volume { music: number; effects: number; voices: number }
+const KINDS = ['music', 'effects', 'voices'] as const;
 const KEY = 'coral-circuit.volume';
 /** Older versions only had music on or off. */
 const OLD_KEY = 'coral-circuit.music';
@@ -12,32 +13,22 @@ const level = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : 1
 export function loadVolume(): Volume {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return { music: level(saved ? saved.music : localStorage.getItem(OLD_KEY) === 'off' ? 0 : 1), effects: level(saved?.effects) };
-  } catch { return { music: 1, effects: 1 }; } // storage blocked or corrupt
+    return { music: level(saved ? saved.music : localStorage.getItem(OLD_KEY) === 'off' ? 0 : 1), effects: level(saved?.effects), voices: level(saved?.voices) };
+  } catch { return { music: 1, effects: 1, voices: 1 }; } // storage blocked or corrupt
 }
 
 export function saveVolume(volume: Volume) {
   try { localStorage.setItem(KEY, JSON.stringify(volume)); } catch { /* storage blocked: lasts until the page closes */ }
 }
 
-/** The Volume button and the sliders it opens. */
+/** The sliders on the settings page. */
 export class VolumePanel {
   private volume = loadVolume();
   /** What the music returns to when it is switched back on. */
   private before = this.volume.music || 1;
 
-  constructor(private sound: Sound) {
-    const button = $('volume'), panel = $('levels');
-    const open = (on: boolean) => {
-      panel.hidden = !on;
-      button.setAttribute('aria-expanded', String(on));
-    };
-    button.onclick = () => {
-      open(!!panel.hidden);
-      button.blur();
-    };
-    addEventListener('pointerdown', (e) => { if (!(e.target instanceof Element && e.target.closest('#tools'))) open(false); });
-    for (const kind of ['music', 'effects'] as const) {
+  constructor(private sound: Sound, private setVoices: (volume: number, muted: boolean) => void) {
+    for (const kind of KINDS) {
       const slider = $<HTMLInputElement>(kind);
       slider.oninput = () => {
         this.sound.setMuted(false);
@@ -67,8 +58,9 @@ export class VolumePanel {
   }
 
   private show() {
-    $('volume').textContent = this.sound.muted ? 'Muted' : 'Volume';
-    for (const kind of ['music', 'effects'] as const) {
+    this.setVoices(this.volume.voices, this.sound.muted);
+    $('settingsbutton').textContent = this.sound.muted ? 'Settings (muted)' : 'Settings';
+    for (const kind of KINDS) {
       const percent = Math.round(this.volume[kind] * 100);
       $<HTMLInputElement>(kind).value = String(percent);
       $(`${kind}level`).textContent = percent ? `${percent}%` : 'Off';

@@ -168,13 +168,30 @@ The soundtrack is written as text in `src/game/score.ts`: chords, melodies and d
 renders a tune when it is first needed, and `src/game/music.ts` plays it. There are no audio files. One tune each for the menu,
 Praha, Brno, Ostrava (in both modes) and the results.
 
-The Volume button has a slider for the music and one for all other sounds. The browser remembers both. M mutes everything, N switches the music off and on.
+The Settings page has sliders for the music, for all other sounds and for friends' voices. The browser remembers them. M mutes everything, N switches the music off and on.
 
 ## Player profile
 
 A name with a random id, totals and records, all in the browser's `localStorage` (`src/game/profile.ts`, `records.ts`). There is no
 server, so names are not unique and players can edit their own numbers. A profile code holds everything as text, to move it to another
 device. Codes are checked before use; keep `parse` and `addRecords` strict when adding fields.
+
+## Settings
+
+The Settings button opens a page (`src/game/settings.ts`, `index.html`) with the volume sliders, the microphone and a switch for the
+clouds, which some browsers draw wrongly. Everything is kept in the browser.
+
+## Voice chat
+
+Players in a room can talk to each other. Turning on the microphone in the settings makes the browser ask for permission; without one
+a player still hears the others. By default a player is heard while holding V or the Talk button; "Always" leaves the microphone open,
+and V then mutes it. The microphone is in use only in a room and while the settings are open.
+
+- In a game a voice comes from where its player is: full volume up to 12 m, silent from 160 m (`EARSHOT` in `src/net/voice.ts`). On the
+  menus, on the results and for whoever waits for the next game, distance does not count.
+- Every pair of browsers has its own WebRTC audio connection. The room only passes on the signals that set it up.
+- It never goes through the relay (TURN), as voice would use up the free data volume. Two players who can only reach each other through
+  it play together but do not hear each other; the settings say so.
 
 ## Playing with friends
 

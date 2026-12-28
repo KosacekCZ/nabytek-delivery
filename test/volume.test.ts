@@ -8,19 +8,19 @@ beforeEach(() => {
 });
 
 test('volume is remembered', () => {
-  expect(loadVolume()).toEqual({ music: 1, effects: 1 });
-  saveVolume({ music: 0, effects: 0.35 });
-  expect(loadVolume()).toEqual({ music: 0, effects: 0.35 });
+  expect(loadVolume()).toEqual({ music: 1, effects: 1, voices: 1 });
+  saveVolume({ music: 0, effects: 0.35, voices: 0.5 });
+  expect(loadVolume()).toEqual({ music: 0, effects: 0.35, voices: 0.5 });
 });
 
 test('music switched off in an older version stays off', () => {
   items.set('coral-circuit.music', 'off');
-  expect(loadVolume()).toEqual({ music: 0, effects: 1 });
+  expect(loadVolume()).toEqual({ music: 0, effects: 1, voices: 1 });
 });
 
 test('nonsense in storage is ignored', () => {
   items.set('coral-circuit.volume', '{"music":7,"effects":"loud"}');
-  expect(loadVolume()).toEqual({ music: 1, effects: 1 });
+  expect(loadVolume()).toEqual({ music: 1, effects: 1, voices: 1 });
   items.set('coral-circuit.volume', '{');
-  expect(loadVolume()).toEqual({ music: 1, effects: 1 });
+  expect(loadVolume()).toEqual({ music: 1, effects: 1, voices: 1 });
 });

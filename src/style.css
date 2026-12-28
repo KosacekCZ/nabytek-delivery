@@ -84,10 +84,13 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 @media (prefers-reduced-motion: reduce) { .pop { animation: none; } .go::after { transition: none; } }
 #tools { position: fixed; right: 20px; top: 16px; display: flex; gap: 8px; z-index: 1; }
 :is([data-mode=menu], [data-mode=results]) #tools button { background: rgb(255 255 255 / .9); color: var(--ink); }
-#levels { position: absolute; right: 0; top: calc(100% + 8px); display: grid; grid-template-columns: auto 150px 42px; gap: 4px 12px; align-items: center; padding: 10px 16px; border-radius: var(--radius); background: var(--navy); color: var(--white); font-size: 15px; font-weight: 500; }
-#levels[hidden] { display: none; }
-#levels input { width: 100%; height: 36px; margin: 0; accent-color: var(--sun); cursor: pointer; }
-#levels output { text-align: right; font-variant-numeric: tabular-nums; }
+#talk.live, :is([data-mode=menu], [data-mode=results]) #tools #talk.live { background: #067647; color: var(--white); }
+#talk { touch-action: none; }
+/* On a phone above the other buttons, for a thumb. */
+.touch:not([data-mode=menu]) #talk { position: fixed; right: 12px; bottom: 292px; }
+@media (max-height: 520px) { .touch:not([data-mode=menu]) #talk { bottom: 188px; } }
+#talkers { position: fixed; right: 20px; top: 70px; z-index: 1; display: grid; gap: 4px; justify-items: end; list-style: none; padding: 0; margin: 0; pointer-events: none; }
+#talkers li { padding: 5px 14px 5px 32px; border-radius: 99px; font-size: 15px; font-weight: 600; color: var(--white); background: radial-gradient(circle at 17px 50%, var(--car) 6px, transparent 7px) var(--navy); box-shadow: 0 0 0 2px #19c37d; }
 
 /* Express: free delivery against the clock */
 [data-game=race] [data-for~=express], [data-game=express] :is([data-for=race], #wallet, #target, #cargo) { display: none !important; }
@@ -161,6 +164,22 @@ h1 { font-size: clamp(26px, 3vw, 42px); line-height: 1.1; font-weight: 500; lett
 #profile h2 { font-size: 28px; overflow-wrap: anywhere; }
 #profile p { font-size: 14px; color: var(--muted); }
 #profile dl { display: grid; gap: 4px; } #profile dl div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 14px; border-radius: 10px; background: var(--soft); font-size: 15px; } #profile dd { font-weight: 600; white-space: nowrap; }
+#settings { margin: auto; width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; border: 0; border-radius: 20px; padding: 22px 28px; background: var(--white); color: var(--ink); box-shadow: 0 24px 60px rgb(12 17 29 / .35); }
+#settings::backdrop { background: rgb(12 17 29 / .45); }
+#settings[open] { display: grid; gap: 14px; }
+#settings h2 { font-size: 26px; } #settings h3 { font-size: 16px; font-weight: 600; margin: 0; }
+#settings section { display: grid; gap: 4px; }
+#settings p { font-size: 14px; color: var(--muted); margin: 0; } #settings p:empty { display: none; }
+#settings .line { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 36px; font-size: 15px; font-weight: 500; }
+#settings .line[hidden] { display: none; }
+#settings [type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--navy); cursor: pointer; }
+#settings output { width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+#settings select { grid-column: 2 / -1; width: 100%; min-width: 0; min-height: 36px; padding: 4px 10px; font: inherit; color: var(--ink); background: var(--white); border: 1px solid var(--line); border-radius: 10px; }
+#settings [type=checkbox] { grid-column: 3; appearance: none; width: 48px; height: 28px; margin: 0; border-radius: 99px; cursor: pointer; background: radial-gradient(circle at 14px 50%, var(--white) 10px, transparent 11px) #98a2b3; }
+#settings [type=checkbox]:checked { background: radial-gradient(circle at 34px 50%, var(--white) 10px, transparent 11px) #067647; }
+#settings :is(select, input):focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+#miclevel { grid-column: 2 / -1; height: 10px; border-radius: 5px; background: var(--soft); overflow: hidden; } #miclevel i { display: block; height: 100%; background: #19c37d; transform-origin: left; transform: scaleX(var(--level, 0)); }
+#settings .close { color: var(--white); background: var(--navy); } #settings .close:hover { background: #1d2939; }
 #profile .close { color: var(--white); background: var(--navy); } #profile .close:hover { background: #1d2939; }
 .rules { margin-top: 4px; color: var(--muted); line-height: 1.35; text-wrap: balance; }
 fieldset { border: 0; padding: 0; margin-top: clamp(8px, 1.8vh, 18px); min-width: 0; }
@@ -258,6 +277,7 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 #players small { font-weight: 400; color: var(--muted); }
 #players .free { padding-left: 12px; font-weight: 400; color: var(--muted); background: none; border: 1px dashed var(--line); }
 #plan { font-size: 14px; color: var(--muted); }
+#voiceline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; font-size: 14px; color: var(--muted); } #voiceline[hidden] { display: none; }
 
 /* Mayhem: Express with sabotage. It has data-game=express too. */
 body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], #item, #pads > [data-pad=use]) { display: none !important; }
@@ -332,6 +352,7 @@ body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], 
   #message { top: 290px; padding-inline: 18px; } #message b { font-size: 19px; } #message.won b { font-size: 30px; }
   #sales ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } .card { padding: 20px 16px; }
   #tools { right: 12px; top: 12px; gap: 6px; } #tools button { padding: 6px 13px; font-size: 14px; }
+  #talkers { right: 12px; top: 172px; }
   .row { gap: 4px; } .row span { font-size: 13px; padding: 4px 1px; } #stats { font-size: 12px; column-gap: 12px; }
   /* The map goes to the top right, the rest beside or below it. */
   #hud, .touch #hud, [data-game=express] #hud { --map: 100px; }

@@ -19,6 +19,8 @@ export type Road = Pick<Track, 'map' | 'length' | 'pose' | 'height'>;
 export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds; river?: River; posters: Posters }
 export interface Bounds { x0: number; x1: number; z0: number; z1: number; cx: number; cz: number }
 
+/** Name of the mesh, for switching it off. */
+export const CLOUDS = 'clouds';
 const UP = new THREE.Vector3(0, 1, 0);
 
 const smooth = (a: number, b: number, v: number) => {
@@ -143,6 +145,7 @@ export function buildSky({ scene, theme }: Site) {
     }
   }
   const clouds = new THREE.Mesh(merge(puffs), new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, color: theme.cloud, emissive: theme.cloud, emissiveIntensity: theme.lit ? 0.3 : 0.65 }));
+  clouds.name = CLOUDS;
   followCamera(clouds);
   scene.add(clouds);
 }

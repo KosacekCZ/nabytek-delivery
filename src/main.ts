@@ -13,6 +13,8 @@ import { RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
 import { ItemSlot, Pockets } from './game/itemSlot.ts';
 import type { TuneId } from './game/score.ts';
+import { loadSettings, saveSettings } from './game/settings.ts';
+import { VoicePanel, type Scene } from './game/voicePanel.ts';
 import { VolumePanel } from './game/volume.ts';
 import { joinRoom, openRoom } from './net/peer.ts';
 import { GuestPlay, HostPlay } from './net/play.ts';
@@ -73,6 +75,8 @@ try {
   $('loading').textContent = 'This game needs WebGL. Turn on hardware acceleration in your browser and reload.';
   throw error;
 }
+const settings = loadSettings();
+view.clouds = settings.clouds;
 
 function setMode(next: Mode) {
   mode = next;
@@ -205,6 +209,7 @@ function startRace(night = Math.random() < 0.5, weather = weatherFor(Math.random
   const host = room, { players } = host.state, start = plan(players, night, weather), { you, ...common } = start;
   host.start(common, players.map((_, i) => you + i));
   begin(start);
+  crew = host.state.ids;
   play = new HostPlay(running(), me, (snap) => host.broadcast(snap));
 }
 
@@ -377,6 +382,19 @@ function finishRace() {
   resultsAt = world.tick + 130;
 }
 
+/** Ids in the room of everyone who was there when the game began, in the order of the last places in `drivers`. */
+let crew: number[] = [];
+/** Who is where, for the voices. Undefined on the menus, where distance does not count. */
+function scene(): Scene | undefined {
+  if (!play || mode === 'menu' || mode === 'results') return;
+  const { drivers, cars } = shift ?? world, spot = (id: number) => {
+    if (!shift) return cars[id];
+    const seen = watched(shift, id), { x, z } = whereabouts(shift, seen);
+    return { x, z, y: shift.cars[seen].y };
+  };
+  return { ear: spot(me), yaw: view.yaw, mouth: (id) => { const i = crew.indexOf(id); return i < 0 ? undefined : spot(drivers.length - crew.length + i); } };
+}
+
 function showHud() {
   if (shift?.mayhem) pockets.update(shift.mayhem.players[me].slots);
   else slot.update((shift ?? world).cars[me]);
@@ -391,6 +409,7 @@ function frame(elapsed: number, draw = true) {
   const self = shift?.mayhem?.players[me];
   input.walk(self?.out && mode !== 'menu' && mode !== 'results' ? self.heading : null, elapsed);
   const control = input.read();
+  voice.update(scene());
   if (live) {
     accumulator += Math.min(elapsed, 0.1);
     while (accumulator >= DT) {
@@ -427,9 +446,21 @@ let freedAt = -1e9;
 input.onRelease = () => { if (mode === 'race') { pause(); freedAt = performance.now(); } };
 const pause = () => { if (mode === 'race') { input.clear(); setMode('paused'); } };
 $('pause').onclick = pause;
-const volume = new VolumePanel(sound);
+const voice = new VoicePanel(settings), volume = new VolumePanel(sound, (level, muted) => voice.level(level, muted));
+const settingsPage = $<HTMLDialogElement>('settings'), clouds = $<HTMLInputElement>('clouds');
+$('settingsbutton').onclick = () => { pause(); settingsPage.showModal(); };
+$('settingsclose').onclick = () => settingsPage.close();
+settingsPage.addEventListener('click', (e) => { if (e.target === settingsPage) settingsPage.close(); });
+// The game's shortcut keys must not act behind it.
+settingsPage.addEventListener('keydown', (e) => e.stopPropagation());
+clouds.checked = settings.clouds;
+clouds.onchange = () => {
+  settings.clouds = view.clouds = clouds.checked;
+  saveSettings(settings);
+};
 // Browsers allow sound only after a click or key press, and may stop it again later.
-for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () => sound.start());
+for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () => { sound.start(); voice.start(); }, true);
+addEventListener('keyup', (e) => { if (e.code === 'KeyV') voice.hold(false); });
 addEventListener('keydown', (e) => {
   if (e.repeat || e.target instanceof HTMLInputElement && !['radio', 'range'].includes(e.target.type)) return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -437,6 +468,7 @@ addEventListener('keydown', (e) => {
     else pause();
   } else if (e.code === 'KeyM') volume.toggleMute();
   else if (e.code === 'KeyN') volume.toggleMusic();
+  else if (e.code === 'KeyV') voice.press();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
@@ -505,6 +537,7 @@ async function join(code: string) {
     };
     guest.onStart = (start) => {
       begin(start);
+      crew = guest.state!.ids;
       play = new GuestPlay(running(), me, (m) => guest.send(m));
       // The page may have been in the background when the host started.
       if (document.hidden) pause();
@@ -543,6 +576,7 @@ function showRoom() {
     stopTicker?.();
     stopTicker = undefined;
   }
+  voice.enter(room);
   if (room && state) panel.show(room.code, state, room.playing);
   const start = $<HTMLButtonElement>('start'), again = $<HTMLButtonElement>('again');
   start.disabled = again.disabled = guest;
@@ -596,7 +630,7 @@ if (import.meta.env.DEV) {
   // Test hook: advance without a draw loop, optionally on autopilot.
   Object.assign(window, {
     game: {
-      get world() { return world; }, get shift() { return shift; }, get city() { return city; }, get mode() { return mode; }, get me() { return me; }, get play() { return play; }, get room() { return room; }, profile, garage, frame, startRace, view,
+      get world() { return world; }, get shift() { return shift; }, get city() { return city; }, get mode() { return mode; }, get me() { return me; }, get play() { return play; }, get room() { return room; }, profile, garage, voice, frame, startRace, view,
       run(ticks: number, auto = true, extra: Partial<CarInput> = {}) {
         for (let i = 0; i < ticks; i++) tick({ ...(auto ? shift ? driveCourier(shift, city, 0.8, me) : driveAi(world, me, track, { grip: 0.92, speed: 1, reaction: 10, greed: 1 }) : input.read()), ...extra });
         showHud();

@@ -22,7 +22,7 @@ import { Character } from './character.ts';
 import { DeliveryView } from './deliveryView.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { SkidMarks, Smoke } from './effects.ts';
-import { buildEnvironment } from './environment.ts';
+import { buildEnvironment, CLOUDS } from './environment.ts';
 import { ExpressView } from './expressView.ts';
 import { itemModels, ItemsView, PUFF } from './itemsView.ts';
 import { buildOpenCity } from './openCity.ts';
@@ -75,6 +75,7 @@ export class View {
   private rides?: RidesView;
   private crate?: Unboxing;
   private animateScenery!: (t: number) => void;
+  private cloudy = true;
   /** The heading the camera looks along. */
   yaw = 0;
   /** How far behind someone on foot the camera is. */
@@ -202,6 +203,7 @@ export class View {
     cam.right = cam.top = 70;
     cam.near = 1; cam.far = 340;
     this.animateScenery = level instanceof City ? buildOpenCity(this.scene, level, theme) : buildEnvironment(this.scene, level, theme, this.renderer.capabilities.getMaxAnisotropy());
+    this.clouds = this.cloudy;
     weatherSurfaces(this.scene, theme);
     this.falling = weather === 'clear' ? undefined : new Falling(this.scene, weather, night, this.calm ? 0.35 : 1);
     this.smoke = new Smoke(this.scene);
@@ -215,6 +217,13 @@ export class View {
       this.beam = new THREE.SpotLight(0xfff0d0, night ? HEADLIGHTS : 0, 90, 0.42, 0.9, 1);
       this.scene.add(this.beam, this.beam.target);
     }
+  }
+
+  /** Clouds can be switched off, as some browsers draw them wrongly. */
+  set clouds(on: boolean) {
+    this.cloudy = on;
+    const mesh = this.scene?.getObjectByName(CLOUDS);
+    if (mesh) mesh.visible = on;
   }
 
   private unload() {

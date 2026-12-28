@@ -13,7 +13,7 @@ export const CODE_LENGTH = 5;
 const WAIT_MS = 20000;
 
 /** These tell a browser its public address. PeerJS's own list also names relay servers, but those no longer exist. */
-const STUN: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+export const STUN: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 /** An address that returns more servers as JSON, with relays (TURN) among them. Optional; see the README. */
 const RELAYS = import.meta.env.VITE_ICE_SERVERS_URL as string | undefined;
 
