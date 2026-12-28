@@ -9,6 +9,7 @@ import { furniture, furnitureMaterial } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
 import { headlightGlow } from './headlights.ts';
 import { PedestriansView } from './pedestrians.ts';
+import { bench, trashCan } from './streetFurniture.ts';
 import { TramView } from './trams.ts';
 
 /** Short, medium and long orders, on the road and on the map. */
@@ -29,11 +30,13 @@ const TRAFFIC_MODELS = [
 ];
 /** Where the lights of each traffic model are, along and up. */
 const TRAFFIC_LIGHTS = [[2.05, 0.8], [2.1, 0.9]];
+/** In the order of PROP. */
 const PROP_MODELS = [
   // Moving boxes
   () => merge([box(0.9, 0.7, 0.8, 0, 0.35, 0, 0xc79a63), box(0.92, 0.08, 0.16, 0, 0.67, 0, 0xe7d3a8), box(0.7, 0.55, 0.6, 0.05, 0.97, 0, 0xb88a54), box(0.72, 0.07, 0.13, 0.05, 1.22, 0, 0xe7d3a8), box(0.6, 0.5, 0.6, 0.85, 0.25, 0.1, 0xd2a873)]),
   // Traffic cone
   () => merge([box(0.62, 0.06, 0.62, 0, 0.03, 0, 0x23272d), tint(new THREE.ConeGeometry(0.23, 0.85, 14).translate(0, 0.47, 0), 0xf0602a), tint(new THREE.CylinderGeometry(0.115, 0.155, 0.16, 14).translate(0, 0.5, 0), 0xfafafa)]),
+  bench, trashCan,
 ];
 
 function beamTexture() {

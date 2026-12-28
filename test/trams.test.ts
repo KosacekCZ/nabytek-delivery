@@ -50,6 +50,17 @@ describe('trams', () => {
     expect(w.traffic.filter((t, i) => Math.hypot(t.x - before[i].x, t.z - before[i].z) < 1).length).toBeLessThan(4);
   });
 
+  it('call at every stop on their way, beside the shelter', () => {
+    const w = shift(3), stood = w.trams.map(() => new Set<number>());
+    expect(line.calls.length).toBeGreaterThan(2);
+    for (const s of line.calls) {
+      const p = line.pose(s - TRAM.past);
+      expect(Math.min(...praha.stops.map(({ street, along, side }) => { const q = praha.at(street, along, side * praha.streets[street].wall); return Math.hypot(q.x - p.x, q.z - p.z); }))).toBeLessThan(praha.streets[0].wall + 4);
+    }
+    idle(w, 60 * 260, () => w.trams.forEach((t, k) => { if (t.wait > TRAM.dwell - 5) stood[k].add(line.calls.findIndex((s) => Math.abs(line.wrap(t.s - s + 50) - 50) < 1.5)); }));
+    for (const s of stood) expect([...s].sort()).toEqual(line.calls.map((_, i) => i));
+  });
+
   it('let people cross first', () => {
     const w = shift(8);
     let met = 0;

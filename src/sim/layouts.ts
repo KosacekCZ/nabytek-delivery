@@ -21,6 +21,12 @@ export interface Layout {
   /** Junctions along a closed tram line, in driving order. Not lanes or roundabouts. */
   tram?: string;
   river?: River;
+  /** Famous buildings among the houses: which (see render/sights.ts), the street they face, how far along it, and on its left (1) or right (-1). */
+  sights: [id: string, street: string, share: number, side: 1 | -1][];
+  /** Those that stand free in an open block, solid within `r`, and the way they face. */
+  standing: [id: string, x: number, z: number, r: number, heading: number][];
+  /** Names for the tram stops along the avenues. */
+  stops: string[];
   /** Added to the height of the ground. */
   relief?(x: number, z: number): number;
 }
@@ -50,6 +56,9 @@ export const LAYOUTS: Record<string, Layout> = {
     start: 'E2 N2',
     // Along both embankments and over two bridges
     tram: 'W N3 N2 E2 L2 L3 L4 L5 L6 E5 E6 E7 M1 V1 V2 M2 N4',
+    sights: [['tyn', 'S2 S3', 0.5, 1], ['theatre', 'E2 E3', 0.45, -1], ['dancing', 'E1 E2', 0.6, -1], ['museum', 'N4 W', 0.5, 1], ['nicholas', 'L2 L3', 0.5, 1]],
+    standing: [['orloj', 58, 64, 6.4, 2.4], ['petrin', -265, 254, 6.2, 0], ['metronome', 3, -227, 4.6, 0.5]],
+    stops: ['Národní třída', 'Staroměstská', 'Karlovo náměstí', 'Malostranská'],
     river: new River([[-130, 620], [-120, 420], [-121, 260], [-130, 110], [-98, -20], [-20, -130], [95, -178], [230, -196], [340, -245], [480, -300], [680, -330]], 26, 12),
     relief: (x, z) => 13 * hill(x + 330, z + 40, 170),
   },
@@ -72,6 +81,9 @@ export const LAYOUTS: Record<string, Layout> = {
     ],
     open: [['church', 'C1 C2 C3 C4'], ['park', 'M7 M6 O6 O7'], ['plaza', 'I1 M2 M3 I2']],
     start: 'I2 I3',
+    sights: [['oldhall', 'I4 I5', 0.22, -1], ['janacek', 'I1 I2', 0.5, -1], ['redchurch', 'I5 M10', 0.5, 1], ['pavilion', 'M8 M9', 0.5, 1], ['tugendhat', 'O2 O3', 0.5, -1]],
+    standing: [['jost', 180, -52, 2.6, 0.8]],
+    stops: ['Česká', 'Hlavní nádraží', 'Moravské náměstí', 'Malinovského náměstí', 'Šilingrovo náměstí', 'Komenského náměstí'],
     relief: (x, z) => 17 * hill(x, z, 270),
   },
   // Long straight avenues, one of them diagonal, a crescent in the west and works yards between them
@@ -91,5 +103,8 @@ export const LAYOUTS: Record<string, Layout> = {
     ],
     open: [['yard', 'U4 U5 N5 N4'], ['yard', 'A5 A6 S6 S5'], ['park', 'S2 S3 R3 Q2'], ['plaza', 'N2 N3 A3 A2']],
     start: 'A3 A4',
+    sights: [['cityhall', 'N2 N3', 0.5, 1], ['saviour', 'S3 S4', 0.5, 1], ['castle', 'G1 S2', 0.5, 1], ['gong', 'N4 N5', 0.5, -1]],
+    standing: [['letters', -127, -26, 1.5, 0]],
+    stops: ['Nová radnice', 'Náměstí Republiky', 'Karolina', 'Stodolní', 'Dolní Vítkovice', 'Výstaviště', 'Elektra', 'Hlavní nádraží'],
   },
 };

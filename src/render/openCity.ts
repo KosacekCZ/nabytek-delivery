@@ -8,6 +8,8 @@ import { buildIslands } from './roundabout.ts';
 import type { Theme } from './themes.ts';
 import { hangWires, layRails } from './trams.ts';
 import { buildBridge, buildRiver, riverBed } from './water.ts';
+import { buildStops } from './streetFurniture.ts';
+import { buildSights, citySights, corners, overlap, type Lot, type SightLot } from './sightLots.ts';
 import { asRoad } from './weather.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -17,8 +19,6 @@ const LAYER = { block: 0, pavement: 0.03, cobble: 0.045, road: 0.06, paint: 0.08
 const FRONT = STREET.wall + 0.8, GAP = 0.8;
 /** Houses on an avenue stand behind a row of trees. */
 const GARDEN = 5;
-
-interface Lot { x: number; z: number; turn: number; w: number; d: number }
 
 /** Builds the static open city. Returns a callback that animates the scenery. */
 export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
@@ -38,11 +38,12 @@ export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
   for (const r of new Set(city.rounds.map((o) => o.island))) buildIslands(site, city.rounds.filter((o) => o.island === r), r);
   buildRamps(site, city);
 
-  const before = scene.children.length, animate = buildLandmarks(site);
+  const before = scene.children.length, animate = buildLandmarks(site, true);
   const landmarks = scene.children.slice(before).filter((o) => o instanceof THREE.Group).map((o) => o.position);
   const r = random(city.map.id.length * 57 + 3), chunks = new Chunks(), house = houseBuilder(site, chunks, r);
-  const lots = buildTerraces(site, city, house, r, landmarks), avenue = avenueTrees(site, city, lots);
-  const trees = buildBlocks(site, house, r, (x, z) => landmarks.every((p) => Math.hypot(p.x - x, p.z - z) > 36));
+  const sights = citySights(city, city.distance, (x, z) => dry(site, x, z, 9), FRONT - 0.2), moveSights = buildSights(site, sights, city);
+  const lots = buildTerraces(site, city, house, r, landmarks, sights), avenue = avenueTrees(site, city, lots);
+  const trees = buildBlocks(site, house, r, (x, z) => landmarks.every((p) => Math.hypot(p.x - x, p.z - z) > 36) && !sights.some((l) => overlap(l, { x, z, turn: l.turn, w: 32, d: 32 })));
   chunks.build(scene, theme);
   closeGaps(site, city, lots);
   for (const o of city.obstacles) if (o.kind === 'tree') trees.push({ x: o.x, z: o.z, size: 0.9 + r() * 0.5 });
@@ -50,8 +51,9 @@ export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
   city.obstacles.forEach((o) => { if (o.kind === 'fountain') buildFountain(site, o.x, o.z); });
   buildSolids(site, city);
   if (city.tram) hangWires(scene, city);
+  buildStops(site, city);
   site.posters.build(scene, theme);
-  return animate;
+  return (time: number) => { animate(time); moveSights(time); };
 }
 
 /** The streets round the edge of the city as one closed road, for placing the skyline. */
@@ -195,20 +197,8 @@ function buildRamps({ scene }: Site, city: City) {
   scene.add(mesh);
 }
 
-function buildTerraces(site: Site, city: City, house: ReturnType<typeof houseBuilder>, r: () => number, landmarks: THREE.Vector3[]) {
-  const [low, high] = site.theme.buildings.floors, lots: Lot[] = [];
-  const corners = ({ x, z, turn, w, d }: Lot) => {
-    const c = Math.cos(turn), s = Math.sin(turn);
-    return [[0.5, 0.5], [-0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]].map(([u, v]) => ({ x: x + u * w * c + v * d * s, z: z - u * w * s + v * d * c }));
-  };
-  const overlap = (a: Lot, b: Lot) => {
-    if (Math.hypot(a.x - b.x, a.z - b.z) > 24) return false;
-    const p = corners(a), q = corners(b);
-    return [a.turn, a.turn + Math.PI / 2, b.turn, b.turn + Math.PI / 2].every((t) => {
-      const ax = Math.cos(t), az = -Math.sin(t), P = p.map((v) => v.x * ax + v.z * az), Q = q.map((v) => v.x * ax + v.z * az);
-      return Math.min(...P) < Math.max(...Q) - 0.1 && Math.min(...Q) < Math.max(...P) - 0.1;
-    });
-  };
+function buildTerraces(site: Site, city: City, house: ReturnType<typeof houseBuilder>, r: () => number, landmarks: THREE.Vector3[], sights: SightLot[]) {
+  const [low, high] = site.theme.buildings.floors, lots: Lot[] = [...sights];
   const fits = (lot: Lot) => {
     const p = corners(lot), points = [...p, ...p.map((a, i) => ({ x: (a.x + p[(i + 1) % 4].x) / 2, z: (a.z + p[(i + 1) % 4].z) / 2 }))];
     return points.every((q) => city.distance(q.x, q.z) > FRONT - 0.2 && dry(site, q.x, q.z, 9)) && landmarks.every((l) => Math.hypot(l.x - lot.x, l.z - lot.z) > 24) && !lots.some((o) => overlap(o, lot));
@@ -251,6 +241,7 @@ function avenueTrees(site: Site, city: City, lots: Lot[]) {
     for (const side of [1, -1]) for (let s = 16; s < length - 12; s += 13) {
       const p = city.at(i, s, side * (wall + 3));
       if (city.distance(p.x, p.z) < STREET.wall + 2 || !dry(site, p.x, p.z, 4) || site.posters.near(p.x, p.z, 11) || lots.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < l.d / 2 + 1)) continue;
+      if (city.stops.some((o) => o.street === i && o.side === side && Math.abs(o.along - s) < 9)) continue;
       trees.push({ ...p, size: 0.8 + ((s * 7 + i) % 5) * 0.06 });
     }
   });
@@ -269,6 +260,7 @@ function closeGaps(site: Site, city: City, lots: Lot[]) {
     for (const side of [1, -1]) for (let s = 0; s < length; s += step) {
       const p = city.at(i, s + step / 2, side * (wall + 0.3)), q = city.at(i, s + step / 2, side * (wall + GAP + 1.5));
       if (city.distance(p.x, p.z) < STREET.wall + 0.1 || built(q.x, q.z)) continue;
+      if (city.stops.some((o) => o.street === i && o.side === side && Math.abs(o.along - s - step / 2) < 6.4)) continue;
       put(p.x, p.z, city.heading(i, s + step / 2));
     }
   });

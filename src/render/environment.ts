@@ -6,6 +6,7 @@ import { buildCity } from './city.ts';
 import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
 import { Posters } from './posters.ts';
 import { buildIslands } from './roundabout.ts';
+import { buildTrackSeats } from './streetFurniture.ts';
 import type { Theme } from './themes.ts';
 import { asRoad } from './weather.ts';
 import { buildBridge, buildRiver, riverBed } from './water.ts';
@@ -72,6 +73,7 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, theme: Theme,
   buildBridge(site, track.length, (s, d) => track.pose(s, d), TRACK.wall + 1.2, true);
   buildTrackside(site, track);
   const animate = buildCity(site);
+  buildTrackSeats(site, track);
   site.posters.build(scene, theme);
   return animate;
 }

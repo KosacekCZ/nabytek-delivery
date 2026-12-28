@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TRACK } from '../sim/config.ts';
 import { anchor, dry, parkiness, type Site } from './environment.ts';
 import { box, merge, random, tint } from './geo.ts';
+import { buildSights, overlap, trackSights } from './sightLots.ts';
 import type { Theme } from './themes.ts';
 
 const FLOOR = 3.3, BAY = 3.2, TILE = 4, CHUNK = 170;
@@ -169,17 +170,20 @@ export function buildCity(site: Site) {
     return [[0, 0.5], [0.5, 0.5], [-0.5, 0.5], [0.5, 0], [-0.5, 0], [0.5, -0.5], [-0.5, -0.5], [0, -0.5]]
       .every(([u, v]) => { const px = x + u * w * c + v * d * s, pz = z - u * w * s + v * d * c; return distance(px, pz) > CLEAR - 0.3 && dry(site, px, pz, 9); });
   };
+  const before = scene.children.length, animate = buildLandmarks(site);
+  const landmarks = scene.children.slice(before).filter((o) => o instanceof THREE.Group).map((o) => o.position);
+  const sights = trackSights(track, distance, (x, z) => dry(site, x, z, 9), CLEAR), moveSights = buildSights(site, sights);
   for (const side of [1, -1]) {
     for (let s = 6; s < track.length - 8;) {
       const w = 10 + r() * 8, d = 10 + r() * 3, p = track.pose(s + w / 2, side * (CLEAR + d / 2));
       const turn = p.heading + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
       // Outside a bend the terrace fans out, so keep lots only a little wider than their share.
-      if (r() > 0.04 && free(p.x, p.z, turn, w, d)) house(p.x, p.z, turn, w - 0.15, d, low + Math.floor(r() * (high - low + 1)), true);
+      if (r() > 0.04 && free(p.x, p.z, turn, w, d) && !sights.some((l) => overlap(l, { x: p.x, z: p.z, turn, w, d }))) house(p.x, p.z, turn, w - 0.15, d, low + Math.floor(r() * (high - low + 1)), true);
       s += w;
     }
   }
 
-  const trees = buildBlocks(site, house, r);
+  const trees = buildBlocks(site, house, r, (x, z) => landmarks.every((p) => Math.hypot(p.x - x, p.z - z) > 30) && !sights.some((l) => overlap(l, { x, z, turn: l.turn, w: 32, d: 32 })));
   chunks.build(scene, theme);
 
   // Street trees on the pavement
@@ -188,10 +192,11 @@ export function buildCity(site: Site) {
     if (distance(p.x, p.z) > 13 && !site.posters.near(p.x, p.z, 10) && dry(site, p.x, p.z, 3)) trees.push({ x: p.x, z: p.z, size: 0.62 + r() * 0.2 });
   }
   plantTrees(site, trees);
-  return buildLandmarks(site);
+  return (time: number) => { animate(time); moveSights(time); };
 }
 
-export const buildLandmarks = (site: Site) => ({ praha, brno, ostrava })[site.track.map.id]!(site);
+/** The skyline. An open city has each building `once`, along a race track some come up again. */
+export const buildLandmarks = (site: Site, once = false) => ({ praha, brno, ostrava })[site.track.map.id]!(site, once);
 
 export interface Tree { x: number; z: number; size: number }
 
@@ -293,16 +298,16 @@ const spire = (w: number, h: number, x: number, z: number, stone: number, roof: 
 ];
 const mound = (radius: number, h: number, color: number) => tint(new THREE.CylinderGeometry(radius * 0.62, radius, h, 22).translate(0, h / 2 - 1, 0), color);
 
-function praha(site: Site) {
+function praha(site: Site, once: boolean) {
   const stone = 0xcdbd9f, slate = 0x3f5a57, red = 0xb54428;
   // Castle with a twin-spired cathedral on a wooded hill
-  for (const share of [0.13, 0.62]) landmark(site, share, 118, [
+  for (const share of once ? [0.13] : [0.13, 0.62]) landmark(site, share, 118, [
     mound(74, 24, 0x5f9a42), ...[box(92, 13, 14, 0, 29, 18, 0xf1e2bd), gable(92, 14, 6, 35.5, red).translate(0, 0, 18)],
     box(46, 22, 15, 4, 34, -4, stone), gable(46, 15, 9, 45, slate).translate(4, 0, -4),
     ...spire(8, 40, -18, 1, stone, slate, 24).map((g) => g.translate(0, 22, 0)), ...spire(8, 40, -18, -10, stone, slate, 24).map((g) => g.translate(0, 22, 0)), ...spire(9, 46, 10, 6, stone, slate, 17).map((g) => g.translate(0, 22, 0)),
   ]);
   // Gothic powder tower, and the television tower
-  for (const share of [0.3, 0.78]) landmark(site, share, 40, spire(11, 32, 0, 0, 0x7d6c56, 0x3a4246, 20));
+  for (const share of once ? [0.3] : [0.3, 0.78]) landmark(site, share, 40, spire(11, 32, 0, 0, 0x7d6c56, 0x3a4246, 20));
   landmark(site, 0.45, 70, [
     ...[0, 1, 2].map((i) => tint(new THREE.CylinderGeometry(2, 2.4, 92 - i * 6, 12).translate(Math.cos(i * 2.1) * 5, 45 - i * 3, Math.sin(i * 2.1) * 5), 0xd6dade)),
     ...[38, 56, 72].map((y) => box(17, 6, 14, 0, y, 0, 0xb8c0c6)), tint(new THREE.CylinderGeometry(0.6, 1.2, 38, 8).translate(5, 108, 0), 0xe23222),
@@ -310,10 +315,10 @@ function praha(site: Site) {
   return balloons(site);
 }
 
-function brno(site: Site) {
+function brno(site: Site, once: boolean) {
   const stone = 0xa89a86, slate = 0x4a5a58;
-  // Cathedral on its hill, and the hilltop fortress
-  for (const share of [0.12, 0.6]) landmark(site, share, 100, [
+  // Cathedral on its hill, which an open city has in its middle, and the hilltop fortress
+  for (const share of once ? [] : [0.12, 0.6]) landmark(site, share, 100, [
     mound(56, 20, 0x7a9c40), box(40, 18, 14, 8, 28, 0, stone), gable(40, 14, 11, 37, slate).translate(8, 0, 0),
     ...spire(7.5, 34, -15, 6.5, stone, slate, 34).map((g) => g.translate(0, 19, 0)), ...spire(7.5, 34, -15, -6.5, stone, slate, 34).map((g) => g.translate(0, 19, 0)),
   ]);
@@ -328,21 +333,33 @@ function brno(site: Site) {
   return balloons(site);
 }
 
-function ostrava(site: Site) {
-  const { scene } = site, steel = 0x6d625c, rust = 0x9a4a2c, dark = 0x3d4046;
+function ostrava(site: Site, once: boolean) {
+  const { scene, theme } = site, steel = 0x6d625c, rust = 0x9a4a2c, dark = 0x3d4046;
   const pipe = (r: number, from: [number, number, number], to: [number, number, number], c: number) => {
     const a = new THREE.Vector3(...from), d = new THREE.Vector3(...to).sub(a);
     return tint(new THREE.CylinderGeometry(r, r, d.length(), 9).applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(
       new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()))).translate(...a.addScaledVector(d, 0.5).toArray()), c);
   };
   // Blast furnaces with their stoves and skip bridge
-  for (const share of [0.1, 0.55]) landmark(site, share, 72, [
+  let furnace: THREE.Group | null = null;
+  for (const share of once ? [0.1] : [0.1, 0.55]) {
+    const built = landmark(site, share, 72, [
     tint(new THREE.CylinderGeometry(7, 9.5, 24, 14).translate(0, 14, 0), rust), tint(new THREE.CylinderGeometry(4, 7, 14, 14).translate(0, 33, 0), steel), tint(new THREE.CylinderGeometry(3, 3, 20, 10).translate(0, 48, 0), dark),
     box(20, 1, 20, 0, 26, 0, dark), box(15, 1, 15, 0, 41, 0, dark), box(10, 7, 10, 0, 61, 0, 0xc3cbd0), tint(new THREE.CylinderGeometry(0.4, 0.8, 16, 6).translate(0, 72, 0), 0xe23222),
     ...[0, 1, 2, 3].flatMap((i) => [tint(new THREE.CylinderGeometry(3.4, 3.4, 26, 14).translate(18 + i * 8, 13, 4), i % 2 ? steel : rust), tint(new THREE.SphereGeometry(3.4, 14, 8, 0, 7, 0, Math.PI / 2).translate(18 + i * 8, 26, 4), dark)]),
     pipe(1.6, [-34, 2, 0], [-4, 42, 0], steel), pipe(1.4, [0, 50, 0], [18, 29, 4], rust), pipe(1.2, [18, 28, 4], [42, 28, 4], rust),
     ...[-26, -18, -10].map((x) => box(0.8, (x + 36) * 1.3, 0.8, x, (x + 36) * 0.65, 0, dark)), box(56, 9, 14, 14, 4.5, 14, 0x8a4a34),
-  ]);
+    ]);
+    furnace ??= built;
+  }
+  // Bolt Tower: a glass spiral on top of the first furnace
+  const crown: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 9; i++) crown.push(box(9 - i * 0.35, 1.7, 9 - i * 0.35, 0, 0, 0, i % 2 ? 0x8fc4d4 : 0x6fa9bd).rotateY(i * 0.16).translate(0, 66 + i * 2.1, 0), box(9.6 - i * 0.35, 0.35, 9.6 - i * 0.35, 0, 0, 0, 0xe8eef0).rotateY(i * 0.16).translate(0, 67 + i * 2.1, 0));
+  if (furnace) {
+    const mesh = new THREE.Mesh(merge(crown), new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a7f95, emissiveIntensity: theme.night ? 1 : 0.35 }));
+    mesh.castShadow = true;
+    furnace.add(mesh);
+  }
   // Pit head frames
   for (const share of [0.32, 0.72]) {
     const wheel = (x: number) => tint(new THREE.TorusGeometry(3.4, 0.35, 6, 20).rotateY(Math.PI / 2).translate(x, 33, 0), 0xe2571f);
@@ -364,6 +381,16 @@ function ostrava(site: Site) {
       scene.add(m);
       puffs.push({ m, x: g.position.x, y: g.position.y + 63, z: g.position.z, phase: i / 6 });
     }
+  }
+  // Ema, the spoil heap that still smoulders
+  const ema = landmark(site, 0.82, 112, [
+    tint(new THREE.CylinderGeometry(7, 78, 46, 26, 3).translate(0, 21, 0), 0x5d6b45), tint(new THREE.CylinderGeometry(4, 34, 21, 22).translate(6, 36, 4), 0x6b5a4c),
+    ...Array.from({ length: 34 }, (_, i) => { const a = i * 2.4, d = 24 + (i * 7) % 44; return tint(new THREE.IcosahedronGeometry(2.6 + (i % 3) * 0.6, 0).translate(Math.sin(a) * d, 50 - d * 0.64, Math.cos(a) * d), i % 2 ? 0x55783c : 0x6f8f45); }),
+  ]);
+  if (ema) for (let i = 0; i < 5; i++) {
+    const m = new THREE.Mesh(ball, smoke);
+    scene.add(m);
+    puffs.push({ m, x: ema.position.x, y: ema.position.y + 45, z: ema.position.z, phase: i / 5 });
   }
   return (time: number) => puffs.forEach(({ m, x, y, z, phase }) => {
     const t = (time * 0.07 + phase) % 1;

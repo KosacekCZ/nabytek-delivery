@@ -23,8 +23,13 @@ export interface OpenBlock { kind: OpenKind; quad: P[]; center: P }
 export interface Ramp extends P { heading: number }
 /** Somewhere to stop at the kerb. `door` is where the customer stands, facing the road. */
 export interface Spot extends P { street: number; along: number; door: P & { heading: number } }
+/** Something light on the pavement that flies off when it is hit. `kind` is one of PROP. */
 export interface Prop extends P { kind: number; heading: number }
-export interface Obstacle extends P { r: number; kind: 'tree' | 'fountain' | 'tank' | 'church' }
+export const PROP = { boxes: 0, cone: 1, bench: 2, bin: 3 };
+/** Solid all round. A `sight` has the id of what stands there, or none if it only belongs to the one before. */
+export interface Obstacle extends P { r: number; kind: 'tree' | 'fountain' | 'tank' | 'church' | 'sight'; id?: string; heading?: number }
+/** A tram stop behind the pavement of an avenue, on its left or right side. */
+export interface Stop { street: number; along: number; side: 1 | -1; name: string }
 
 export const STREETS: Record<StreetKind, Profile> = {
   lane: { road: 5.5, wall: 9.5, lane: 2.7 },
@@ -56,6 +61,7 @@ export class City {
   readonly spots: Spot[] = [];
   readonly props: Prop[] = [];
   readonly obstacles: Obstacle[] = [];
+  readonly stops: Stop[] = [];
   /** The street where a shift starts. */
   readonly start: number;
   readonly layout: Layout;
@@ -73,6 +79,7 @@ export class City {
     this.start = this.layStreets();
     this.findRoutes();
     const ids = Object.keys(this.layout.nodes), stops = this.layout.tram?.split(' ').map((n) => ids.indexOf(n));
+    this.placeStops();
     if (stops) this.tram = new TramLine(this, stops);
     this.furnish(seed);
   }
@@ -133,6 +140,15 @@ export class City {
     }
   }
 
+  /** On both sides of every avenue that is long enough and not a bridge, or of every other one if there are many. */
+  private placeStops() {
+    const { river, stops: names, tram } = this.layout, avenues = this.streets.flatMap(({ kind, length, trim }, i) => (kind === 'avenue' && length - trim[0] - trim[1] > 50
+      && [0, 0.25, 0.5, 0.75, 1].every((t) => { const p = this.at(i, t * length, 0); return !river || river.bank(p.x, p.z) > 12; }) ? [i] : []));
+    avenues.filter((_, n) => tram || n % 2 === 0).forEach((street, n) => {
+      for (const side of [1, -1] as const) this.stops.push({ street, along: this.part(street, 0.5), side, name: names[n % names.length] });
+    });
+  }
+
   private furnish(seed: number) {
     this.streets.forEach((street, i) => {
       const { road, wall, kind } = street, room = street.length - street.trim[0] - street.trim[1];
@@ -149,9 +165,25 @@ export class City {
         if (Math.abs(share - (side > 0 ? 0.23 : 0.77)) * room < 10) continue;
         this.props.push({ ...this.at(i, this.part(i, share), side * (wall - 2.4 + hash(seed, i * 8 + k, 10))), kind: k % 2, heading: hash(seed, i * 8 + k, 11) * 6.28 });
       }
+      // Benches by the house fronts, each with a trash can. Clear of the spots, which are on the other side there.
+      for (const [side, share] of [[-1, 0.3], [1, 0.7]] as const) {
+        const along = this.part(i, share), sit = this.at(i, along, side * (wall - 1.1)), heading = this.heading(i, along) - (side * Math.PI) / 2;
+        const bin = this.at(i, along + (share < 0.5 ? -1.7 : 1.7), side * (wall - 1));
+        if ([sit, bin].some((p) => this.props.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 1.6))) continue;
+        this.props.push({ ...sit, kind: PROP.bench, heading }, { ...bin, kind: PROP.bin, heading });
+      }
     });
+    for (const [id, x, z, r, heading] of this.layout.standing) {
+      this.obstacles.push({ x, z, r, kind: 'sight', id, heading });
+      // The letters are a long row, not a round thing.
+      if (id === 'letters') for (let k = -4; k <= 4; k++) if (k) this.obstacles.push({ x: x + k * 2.7 - 0.4, z, r, kind: 'sight' });
+    }
     this.open.forEach(({ kind, quad, center }, i) => {
-      if (kind === 'plaza') return void this.obstacles.push({ ...center, r: 5.2, kind: 'fountain' });
+      if (kind === 'plaza') {
+        this.obstacles.push({ ...center, r: 5.2, kind: 'fountain' });
+        this.seats(center, 9, 6);
+        return;
+      }
       if (kind === 'church') return void this.obstacles.push({ ...center, r: 15, kind: 'church' });
       const across = quad[i % 2 ? 1 : 2], heading = Math.atan2(across.x - center.x, across.z - center.z);
       this.ramps.push({ ...center, heading });
@@ -166,6 +198,17 @@ export class City {
         this.obstacles.push({ x, z, r, kind: yard ? 'tank' : 'tree' });
       }
     });
+    for (const o of this.obstacles) if (o.id === 'petrin' || o.id === 'metronome') this.seats(o, o.r + 3, 4);
+  }
+
+  /** Benches round something worth looking at, with a trash can beside every other one. */
+  private seats({ x, z }: P, r: number, n: number) {
+    const free = (p: P) => this.obstacles.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > o.r + 1.2);
+    for (let k = 0; k < n; k++) {
+      const a = ((k + 0.5) / n) * Math.PI * 2, on = (b: number) => ({ x: x + Math.sin(b) * r, z: z + Math.cos(b) * r }), seat = on(a), bin = on(a + 1.8 / r);
+      if (free(seat)) this.props.push({ ...seat, kind: PROP.bench, heading: a + Math.PI });
+      if (k % 2 && free(bin)) this.props.push({ ...bin, kind: PROP.bin, heading: a });
+    }
   }
 
   /** Metres from the start of a street to a share of the part between its junctions. */

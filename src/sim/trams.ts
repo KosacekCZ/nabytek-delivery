@@ -28,13 +28,15 @@ export const TRAM = {
   foresee: 8 * TICK_RATE, passing: 4.5,
   /** Distance of each track of a double line from the middle of the street. */
   track: 1.3,
+  /** Ticks at each stop, and how far the nose goes past the middle of the shelter. */
+  dwell: 3.5 * TICK_RATE, past: 11,
   /** Ticks between two rings of the bell. */
   bell: 90,
 };
 export const tramLength = (kind: number) => TRAM_KINDS[kind].sections.reduce((sum, l) => sum + l + TRAM.joint, -TRAM.joint);
 
-/** A tram, by the place of its nose along the line. All else follows from that. */
-export interface Tram { s: number; v: number; rang: number }
+/** A tram, by the place of its nose along the line. `call` is the last stop it was at and `wait` the time it has stood at the next. Only `s` and `v` are sent to guests. */
+export interface Tram { s: number; v: number; rang: number; call: number; wait: number }
 
 const STEP = 2;
 
@@ -46,6 +48,8 @@ export class TramLine {
   readonly streets = new Set<number>();
   /** Where the line crosses other traffic, by the place along it. */
   readonly junctions: { node: number; from: number; to: number }[] = [];
+  /** Where the nose is when it stands at a stop. */
+  readonly calls: number[];
   /** Speed a tram may have at each point. */
   private limit: number[];
 
@@ -58,7 +62,7 @@ export class TramLine {
       const s = city.streets[id], back = s.b === from, d = (s.kind === 'avenue' ? TRAM.track * side : 0) * (back ? 1 : -1);
       const [enter, leave] = back ? [s.length - s.trim[1], s.trim[0]] : [s.trim[0], s.length - s.trim[1]];
       const pose = (along: number) => ({ ...city.at(id, along, d), heading: city.heading(id, along) + (back ? Math.PI : 0) });
-      return { to, pose, enter, leave };
+      return { id, back, to, pose, enter, leave };
     });
     const rough: P[] = [], ends: { node: number; p: P; q: P }[] = [];
     legs.forEach(({ to, pose, enter, leave }, i) => {
@@ -71,6 +75,11 @@ export class TramLine {
     const line = resample(smooth(rough));
     this.points = line.points; this.step = line.step; this.length = line.points.length * line.step;
     for (const { node, p, q } of ends) this.junctions.push({ node, from: this.closest(p.x, p.z).s, to: this.closest(q.x, q.z).s });
+    // Doors open on the right
+    this.calls = legs.flatMap(({ id, back, pose }) => city.stops.filter((o) => o.street === id && o.side === (back ? 1 : -1)).map(({ along }) => {
+      const p = pose(along);
+      return this.wrap(this.closest(p.x, p.z).s + TRAM.past);
+    }));
     this.limit = this.speeds();
   }
 
@@ -148,7 +157,7 @@ function resample(points: P[]) {
 }
 
 /** One of each kind, evenly spread over the city's line. */
-export const createTrams = (city: City): Tram[] => (city.tram ? TRAM_KINDS.map((_, i) => ({ s: (city.tram!.length * (i + 0.5)) / TRAM_KINDS.length, v: TRAM.cruise, rang: -TRAM.bell })) : []);
+export const createTrams = (city: City): Tram[] => (city.tram ? TRAM_KINDS.map((_, i) => ({ s: (city.tram!.length * (i + 0.5)) / TRAM_KINDS.length, v: TRAM.cruise, rang: -TRAM.bell, call: -1, wait: 0 })) : []);
 
 /** Junctions that a tram is on or about to cross, which other traffic keeps clear. */
 export function claimed(trams: Tram[], line: TramLine) {
@@ -172,6 +181,15 @@ export function stepTrams(trams: Tram[], line: TramLine, players: P[], others: P
       const left = line.ahead(t.s, from);
       if (left < TRAM.claim && busy.has(node)) gap = Math.min(gap, left > TRAM.gap ? left - TRAM.gap : left);
     }
+    line.calls.forEach((s, i) => {
+      // It may roll a little too far.
+      const left = Math.max(0, line.ahead(t.s - 1, s) - 1);
+      if (i === t.call || left > TRAM.look) return;
+      gap = Math.min(gap, left);
+      if (left > 0.6 || t.v > 0 || ++t.wait < TRAM.dwell) return;
+      t.call = i;
+      t.wait = 0;
+    });
     const nose = line.pose(t.s);
     const inTheWay = (p: P) => {
       if (Math.abs(p.x - nose.x) > TRAM.look || Math.abs(p.z - nose.z) > TRAM.look) return false;

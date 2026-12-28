@@ -126,7 +126,19 @@ Each race or shift has a 50% chance of being at night (`startRace` in `src/main.
 - Brno: ring roads round a cathedral on a hill.
 - Ostrava: long straight avenues with tram tracks, one of them diagonal, a crescent and works yards.
 
-They are inspired by the real cities, not maps of them.
+Famous buildings, simplified and smaller than life, stand among the houses in every mode:
+
+- Praha: Týn Church, National Theatre, Dancing House, National Museum, St Nicholas, the castle and the television tower. In the open city also Charles Bridge with its towers, the astronomical clock, the Petřín lookout tower and the Letná metronome.
+- Brno: Old Town Hall with the dragon, Villa Tugendhat, Janáček Theatre, the Red Church, Pavilion A, Petrov and Špilberk. In the open city also the statue of Jošt.
+- Ostrava: New City Hall, Cathedral of the Divine Saviour, Silesian Ostrava Castle, Gong, Bolt Tower on its blast furnace and the Ema heap. In the open city also the OSTRAVA!!! letters.
+
+Their models are in `src/render/sights.ts`. Which street each one faces is under `sights` in the street plan, and what stands free in a square or park under `standing`, with the radius
+that is solid. `src/render/sightLots.ts` finds the exact lot, and has their places along the race tracks.
+
+Benches and trash cans stand along the streets, in the squares and behind the race barriers. In the open city they fly off when hit, like the boxes and cones (`PROP` in `src/sim/city.ts`).
+The avenues have tram stops, and the trams in Praha stand at each of theirs for 3.5 seconds. Their models are in `src/render/streetFurniture.ts`.
+
+The cities are inspired by the real ones, not maps of them.
 
 `npm test` checks that every map is drivable, the cars stay within 4% of each other, and each difficulty feels different.
 
