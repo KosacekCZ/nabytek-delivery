@@ -8,9 +8,13 @@ import { PEOPLE } from './game/people.ts';
 import { NAME_LENGTH, PlayerProfile } from './game/profile.ts';
 import { cleanGear, COSMETICS, CRATE_PRICE, gearColor } from './game/cosmetics.ts';
 import { Garage } from './game/garage.ts';
+import { Recorder } from './game/replay.ts';
+import { ReplayView } from './game/replayView.ts';
 import { ProfileView } from './game/profileView.ts';
 import { RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
+import { BigScreen } from './game/bigScreen.ts';
+import { BountyPanel } from './game/bountyPanel.ts';
 import { ItemSlot, Pockets } from './game/itemSlot.ts';
 import type { TuneId } from './game/score.ts';
 import { loadSettings, saveSettings } from './game/settings.ts';
@@ -48,6 +52,8 @@ let me = 0;
 /** The room shared with friends, and this computer's part in the game running there. Null when playing alone. */
 let room: Room | null = null;
 let play: HostPlay | GuestPlay | null = null;
+/** Set if this page is a big screen, which only watches. */
+let big: BigScreen | null = null;
 let prev: Before;
 let accumulator = 0;
 let resultsAt = 0;
@@ -69,9 +75,13 @@ let hud: Hud;
 let expressHud: ExpressHud;
 let slot: ItemSlot;
 let pockets: Pockets;
+let bounties: BountyPanel;
 let view: View;
+let recorder = new Recorder();
+let replays: ReplayView;
 try {
   view = new View($<HTMLCanvasElement>('stage'));
+  replays = new ReplayView(view);
 } catch (error) {
   $('loading').textContent = 'This game needs WebGL. Turn on hardware acceleration in your browser and reload.';
   throw error;
@@ -85,7 +95,10 @@ function setMode(next: Mode) {
   document.body.dataset.mode = next;
   const focus = { menu: 'start', paused: 'resume', results: 'again', race: '' }[next];
   if (next === 'menu') measureMenu();
-  if (next === 'results') showBalance();
+  if (next === 'results') {
+    showBalance();
+    replays.start(recorder, shift ?? world, shift ? customers().map((p) => p.look) : []);
+  }
   sound.music.setQuiet(next === 'paused');
   if (next === 'menu' || next === 'results') {
     sound.music.setHurry(false);
@@ -164,6 +177,8 @@ function plan(people: Profile[], night: boolean, weather: Weather): Start {
 /** Set up whichever mode is chosen. The title screen is always by day, and dry, and shows locked vans too. */
 function newGame(start = plan([myProfile(form.shownCar)], false, 'clear')) {
   play = null;
+  replays.stop();
+  recorder = new Recorder();
   me = start.you;
   sound.weather = start.weather;
   if (start.shared.game === 'race') newWorld(start);
@@ -171,6 +186,7 @@ function newGame(start = plan([myProfile(form.shownCar)], false, 'clear')) {
 }
 
 /** The colleagues who are not driving are the customers. */
+const customers = () => PEOPLE.filter((p) => p.look !== shift!.drivers[me].look);
 function newShift({ shared, drivers, seed, night, weather }: Start) {
   const others = PEOPLE.filter((p) => p.look !== drivers[me].look);
   city = cities.find((c) => c.map.id === shared.map)!;
@@ -213,7 +229,13 @@ function startRace(night = Math.random() < 0.5, weather = weatherFor(Math.random
   begin(start);
   crew = host.state.ids;
   play = new HostPlay(running(), me, (snap) => host.broadcast(snap));
+  started = start;
+  host.audience.begin(running(), start.shared.game);
+  host.present();
+  host.inform();
 }
+
+let started: Start;
 
 const running = (): Game => (shift ? { kind: 'express', world: shift, level: city } : { kind: 'race', world, level: track });
 
@@ -239,13 +261,19 @@ function countdown(now: number) {
 
 /** Move the game on by a tick, on this computer alone or together with the others. */
 function advance(control: CarInput) {
-  if (play) play.tick(control);
-  else {
+  if (play) {
+    play.tick(control);
+    if (room instanceof HostRoom) {
+      room.audience.tick();
+      if ((shift ?? world).tick % 60 === 0) room.inform();
+    }
+  } else {
     const inputs = (shift ?? world).drivers.map((_, i) => (i === me ? control : undefined));
     if (shift) stepExpress(shift, inputs, city);
     else stepWorld(world, inputs, track);
   }
   if (play instanceof GuestPlay) prev = play.before;
+  if (mode === 'race' || mode === 'paused') recorder.note(shift ?? world, play instanceof GuestPlay ? play.shown : undefined);
 }
 
 /** Sounds of items and broken things, for this player's own. */
@@ -296,6 +324,8 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'release' || e.type === 'goal') sound.fanfare(true);
     else if (e.type === 'escape') sound.fanfare(true);
     else if (e.type === 'sabotage') sound.sabotage();
+    else if (e.type === 'stake') sound.grab();
+    else if (e.type === 'claim') sound.sale(true);
     else if (e.type === 'ruined') sound.tone(196, 0.5, 0.3);
     else if (e.type === 'item' || e.type === 'use' || e.type === 'trap' || e.type === 'lamp' || e.type === 'hydrant') hearItem(e);
   }
@@ -415,7 +445,10 @@ function scene(): Scene | undefined {
 function showHud() {
   if (shift?.mayhem) pockets.update(shift.mayhem.players[me].slots);
   else slot.update((shift ?? world).cars[me]);
-  if (shift) return expressHud.update(shift);
+  if (shift) {
+    bounties.update(shift, me);
+    return expressHud.update(shift);
+  }
   hud.update(world, me, track);
   if (mode === 'results') hud.results(world, me, best, record);
 }
@@ -424,6 +457,7 @@ function showHud() {
 const QUIET = [RIDE.scooter, RIDE.heli];
 
 function frame(elapsed: number, draw = true) {
+  if (big) { if (draw) big.frame(elapsed); return; }
   // Nobody can stop the clock for the others.
   const live = mode === 'race' || mode === 'results' || (mode === 'paused' && together());
   const self = shift?.mayhem?.players[me];
@@ -440,6 +474,10 @@ function frame(elapsed: number, draw = true) {
     showHud();
   }
   if (!draw || view.renderCrate(Math.min(elapsed, 0.1))) return;
+  if (mode === 'results' && replays.on) {
+    sound.update((shift ?? world).cars[me], 0, false);
+    return replays.render(Math.min(elapsed, 0.1), $('results'));
+  }
   const shown = play instanceof GuestPlay ? { ...(shift ?? world), ...(shift ? play.shown : { cars: play.shown.cars }) } as World | ExpressWorld : shift ?? world;
   // Whoever sits beside a driver hears the same engine.
   const wheel = self && self.with >= 0 ? self.with : me;
@@ -523,7 +561,29 @@ function toast(message: string, high = false) {
 }
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-const panel = new RoomPanel({ create: () => void create(), join: (code) => void join(code), leave: () => leaveRoom() });
+const panel = new RoomPanel({ create: () => void create(), join: (code) => void join(code), leave: () => leaveRoom(), screen: (code) => watchOn(code) });
+
+/** Turn this page into a big screen. There is no way back but to load it again. */
+function watchOn(code: string) {
+  view.menuInset = { left: 0, bottom: 0 };
+  big = new BigScreen(code, view, {
+    setUp: (start) => { newGame({ ...start, you: 0 }); return { game: running(), looks: shift ? customers().map((p) => p.look) : [] }; },
+    idle: (dt) => {
+      view.menuInset = { left: 0, bottom: 0 };
+      view.render(prev, shift ?? world, 0, Math.min(dt, 0.1), me, 'orbit');
+    },
+    hear: (e) => {
+      if (e.type === 'city') sound.news(e.kind);
+      else if (e.type === 'finale') { sound.arrest(); sound.music.setHurry(true); }
+      else if (e.type === 'wrecked') sound.explosion(0.7);
+      else if (e.type === 'overboard') sound.plunge();
+      else if (e.type === 'claim') sound.sale(true);
+      else if (e.type === 'arrest') sound.arrest();
+      else if (e.type === 'sabotage') sound.sabotage();
+    },
+    music: (name) => { sound.music.setHurry(false); void sound.music.play(name as TuneId, name !== 'menu'); },
+  });
+}
 
 async function create() {
   panel.wait('Opening a room…');
@@ -532,6 +592,11 @@ async function create() {
     const { code, close } = await openRoom((link) => opened?.accept(link));
     const host = opened = new HostRoom(code, myProfile(), sharedOptions(), cleanProfile, close);
     host.onChange = showRoom;
+    host.onScreen = (send) => {
+      if (!(play instanceof HostPlay)) return undefined;
+      send({ t: 'start', ...started, you: -1 });
+      return play.show(send);
+    };
     host.onInput = (place, keys) => { if (play instanceof HostPlay) play.receive(place, keys); };
     host.onLeave = (name, place) => {
       if (place < 0 || !(play instanceof HostPlay)) return;
@@ -597,7 +662,7 @@ function showRoom() {
     stopTicker = undefined;
   }
   voice.enter(room);
-  if (room && state) panel.show(room.code, state, room.playing);
+  if (room && state) panel.show(room.code, state, room.playing, room instanceof HostRoom ? room.watching : null);
   const start = $<HTMLButtonElement>('start'), again = $<HTMLButtonElement>('again');
   start.disabled = again.disabled = guest;
   start.textContent = guest ? `Waiting for ${state?.players[0].name ?? 'the host'} to start` : 'Zaplatit dopravu (600 Kč)';
@@ -615,6 +680,7 @@ expressHud = new ExpressHud(icons);
 const itemIcons = view.itemIcons();
 slot = new ItemSlot(itemIcons);
 pockets = new Pockets(itemIcons, MAYHEM.slots);
+bounties = new BountyPanel(input);
 const form = new OptionsForm($('options'), tracks, cities, portraits, profile.locker, (changed) => {
   if (changed === 'car') showBalance();
   // Picking one of the free colours takes the crate colour off.
@@ -643,7 +709,8 @@ newGame();
 setMode('menu');
 $('loading').remove();
 const invited = RoomPanel.invited();
-if (invited) void join(invited);
+if (invited && RoomPanel.onScreen()) watchOn(invited);
+else if (invited) void join(invited);
 sound.music.prepare(cityTune());
 
 if (import.meta.env.DEV) {

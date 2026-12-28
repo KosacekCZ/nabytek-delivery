@@ -76,6 +76,11 @@ export class View {
   private crate?: Unboxing;
   private animateScenery!: (t: number) => void;
   private cloudy = true;
+  /** For replays: how far round the vehicle the camera stands, from behind it. Null for the usual view. */
+  crane: number | null = null;
+  private arm = 9;
+  /** Turned further by this much to get clear of houses. Chosen anew for each clip. */
+  private bend: number | null = null;
   /** The heading the camera looks along. */
   yaw = 0;
   /** How far behind someone on foot the camera is. */
@@ -277,6 +282,7 @@ export class View {
     this.lastSpeed = {};
     this.yaw = world.cars[focus].heading;
     this.shake = 0;
+    this.bend = null;
     this.smoke.clear();
     this.skids.clear();
     this.pitch = {};
@@ -315,6 +321,7 @@ export class View {
     this.smoke.update(dt);
 
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
+    else if (this.crane !== null) this.film(target, this.crane, dt);
     else if (onFoot && eye === focus && look) this.follow(target, look, whereabouts(world as ExpressWorld, eye), dt);
     else if (onFoot) this.chase({ ...world.cars[eye], ...whereabouts(world as ExpressWorld, eye), hop: 0, turbo: 0, boosting: false }, target, dt, 1.5, 5.2);
     else if (seat) this.chase(seat.body, target, dt, seat.height, seat.near);
@@ -528,6 +535,31 @@ export class View {
     this.camera.lookAt(target.x + fx * (wet ? 0 : 4), top - Math.sin(pitch) * 4 * (wet ? 0 : 1), target.z + fz * (wet ? 0 : 4));
     const fov = (this.camera.aspect < 1 ? 70 : 62) + (this.calm ? 0 : Math.min(8, Math.hypot(vx, vz) * 0.4));
     this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt));
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** From the side, for a replay, as far off as the houses allow and in the part of the window that is free. */
+  private film(target: THREE.Vector3, turn: number, dt: number) {
+    const field = this.level instanceof City ? cityField(this.level) : trackField(this.level), free = (way: number, d: number) => {
+      const at = { x: target.x + Math.sin(way) * d, z: target.z + Math.cos(way) * d, heading: 0, vx: 0, vz: 0, impact: 0 }, { x, z } = at;
+      field.confine(at as never, 0.5);
+      return Math.hypot(at.x - x, at.z - z) < 0.01;
+    };
+    const reach = (way: number) => { let d = 5.5; while (d < 11 && free(way, d + 0.5)) d += 0.5; return d; };
+    if (this.bend === null) {
+      const ways = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4, Math.PI], room = ways.map((w) => reach(turn + w));
+      this.bend = ways[room.indexOf(Math.max(...room))];
+      this.arm = Math.max(...room);
+    }
+    turn += this.bend;
+    const arm = reach(turn), sx = Math.sin(turn), sz = Math.cos(turn);
+    this.arm += (arm - this.arm) * (dt > 0 ? 1 - Math.exp(-4 * dt) : 1);
+    this.yaw = turn + Math.PI;
+    const x = target.x + sx * this.arm, z = target.z + sz * this.arm, w = innerWidth, h = innerHeight, { left, bottom } = this.menuInset;
+    this.camera.position.set(x, Math.max(target.y, this.level.height(x, z)) + 3 + (11 - this.arm) * 0.35, z);
+    this.camera.lookAt(target.x, target.y + 1, target.z);
+    this.camera.fov = 52;
+    this.camera.setViewOffset(w, h, -left / 2, bottom / 2, w, h);
     this.camera.updateProjectionMatrix();
   }
 

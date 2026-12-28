@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --mode audience",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
     "peerjs": "^1.5.5",
+    "qrcode-generator": "^2.0.4",
     "three": "^0.188.0"
   },
   "devDependencies": {

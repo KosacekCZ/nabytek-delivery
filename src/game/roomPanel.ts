@@ -4,6 +4,7 @@ import type { RoomState } from '../net/room.ts';
 import { CAR_SPECS } from '../sim/config.ts';
 import { worn } from './cosmetics.ts';
 import { $, el, hex } from './hud.ts';
+import { audienceLink, playLink, screenLink } from './links.ts';
 
 /** Links to a room look like this: …/?room=ABCDE */
 const PARAM = 'room';
@@ -12,14 +13,16 @@ const PARAM = 'room';
 export class RoomPanel {
   private busy = false;
 
-  constructor(on: { create(): void; join(code: string): void; leave(): void }) {
+  constructor(on: { create(): void; join(code: string): void; leave(): void; screen(code: string): void }) {
     const code = $<HTMLInputElement>('code');
     code.oninput = () => { code.value = tidyCode(code.value); };
-    const join = () => {
+    const enter = (go: (code: string) => void) => {
       if (this.busy) return;
-      if (code.value.length === CODE_LENGTH) on.join(code.value);
+      if (code.value.length === CODE_LENGTH) go(code.value);
       else { this.status(`A room code has ${CODE_LENGTH} letters and digits.`, true); code.focus(); }
     };
+    const join = () => enter((c) => on.join(c));
+    $('watchhere').onclick = () => enter((c) => on.screen(c));
     $('friends').onclick = () => this.open(true);
     $('create').onclick = () => { if (!this.busy) on.create(); };
     $('join').onclick = join;
@@ -30,17 +33,25 @@ export class RoomPanel {
       join();
     };
     $('leave').onclick = () => on.leave();
-    $('invite').onclick = async () => {
-      const link = `${location.origin}${location.pathname}?${PARAM}=${$('roomcode').textContent}`;
-      let label = 'Link copied';
-      try { await navigator.clipboard.writeText(link); } catch { label = 'Copy failed'; prompt('Send this link to your friends:', link); }
-      $('invite').textContent = label;
-      setTimeout(() => { $('invite').textContent = 'Copy link'; }, 2000);
+    const copies = (id: string, link: (code: string) => string, ask: string) => {
+      const button = $(id), usual = button.textContent;
+      button.onclick = async () => {
+        const url = link($('roomcode').textContent!);
+        let label = 'Link copied';
+        try { await navigator.clipboard.writeText(url); } catch { label = 'Copy failed'; prompt(ask, url); }
+        button.textContent = label;
+        setTimeout(() => { button.textContent = usual; }, 2000);
+      };
     };
+    copies('invite', playLink, 'Send this link to your friends:');
+    copies('audience', audienceLink, 'Send this link to everyone who wants to watch:');
+    $('bigscreen').onclick = () => { window.open(screenLink($('roomcode').textContent!), '_blank'); };
   }
 
   /** The code in the page's address, if a friend's link was followed. */
   static invited() { return tidyCode(new URLSearchParams(location.search).get(PARAM) ?? ''); }
+  /** Whether that link was for a big screen. */
+  static onScreen() { return new URLSearchParams(location.search).has('screen'); }
   static forgetInvite() {
     const url = new URL(location.href);
     url.searchParams.delete(PARAM);
@@ -71,7 +82,7 @@ export class RoomPanel {
     for (const id of ['create', 'join']) $<HTMLButtonElement>(id).disabled = false;
   }
 
-  show(code: string, state: RoomState, playing: boolean) {
+  show(code: string, state: RoomState, playing: boolean, watching: { screens: number; phones: number } | null) {
     this.ready();
     const { players, you, shared } = state, host = you === 0;
     $('friends').hidden = $('meet').hidden = true;
@@ -88,6 +99,7 @@ export class RoomPanel {
       li.append(el('span', '', `${p.name}${i === you ? ' (you)' : ''}`), el('small', '', `${worn(p.gear, 'car')?.name ?? CAR_SPECS[p.model].name}${i === 0 ? ', host' : ''}`));
       return li;
     }));
+    $('watching').textContent = watching && (watching.phones || watching.screens) ? [watching.phones && `${watching.phones} in the audience`, watching.screens && `${watching.screens} big ${watching.screens === 1 ? 'screen' : 'screens'}`].filter(Boolean).join(', ') : 'Others can watch, vote and bet on their phones.';
     $('plan').textContent = host ? players.length === 1 ? 'Send your friends the link or the code.' : 'Start when everyone is here.'
       : playing ? 'A game is on. You join the next one.' : 'Pick your driver, vehicle and colour below.';
   }

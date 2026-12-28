@@ -103,6 +103,8 @@ export interface Courier {
   sabotage: number;
   /** Paid at the end of Mayhem for the secret objective. */
   bonus: number;
+  /** Won with bounties in Mayhem, less what was put on others. */
+  bounty: number;
   combo: number;
   comboEnds: number;
   /** Ticks of the current drift. */
@@ -156,7 +158,7 @@ export function createExpress(city: City, drivers: Driver[], clock: number, seed
       const along = city.part(start, 0.45) - Math.floor(i / 2) * 9, p = city.at(start, along, i % 2 ? lane : -lane);
       return { ...spawnState(p.x, p.z, city.heading(start, along)), y: city.ground(p.x, p.z), vy: 0, air: 0 };
     }),
-    couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, sabotage: 0, bonus: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
+    couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, sabotage: 0, bonus: 0, bounty: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
     traffic: createTraffic(city, seed, start), trams: createTrams(city),
     offers: [], clock: (clock ? clock * 60 : EXPRESS.startTime) * TICK_RATE,
     smashed: {}, struck: {}, issued: 0, mayhem: null, items: createItems(cityField(city)), over: false, events: [],
@@ -214,7 +216,7 @@ export function refreshOffers(world: ExpressWorld, id: number, city: City) {
   }
 }
 
-export const earned = (c: Courier) => c.tips + c.sabotage + c.bonus + c.deliveries.reduce((sum, d) => sum + d.fee, 0);
+export const earned = (c: Courier) => c.tips + c.sabotage + c.bonus + c.bounty + c.deliveries.reduce((sum, d) => sum + d.fee, 0);
 
 /** Player ids by earnings, most first. */
 export const ranking = (w: ExpressWorld) => w.couriers.map((_, i) => i).sort((a, b) => earned(w.couriers[b]) - earned(w.couriers[a]));

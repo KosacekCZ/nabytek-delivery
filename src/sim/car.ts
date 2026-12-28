@@ -17,11 +17,13 @@ export interface CarInput {
   enter: boolean;
   /** On foot: hit whoever is in front. Acts once for each press. */
   punch: boolean;
+  /** In Mayhem: put money on the head of this player, counted from 1. Acts once for each press. */
+  mark: number;
   /** On foot: the heading of the camera, which `throttle`, `brake` and `steer` move relative to. */
   look: number;
 }
 
-export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false, slot: 0, enter: false, punch: false, look: 0 };
+export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false, slot: 0, enter: false, punch: false, mark: 0, look: 0 };
 
 /** Plain data only, so a snapshot is a JSON copy. Forward is (sin heading, cos heading). */
 export interface CarState {

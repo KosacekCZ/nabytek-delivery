@@ -33,6 +33,7 @@
   <div id="side" data-for="mayhem">
     <div id="secret"><small>Secret objective</small><p id="objective"></p><small id="progress"></small></div>
     <div id="heat" hidden><p id="strikes"></p><div id="grip"><i></i></div><small id="heatnote"></small></div>
+    <div id="bounty" hidden></div>
   </div>
   <p id="prompt" data-for="mayhem" hidden></p>
   <ol id="pockets" data-for="mayhem" aria-label="Items"></ol>
@@ -92,6 +93,7 @@
       <button type="button" id="create">Create a room</button>
       <label>Room code <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
       <button type="button" id="join">Join</button>
+      <button type="button" id="watchhere">Use this page as the big screen</button>
       <p id="roomstatus" role="status"></p>
     </section>
     <section id="inroom" aria-label="Room" hidden>
@@ -99,6 +101,7 @@
       <ol id="players" aria-live="polite"></ol>
       <p id="plan"></p>
       <p id="voiceline"><span>Voice chat: your microphone is off.</span> <button type="button" id="roommic">Turn on</button></p>
+      <p class="watch"><button type="button" id="bigscreen">Open big screen</button> <button type="button" id="audience">Copy audience link</button> <small id="watching"></small></p>
     </section>
     <div id="options"></div>
     <p class="taps">You accelerate automatically. Hold Drift in corners to charge your boost.</p>
@@ -114,6 +117,7 @@
   <div data-for="mayhem"><dt>E</dt><dd>Pick up, load or steal on foot</dd></div>
   <div data-for="mayhem"><dt>F or click</dt><dd>Punch</dd></div>
   <div data-for="mayhem"><dt>Enter</dt><dd>Get in or out</dd></div>
+  <div data-for="mayhem"><dt>B</dt><dd>Bounty</dd></div>
   <div data-for="mayhem"><dt>Mouse</dt><dd>Look around on foot</dd></div>
   <div><dt>R</dt><dd>Reset</dd></div>
   <div><dt>M</dt><dd>Mute</dd></div>
@@ -155,6 +159,22 @@
 </section>
 
 <p id="toast" role="status" hidden></p>
+
+<section id="big" aria-label="Big screen" hidden>
+  <header><p id="bigtitle"></p><b id="bigclock"></b></header>
+  <ol id="bigboard"></ol>
+  <div id="bigballot" hidden></div>
+  <p id="bignews" role="status" hidden></p>
+  <aside>
+    <div id="bigqr"></div>
+    <p>Scan to vote and bet<br>Room <b id="bigcode"></b></p>
+    <div id="bigrich"></div>
+  </aside>
+  <ol id="bigawards" hidden></ol>
+  <p id="bigstatus" role="status"></p>
+</section>
+
+<div id="moment" role="status" hidden></div>
 
 <section id="results" class="card">
   <h2 id="verdict"></h2>

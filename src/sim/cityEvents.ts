@@ -20,9 +20,9 @@ const EVERY = 120 * TICK_RATE, FIRST = 480 * TICK_RATE;
 /** Everyone is wanted and fees double from here on. */
 export const FINALE = 60 * TICK_RATE;
 
-/** `kind` is a place in CITY_EVENTS, or -1. `calm` is the weather outside of a storm. */
-export interface CityEvent { kind: number; until: number; calm: Weather }
-export type CityNews = { car: number } & ({ type: 'city'; kind: number } | { type: 'finale' });
+/** `kind` is a place in CITY_EVENTS, or -1. `calm` is the weather outside of a storm, `last` the latest that came. */
+export interface CityEvent { kind: number; until: number; calm: Weather; last: number }
+export type CityNews = { car: number } & ({ type: 'city'; kind: number; voted: boolean } | { type: 'finale' });
 
 type World = ExpressWorld & { mayhem: Mayhem };
 
@@ -31,15 +31,25 @@ export const isOn = (m: Mayhem | null, kind: number) => m?.event.kind === kind;
 /** Which event comes `n`th: all four in a different order each time. */
 export const eventAt = (seed: number, n: number) => CITY_EVENTS.map((_, i) => i).sort((a, b) => hash(seed, a, 100) - hash(seed, b, 100))[n % CITY_EVENTS.length];
 
+/** The event that comes next if the audience has no say, never the same twice in a row. */
+export function upcoming({ clock, settings: { seed }, mayhem }: World) {
+  const n = Math.max(0, Math.ceil((FIRST - clock) / EVERY)), kind = eventAt(seed, n);
+  return kind === mayhem.event.last ? eventAt(seed, n + 1) : kind;
+}
+
+/** Ticks until the next event, or -1 if there are no more. */
+export const untilEvent = (clock: number) => (clock > FIRST ? clock - FIRST : clock < EVERY ? -1 : clock % EVERY);
+
 /** Start and end events by the clock. A guest only hears of them. */
 export function stepCity(world: World, city: City) {
   const { mayhem, clock } = world, { event } = mayhem;
   if (mayhem.live) {
     if (event.kind >= 0 && (world.tick >= event.until || event.kind === GOLDEN && !golden(world))) event.kind = -1;
     if (clock <= FIRST && clock >= EVERY && clock % EVERY === 0) {
-      const kind = eventAt(world.settings.seed, (FIRST - clock) / EVERY), length = CITY_EVENTS[kind].seconds * TICK_RATE;
-      Object.assign(event, { kind, until: world.tick + length });
-      world.events.push({ type: 'city', car: -1, kind });
+      const voted = mayhem.ballot >= 0, kind = voted ? mayhem.ballot : upcoming(world), length = CITY_EVENTS[kind].seconds * TICK_RATE;
+      Object.assign(event, { kind, until: world.tick + length, last: kind });
+      mayhem.ballot = -1;
+      world.events.push({ type: 'city', car: -1, kind, voted });
       if (kind === GOLDEN) layGolden(world, city, farthest(world, city), length);
     }
     if (clock === secretAt(world.settings.seed)) hideSecret(world, city);

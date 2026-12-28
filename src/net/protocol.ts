@@ -1,3 +1,4 @@
+import type { Board, FromPhone, Purse } from './audience.ts';
 import type { Gear } from '../game/cosmetics.ts';
 import { angleDiff, NO_INPUT, type CarInput, type CarState } from '../sim/car.ts';
 import type { City } from '../sim/city.ts';
@@ -14,8 +15,10 @@ import type { Signal } from './voice.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 15;
+export const VERSION = 16;
 export const MAX_PLAYERS = 4;
+/** How many can watch beside them, on phones and on big screens. */
+export const MAX_PHONES = 40, MAX_SCREENS = 3;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -32,12 +35,17 @@ export type ToHost =
   | { t: 'hello'; v: number; me: Profile }
   | { t: 'me'; me: Profile }
   | { t: 'voice'; to: number; signal: Signal }
+  /** Someone who only watches. `id` is a secret that brings a phone its money back. */
+  | { t: 'watch'; v: number; as: 'phone' | 'screen'; id: string; name: string }
+  | FromPhone
   | { t: 'ping' };
 export type ToGuest =
   | { t: 'room'; players: Profile[]; ids: number[]; you: number; shared: Shared; playing: boolean }
   | { t: 'no'; reason: string }
   | { t: 'voice'; from: number; signal: Signal }
   | ({ t: 'start' } & Start)
+  /** To those who watch. A big screen gets `start` as well, with `you` at -1, and `idle` once the game is over and done. */
+  | Board | Purse | { t: 'idle' }
   | { t: 'ping' };
 
 export type Game = { kind: 'race'; world: World; level: Track } | { kind: 'express'; world: ExpressWorld; level: City };
@@ -49,15 +57,15 @@ const PUNCHES = 1 << 22;
 /** One tick of keys as a small number. Steering is always full left, straight or full right. */
 export const packInput = (i: CarInput) =>
   (i.throttle > 0 ? 1 : 0) | (i.brake > 0 ? 2 : 0) | (i.steer < 0 ? 4 : 0) | (i.steer > 0 ? 8 : 0) | (i.drift ? 16 : 0) | (i.boost ? 32 : 0) | (i.reset ? 64 : 0) | (i.use ? 128 : 0) | (i.slot & 3) << 8 | (i.enter ? 1024 : 0)
-  | (Math.round((i.look / (Math.PI * 2)) * LOOKS) & LOOKS - 1) << 11 | (i.punch ? PUNCHES : 0);
+  | (Math.round((i.look / (Math.PI * 2)) * LOOKS) & LOOKS - 1) << 11 | i.mark << 19 | (i.punch ? PUNCHES : 0);
 /** Keys that act once for each press, which must not get lost. */
-export const PRESSES = 128 | 3 << 8 | 1024 | PUNCHES;
-export const ALL_KEYS = 2048 * LOOKS - 1 | PUNCHES;
+export const PRESSES = 128 | 3 << 8 | 1024 | 7 << 19 | PUNCHES;
+export const ALL_KEYS = 2048 * LOOKS * 8 - 1 | PUNCHES;
 const UNPACKED = Array.from({ length: 2048 }, (_, k): CarInput => ({
   ...NO_INPUT,
   throttle: k & 1 ? 1 : 0, brake: k & 2 ? 1 : 0, steer: (k & 8 ? 1 : 0) - (k & 4 ? 1 : 0), drift: !!(k & 16), boost: !!(k & 32), reset: !!(k & 64), use: !!(k & 128), slot: k >> 8 & 3, enter: !!(k & 1024),
 }));
-export const unpackInput = (k: number): CarInput => (k > 2047 ? { ...UNPACKED[k & 2047], look: ((k >> 11 & LOOKS - 1) / LOOKS) * Math.PI * 2, punch: !!(k & PUNCHES) } : UNPACKED[k & 2047] ?? NO_INPUT);
+export const unpackInput = (k: number): CarInput => (k > 2047 ? { ...UNPACKED[k & 2047], look: ((k >> 11 & LOOKS - 1) / LOOKS) * Math.PI * 2, mark: k >> 19 & 7, punch: !!(k & PUNCHES) } : UNPACKED[k & 2047] ?? NO_INPUT);
 /** A held key carries on; asking to be put back on the road does not. */
 export const holdInput = (k: number) => k & ~64;
 
@@ -148,8 +156,12 @@ export class Encoder {
   /** The traffic as the guests have it. */
   private traffic?: { tick: number; cars: Moving[] };
 
-  /** Create this before the game's first tick, as the guests start from the same world. */
-  constructor({ kind, world }: Game) {
+  /**
+   * Give it the world as it was before the first tick, as the guests start from the same one. For someone who comes later,
+   * the first message holds all that has changed since, but for what only events tell: those are in `past`.
+   */
+  constructor({ kind, world }: Game, past: ExpressEvent[] = []) {
+    this.events = past;
     if (kind === 'express') this.traffic = { tick: world.tick, cars: world.traffic.map(({ x, z, heading, vx, vz, loose }) => ({ x, z, heading, vx, vz, loose })) };
   }
 

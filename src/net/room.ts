@@ -1,4 +1,5 @@
-import { MAX_PLAYERS, VERSION, type Bytes, type Profile, type Shared, type Start, type ToGuest, type ToHost } from './protocol.ts';
+import { Audience, type Board, type FromPhone, type Purse } from './audience.ts';
+import { MAX_PHONES, MAX_PLAYERS, MAX_SCREENS, VERSION, type Bytes, type Profile, type Shared, type Start, type ToGuest, type ToHost } from './protocol.ts';
 import type { Signal } from './voice.ts';
 
 /** An open connection to one other player, whatever carries it. Messages arrive in the order they were sent. */
@@ -29,6 +30,16 @@ export type Clean = (p: unknown) => Profile;
 
 interface Seat { id: number; link: Link<ToGuest, ToHost>; profile?: Profile; place: number; watch: ReturnType<typeof watch> }
 
+/** Someone who only watches: on a big screen, or on a phone of theirs, which `id` tells from others. */
+interface Watcher { link: Link<ToGuest, ToHost>; as: 'phone' | 'screen'; id: string; watch: ReturnType<typeof watch>; board: string; purse: string }
+
+const sayNo = (link: Link<ToGuest, ToHost>, reason: string, after: () => void) => {
+  link.send({ t: 'no', reason });
+  // Let the message get there first.
+  setTimeout(() => { link.close(); after(); }, 500);
+};
+const OLD = 'One of you has an older version of the game. Reload the page on both computers.';
+
 /** The room on the computer of whoever opened it. Players are the host, then guests in order of arrival. */
 export class HostRoom {
   readonly role = 'host';
@@ -42,6 +53,11 @@ export class HostRoom {
   private seats: Seat[] = [];
   /** The host is 0. */
   private nextId = 1;
+  readonly audience = new Audience();
+  private watchers: Watcher[] = [];
+  /** A big screen has come, with how to send to it. */
+  onScreen: (send: (m: ToGuest | Bytes) => void) => (() => void) | undefined = () => undefined;
+  private hide = new Map<Watcher, (() => void) | undefined>();
 
   constructor(readonly code: string, private me: Profile, private shared: Shared, private clean: Clean, private shut: () => void) {}
 
@@ -57,6 +73,7 @@ export class HostRoom {
       if (m instanceof Uint8Array) {
         if (seat.place >= 0) this.onInput(seat.place, m);
       } else if (m?.t === 'hello') this.greet(seat, m);
+      else if (m?.t === 'watch' && !seat.profile) this.admit(seat, m);
       else if (!seat.profile) return;
       else if (m?.t === 'me') { seat.profile = this.clean(m.me); this.changed(); }
       else if (m?.t === 'voice') this.pass(seat.id, m.to, m.signal);
@@ -72,16 +89,67 @@ export class HostRoom {
   }
 
   private greet(seat: Seat, m: { v: number; me: Profile }) {
-    const reason = m.v !== VERSION ? 'One of you has an older version of the game. Reload the page on both computers.'
+    const reason = m.v !== VERSION ? OLD
       : !seat.profile && this.guests.length >= MAX_PLAYERS - 1 ? `This room is full. It holds ${MAX_PLAYERS} players.` : '';
     if (reason) {
-      seat.link.send({ t: 'no', reason });
-      // Let the message get there first.
-      setTimeout(() => { seat.link.close(); this.drop(seat); }, 500);
+      sayNo(seat.link, reason, () => this.drop(seat));
       return;
     }
     seat.profile = this.clean(m.me);
     this.changed();
+  }
+
+  /** From here on, whoever is at the other end of `seat` is not a player but a watcher. */
+  private admit(seat: Seat, { v, as, id, name }: { v: number; as: unknown; id: unknown; name: unknown }) {
+    const { link } = seat, kind = as === 'screen' ? 'screen' : 'phone', key = String(id).slice(0, 40);
+    const twin = this.watchers.find((w) => w.as === 'phone' && kind === 'phone' && w.id === key);
+    // The same phone again, after it was locked or lost its connection.
+    if (twin) { this.dismiss(twin); twin.link.close(); }
+    const full = this.watchers.filter((w) => w.as === kind).length >= (kind === 'screen' ? MAX_SCREENS : MAX_PHONES);
+    if (v !== VERSION || full) return sayNo(link, v !== VERSION ? OLD : 'There is no more room in the audience.', () => this.drop(seat));
+    seat.watch.stop();
+    this.seats = this.seats.filter((s) => s !== seat);
+    const w: Watcher = { link, as: kind, id: key, board: '', purse: '', watch: watch(link as never, () => { this.dismiss(w); link.close(); }) };
+    this.watchers.push(w);
+    link.onClose = () => this.dismiss(w);
+    link.onMessage = (m) => {
+      w.watch.heard();
+      if (m instanceof Uint8Array || w.as === 'screen' || !m) return;
+      if (m.t === 'vote' || m.t === 'bet') { this.audience.receive(w.id, m); this.inform(w); }
+    };
+    if (kind === 'phone') this.audience.join(key, String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Someone');
+    else this.hide.set(w, this.onScreen((m) => link.send(m)));
+    this.inform(w);
+    this.onChange();
+  }
+
+  private dismiss(w: Watcher) {
+    if (!this.watchers.includes(w)) return;
+    w.watch.stop();
+    this.watchers = this.watchers.filter((o) => o !== w);
+    if (w.as === 'phone') this.audience.leave(w.id);
+    this.hide.get(w)?.();
+    this.hide.delete(w);
+    this.onChange();
+  }
+
+  /** How many big screens and phones are watching. */
+  get watching() { return { screens: this.watchers.filter((w) => w.as === 'screen').length, phones: this.watchers.filter((w) => w.as === 'phone').length }; }
+
+  /** The game that is about to start, for every big screen. */
+  present() {
+    for (const w of this.watchers) if (w.as === 'screen') { this.hide.get(w)?.(); this.hide.set(w, this.onScreen((m) => w.link.send(m))); }
+  }
+
+  /** Tell everyone who watches how things stand. Call about once a second, and when something has happened. */
+  inform(only?: Watcher) {
+    if (!this.watchers.length) return;
+    const board = this.audience.board({ players: this.state.players, map: this.shared.map }), json = JSON.stringify(board);
+    for (const w of only ? [only] : this.watchers) {
+      if (w.board !== json) { w.link.send(board); w.board = json; }
+      const purse = w.as === 'phone' ? this.audience.purse(w.id) : null, own = JSON.stringify(purse);
+      if (purse && own !== w.purse) { w.link.send(purse); w.purse = own; }
+    }
   }
 
   private drop(seat: Seat) {
@@ -101,6 +169,7 @@ export class HostRoom {
 
   private changed() {
     const state = this.state;
+    this.inform();
     this.guests.forEach((s, i) => s.link.send({ t: 'room', ...state, you: i + 1, playing: this.playing }));
     this.onChange();
   }
@@ -123,12 +192,16 @@ export class HostRoom {
     if (!this.playing) return;
     this.playing = false;
     for (const s of this.seats) s.place = -1;
+    this.audience.stop();
+    for (const w of this.watchers) if (w.as === 'screen') { this.hide.get(w)?.(); this.hide.set(w, undefined); w.link.send({ t: 'idle' }); }
     this.changed();
   }
 
   close() {
     for (const s of this.seats) { s.watch.stop(); s.link.onClose = () => {}; s.link.close(); }
+    for (const w of this.watchers) { w.watch.stop(); w.link.onClose = () => {}; w.link.close(); }
     this.seats = [];
+    this.watchers = [];
     this.shut();
   }
 }
@@ -173,6 +246,51 @@ export class GuestRoom {
     if (this.ended) return;
     this.close();
     this.onEnd(reason);
+  }
+
+  close() {
+    this.ended = true;
+    this.watch.stop();
+    this.link.onClose = () => {};
+    this.link.close();
+  }
+}
+
+/** The room for someone who only watches, on a phone or a big screen. */
+export class Spectator {
+  onBoard: (b: Board) => void = () => {};
+  onPurse: (p: Purse) => void = () => {};
+  onStart: (s: Start) => void = () => {};
+  onSnap: (s: Bytes) => void = () => {};
+  onIdle = () => {};
+  /** `refused` says that trying again is no use. */
+  onEnd: (reason: string, refused: boolean) => void = () => {};
+  private watch: ReturnType<typeof watch>;
+  private ended = false;
+
+  constructor(private link: Link<ToHost, ToGuest>, as: 'phone' | 'screen', id: string, name: string) {
+    const lost = () => this.end('The connection to the room was lost.', false);
+    this.watch = watch(link as never, lost);
+    link.onClose = lost;
+    link.onMessage = (m) => {
+      if (this.ended) return; // What was still on its way
+      this.watch.heard();
+      if (m instanceof Uint8Array) this.onSnap(m);
+      else if (m.t === 'board') this.onBoard(m);
+      else if (m.t === 'purse') this.onPurse(m);
+      else if (m.t === 'start') this.onStart(m);
+      else if (m.t === 'idle') this.onIdle();
+      else if (m.t === 'no') this.end(m.reason, true);
+    };
+    link.send({ t: 'watch', v: VERSION, as, id, name });
+  }
+
+  send(m: FromPhone) { if (!this.ended) this.link.send(m); }
+
+  private end(reason: string, refused: boolean) {
+    if (this.ended) return;
+    this.close();
+    this.onEnd(reason, refused);
   }
 
   close() {

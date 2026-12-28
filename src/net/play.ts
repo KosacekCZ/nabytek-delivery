@@ -27,14 +27,26 @@ export class HostPlay {
   private quiet: number[];
   /** Ticks since the game ended. */
   private ended = 0;
+  /** The world before the first tick, where everyone starts from. */
+  private first: Game;
+  private screens: { send: (snap: Bytes) => void; encoder: Encoder; packer: Packer }[] = [];
 
   constructor(readonly game: Game, readonly me: number, private broadcast: (snap: Bytes) => void) {
+    this.first = { ...game, world: structuredClone(game.world) } as Game;
     this.encoder = new Encoder(game);
     const n = game.world.drivers.length;
     this.queues = Array.from({ length: n }, () => []);
     this.last = Array(n).fill(0);
     this.acks = Array(n).fill(0);
     this.quiet = Array(n).fill(0);
+  }
+
+  /** Send the game to a big screen too, which may come at any time. Returns how to stop. */
+  show(send: (snap: Bytes) => void) {
+    const { world } = this.game, past = 'couriers' in world ? world.couriers.flatMap((c, car) => c.deliveries.map((delivery) => ({ type: 'deliver' as const, car, delivery, seconds: 0 }))) : [];
+    const screen = { send, encoder: new Encoder({ ...this.first, world: structuredClone(this.first.world) } as Game, past), packer: new Packer() };
+    this.screens.push(screen);
+    return () => { this.screens = this.screens.filter((s) => s !== screen); };
   }
 
   /** Inputs from the player in place `seat`. */
@@ -57,9 +69,12 @@ export class HostPlay {
     });
     step(this.game, inputs);
     this.encoder.note(world);
+    for (const s of this.screens) s.encoder.note(world);
     if (world.over) this.ended++;
     if (world.tick % (this.ended > 60 ? IDLE_EVERY : SNAP_EVERY) === 0) {
-      this.broadcast(this.packer.pack(this.encoder.encode(this.game, this.last.map(holdInput), [...this.acks])));
+      const inputs = this.last.map(holdInput);
+      this.broadcast(this.packer.pack(this.encoder.encode(this.game, inputs, [...this.acks])));
+      for (const s of this.screens) s.send(s.packer.pack(s.encoder.encode(this.game, inputs, [...this.acks])));
     }
   }
 
@@ -89,6 +104,7 @@ type Pose = { x: number; z: number; y?: number; heading: number };
 /**
  * A guest's side. Their own keys act at once: each message from the host rewinds the world to what really
  * happened, and the inputs the host had not seen yet are played again on top.
+ * A big screen has no keys, and -1 for `me`: it only carries on what the others do.
  */
 export class GuestPlay {
   /** What the screen should show for this and the previous tick, with corrections spread over a few frames. */
@@ -129,7 +145,7 @@ export class GuestPlay {
       const last = this.inbox.at(-1)!;
       this.inbox = [];
       this.others = last.i;
-      this.pending = this.pending.slice(Math.max(0, this.pending.length - (this.made - last.a[this.me])));
+      this.pending = this.me < 0 ? [] : this.pending.slice(Math.max(0, this.pending.length - (this.made - last.a[this.me])));
       // The same object throughout, as the display takes a new one for a new game.
       Object.assign(world, structuredClone(truth.world));
       for (const k of this.pending) this.predict(k);
@@ -142,7 +158,7 @@ export class GuestPlay {
       this.made++;
       this.predict(k);
     }
-    if (this.made - this.sent >= (world.over ? IDLE_EVERY : INPUT_EVERY)) {
+    if (this.me >= 0 && this.made - this.sent >= (world.over ? IDLE_EVERY : INPUT_EVERY)) {
       this.send(packKeys(this.sent + 1, this.pending.slice(this.sent - this.made)));
       this.sent = this.made;
     }

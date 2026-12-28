@@ -4,13 +4,14 @@ const KEYS: Record<string, string> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left',
   ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyR: 'reset', KeyE: 'use', KeyF: 'punch', Enter: 'enter', NumpadEnter: 'enter',
   // By place on the keyboard, so these are also + ě š on a Czech one and & é " on a French one.
+  KeyB: 'bounty',
   Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3', Numpad1: 'slot1', Numpad2: 'slot2', Numpad3: 'slot3',
 };
 /** Some keyboards on a screen or over a remote desktop say only what was typed. */
 const TYPED: Record<string, string> = { '1': 'slot1', '+': 'slot1', '&': 'slot1', '2': 'slot2', 'ě': 'slot2', 'ľ': 'slot2', '3': 'slot3', 'š': 'slot3', '"': 'slot3', Enter: 'enter' };
 const actionOf = (e: KeyboardEvent) => KEYS[e.code] ?? (e.code ? undefined : TYPED[e.key]);
 /** Act once for each press. */
-const PRESSED = ['use', 'enter', 'punch', 'slot1', 'slot2', 'slot3'];
+const PRESSED = ['use', 'enter', 'punch', 'bounty', 'slot1', 'slot2', 'slot3'];
 
 /** Keyboard and touch, merged into one CarInput. Touch accelerates by itself. */
 export class LocalInput {
@@ -25,6 +26,10 @@ export class LocalInput {
     this.on = on;
     this.grab();
   }
+  /** Whether the slot keys pick one of `rivals` to put money on, which B turns on and off. */
+  marking = false;
+  rivals: number[] = [];
+  private mark = 0;
   touch = matchMedia('(pointer: coarse)').matches;
   /** Where the camera looks while on foot, as a heading and an angle down. Null in the van. */
   look: { yaw: number; pitch: number } | null = null;
@@ -70,6 +75,7 @@ export class LocalInput {
       // A key still held from the race must not press the results button that just took focus.
       if (this.enabled || (e.repeat && this.held.has(action))) e.preventDefault();
       if (!this.enabled) return;
+      if (!e.repeat && this.pressed(action)) return;
       if (PRESSED.includes(action) && !e.repeat) this.tapped.add(action);
       this.held.add(action);
     });
@@ -79,6 +85,7 @@ export class LocalInput {
     const track = (e: PointerEvent) => {
       const pad = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-pad]');
       const name = pad?.dataset.pad ?? '';
+      if (this.touched.get(e.pointerId) !== name && this.pressed(name)) return;
       if (PRESSED.includes(name) && this.touched.get(e.pointerId) !== name) this.tapped.add(name);
       if (pad) this.touched.set(e.pointerId, pad.dataset.pad!);
       else this.touched.delete(e.pointerId);
@@ -95,6 +102,20 @@ export class LocalInput {
     }
   }
 
+  /** Keys of the list of rivals. Returns whether this was one, so that it does nothing else. */
+  private pressed(name: string) {
+    if (name === 'bounty') { this.marking = !this.marking && this.rivals.length > 0; return true; }
+    if (!this.marking || !name.startsWith('slot')) return false;
+    this.pick(Number(name.slice(4)));
+    return true;
+  }
+
+  /** Put money on the `n`th of `rivals`, from 1 on. */
+  pick(n: number) {
+    this.mark = (this.rivals[n - 1] ?? -1) + 1;
+    this.marking = false;
+  }
+
   private paint(pads: HTMLElement) {
     const on = new Set(this.touched.values());
     pads.querySelectorAll<HTMLElement>('[data-pad]').forEach((p) => p.classList.toggle('on', on.has(p.dataset.pad!)));
@@ -104,6 +125,8 @@ export class LocalInput {
     this.held.clear();
     this.touched.clear();
     this.tapped.clear();
+    this.marking = false;
+    this.mark = 0;
   }
 
   /** Take the mouse while someone walks, and give it back otherwise. */
@@ -126,7 +149,7 @@ export class LocalInput {
   }
 
   /** Call once a tick has acted on what `read` returned. */
-  taken() { this.tapped.clear(); }
+  taken() { this.tapped.clear(); this.mark = 0; }
 
   read(): CarInput {
     if (!this.enabled) return NO_INPUT;
@@ -137,7 +160,7 @@ export class LocalInput {
       throttle: on('up') || (this.touch && !brake) ? 1 : 0,
       brake: brake ? 1 : 0,
       steer: (keys('right') ? 1 : 0) - (keys('left') ? 1 : 0),
-      drift: on('drift'), boost: on('boost'), reset: on('reset'), use: on('use'), slot: [1, 2, 3].find((n) => on(`slot${n}`)) ?? 0, enter: on('enter'), punch: on('punch'), look: this.look?.yaw ?? 0,
+      drift: on('drift'), boost: on('boost'), reset: on('reset'), use: on('use'), slot: [1, 2, 3].find((n) => on(`slot${n}`)) ?? 0, enter: on('enter'), punch: on('punch'), mark: this.mark, look: this.look?.yaw ?? 0,
     };
   }
 }

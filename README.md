@@ -6,7 +6,7 @@ an open city, and Mayhem, the same with sabotage and police. Three.js, TypeScrip
     npm install
     npm run dev      # dev server
     npm test         # headless simulation tests
-    npm run build    # dist/index.html, a single self-contained file
+    npm run build    # dist/index.html and dist/audience.html, each self-contained
 
 ## Race rules
 
@@ -53,12 +53,19 @@ Ten minutes in the open city, always with four players: the computer drives for 
 - Every two minutes something happens to the city: a strike (trams and traffic stand still), a blackout (no lamps, map or arrow), a snowstorm, or a golden sofa that pays five times the
   fee and shows whoever has it on everyone's map. All four come, in a different order each time.
 - Everyone has a secret objective. It pays 4 000 to 10 000 Kč as soon as it is reached, and a new one follows, as many as one can manage. The results reveal them.
+- Bounties: B and then 1, 2 or 3 puts 2 000 Kč of your own on a rival's head, up to 20 000 Kč on each. Whoever destroys their vehicle, or throws them off an e-scooter, collects it.
+  The house adds 5 000 Kč on whoever leads, again 45 seconds after each time it was paid out. What nobody has collected by the end goes to the one it was on.
 - In the final minute fees double and the police are after everyone. The results have awards.
 
 It is Express with `world.mayhem` set. Rules, balance and police are in `src/sim/mayhem.ts`, vehicles in `vehicles.ts`, furniture in hand in `cargo.ts`, events in `cityEvents.ts`, punches in `fists.ts`, the tank and the helicopter in `arsenal.ts`,
-objectives and awards in `goals.ts`, the river in `overboard.ts` and the computer's players in `bots.ts`, the odds and strength of items under `mayhem` in
+objectives and awards in `goals.ts`, bounties in `bounty.ts`, the river in `overboard.ts` and the computer's players in `bots.ts`, the odds and strength of items under `mayhem` in
 `src/sim/items.ts`. Drawing: `src/render/mayhemView.ts` (police, signs), `ridesView.ts` (other vehicles), `goodsView.ts` (furniture on the ground) and `figure.ts` (drivers on foot). Where the cars of a crash are follows from the tick (`wreckAt`), so only their
 resting places are sent.
+
+## Best moments
+
+While a game runs, its best moments are kept: explosions, dips in the river, bounties, arrests, thefts. Up to four of them play behind the results, in slow motion where it
+matters. What counts and how much is in `momentOf` in `src/game/replay.ts`. They are filmed in each browser separately and never sent or saved.
 
 ## Items and street furniture
 
@@ -215,6 +222,17 @@ VITE_ICE_SERVERS_URL=https://<app>.metered.live/api/v1/turn/credentials?apiKey=<
 
 This key ends up in the page, which Metered allows. Its secret key must not. Without a relay, some players cannot join. A relayed
 game uses about 25 MB an hour for each guest, headers included. Metered counts it twice, on the way in and on the way out.
+
+### Audience and big screen
+
+Besides the 4 players a room takes up to 40 phones and 3 big screens. In the room, "Open big screen" opens a page for a projector, with a camera that goes where the action is, the standings and a QR
+code. Scanning it opens `audience.html`, a small page that shows no 3D. "Use this page as the big screen" does the same on a computer that has only the room's code.
+
+- Everyone on a phone starts with 5 000 Kč of play money, which has nothing to do with the garage, and bets it on who wins. The odds follow the standings, and bets close after three quarters of the game.
+  Money carries over between the games of one room, also after reloading the page.
+- In Mayhem the phones choose between three city events before each one. Without votes it is the one that would have come anyway.
+- Phones get a few hundred bytes of text about once a second. A big screen gets the same data as a guest does. Neither takes part in the voice chat.
+- Rules: `AUDIENCE` in `src/net/audience.ts`. Pages: `src/game/bigScreen.ts`, `src/game/director.ts` (the camera), `src/audience/`. `npm run build` writes `dist/index.html` and `dist/audience.html`; publish both, side by side.
 
 - `src/net/peer.ts` makes the connections, `src/net/room.ts` keeps the list of players.
 - `src/net/play.ts` runs a shared game. The host's browser runs the real simulation and sends its state 20 times a

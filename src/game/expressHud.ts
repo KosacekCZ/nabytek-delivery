@@ -9,7 +9,8 @@ import { BLACKOUT, CITY_EVENTS, golden, isOn } from '../sim/cityEvents.ts';
 import { awards, GOALS } from '../sim/goals.ts';
 import { KNOCKED, MAYHEM, watched, whereabouts, WRECKED, type Mayhem } from '../sim/mayhem.ts';
 import { boarding, hullOf, inTram, RIDE } from '../sim/vehicles.ts';
-import { destination, earned, offersFor, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
+import { priceOn } from '../sim/bounty.ts';
+import { destination, earned, offersFor, ranking, RATINGS, type ExpressEvent, type ExpressWorld, type Stunt } from '../sim/express.ts';
 import { TARGET_COLOR, TIER_COLORS } from '../render/expressView.ts';
 import { $, el, formatMoney, hex, MAP_SCALE, ordinal, pop, text } from './hud.ts';
 import type { Shift } from './records.ts';
@@ -85,7 +86,8 @@ export class ExpressHud {
   /** Call after each tick, to show what happened in it. */
   react(world: ExpressWorld) {
     for (const e of world.events) {
-      if (e.type === 'city') { this.message(world, CITY_EVENTS[e.kind].name, CITY_EVENTS[e.kind].text, 'city'); continue; }
+      if (e.type === 'city') { this.message(world, CITY_EVENTS[e.kind].name, `${e.voted ? 'The audience wanted it. ' : ''}${CITY_EVENTS[e.kind].text}`, 'city'); continue; }
+      if (e.type === 'stake' || e.type === 'claim') { this.price(world, e); continue; }
       if (e.type === 'finale') { this.message(world, 'Final minute!', 'Double fees, and the police are after everyone.', 'police'); continue; }
       if (e.car !== this.me) {
         if (e.type === 'found') this.message(world, `${world.drivers[e.car].name} has found a ${NAMES[e.ride]}`, 'It was hidden in the city all along. Take cover.', 'police');
@@ -129,6 +131,17 @@ export class ExpressHud {
       }
     }
     if (world.tick >= this.messageEnds) $('message').hidden = true;
+  }
+
+  /** Nobody is told who put the money there. */
+  private price(world: ExpressWorld, e: Extract<ExpressEvent, { type: 'stake' | 'claim' }>) {
+    const { name } = world.drivers[e.on], pays = formatMoney(e.value);
+    if (e.type === 'stake') {
+      if (e.on === this.me) this.message(world, 'Someone put a price on your head', `${formatMoney(priceOn(world as ExpressWorld & { mayhem: Mayhem }, this.me))} for whoever destroys your vehicle.`, 'police');
+      else this.feed(e.car === this.me ? `Bounty on ${name}` : `Someone put a bounty on ${name}`, e.car === this.me ? `−${pays}` : `+${pays}`);
+    } else if (e.car === e.on) this.feed(e.on === this.me ? 'You survived your bounty' : `${name} survived the bounty`, `+${pays}`);
+    else if (e.car === this.me) this.message(world, `+${pays}`, `Bounty on ${name} collected`, 'won');
+    else this.feed(`${world.drivers[e.car].name} collected the bounty on ${e.on === this.me ? 'you' : name}`, `+${pays}`);
   }
 
   private name = (who: number) => this.customers[who].name;
@@ -281,13 +294,19 @@ export class ExpressHud {
   }
 
   private drawCrew(world: ExpressWorld) {
-    const order = ranking(world), out = (i: number) => !!world.mayhem?.players[i].arrested, key = order.map((i) => `${i}:${earned(world.couriers[i])}${out(i)}`).join();
+    const order = ranking(world), out = (i: number) => !!world.mayhem?.players[i].arrested;
+    const price = (i: number) => (world.mayhem ? priceOn(world as ExpressWorld & { mayhem: Mayhem }, i) : 0), key = order.map((i) => `${i}:${earned(world.couriers[i])}${out(i)}${price(i)}`).join();
     if (key === this.standings) return;
     this.standings = key;
     $('crew').replaceChildren(...order.map((i) => {
       const li = el('li', `${i === this.me ? 'me' : ''}${out(i) ? ' out' : ''}`.trim());
       li.style.setProperty('--car', hex(world.drivers[i].color));
       li.append(el('span', '', world.drivers[i].name), el('b', '', formatMoney(earned(world.couriers[i]))));
+      if (price(i)) {
+        const tag = el('i', 'price', `+${Math.round(price(i) / 1000)}k`);
+        tag.title = `Bounty ${formatMoney(price(i))}`;
+        li.insertBefore(tag, li.lastChild);
+      }
       return li;
     }));
   }
@@ -383,7 +402,7 @@ export class ExpressHud {
     const mine = world.couriers[this.me], total = earned(mine), { deliveries } = mine, together = world.drivers.length > 1, express = deliveries.filter((d) => d.rating === 0).length;
     $('verdict').textContent = together ? rank === 0 ? 'You win!' : `You came ${ordinal(rank)}` : TITLES.find(([from]) => total >= from)![1];
     $('earned').textContent = `${formatMoney(total)} earned, ${deliveries.length} delivered, ${express} of them express`;
-    $('best').textContent = [rank === 0 && !together ? 'Best shift here so far.' : '', mine.tips ? `${formatMoney(mine.tips)} came from tips.` : '', mine.sabotage ? `${formatMoney(mine.sabotage)} came from sabotage.` : ''].filter(Boolean).join(' ');
+    $('best').textContent = [rank === 0 && !together ? 'Best shift here so far.' : '', mine.tips ? `${formatMoney(mine.tips)} came from tips.` : '', mine.sabotage ? `${formatMoney(mine.sabotage)} came from sabotage.` : '', mine.bounty ? `Bounties ${mine.bounty > 0 ? 'brought' : 'cost'} ${formatMoney(Math.abs(mine.bounty))}.` : ''].filter(Boolean).join(' ');
     this.honours(world);
     $('table').replaceChildren(...top.map((s, i) => {
       const li = el('li', i === rank ? 'me' : '');

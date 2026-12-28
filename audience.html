@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nábytek delivery: audience</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c111d">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+</head>
+<body>
+<header><h1>Nábytek delivery</h1><p id="purse" hidden></p></header>
+<main>
+  <form id="enter" hidden>
+    <h2>Watch, bet and vote</h2>
+    <label>Your name <input id="name" maxlength="16" autocomplete="nickname" required></label>
+    <label id="coderow">Room code <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" required></label>
+    <button>Join the audience</button>
+  </form>
+  <p id="status" role="status"></p>
+  <div id="show" hidden>
+    <p id="stage"></p>
+    <section id="vote" hidden><h2>What comes next?</h2><p id="votetime"></p><div id="options"></div></section>
+    <section id="won" hidden></section>
+    <section id="bets"><h2 id="bettitle"></h2><div id="chips" role="radiogroup" aria-label="How much to bet"></div><ol id="players"></ol><ul id="mine"></ul></section>
+    <section id="rich"></section>
+  </div>
+</main>
+<script type="module" src="/src/audience/main.ts"></script>
+</body>
+</html>

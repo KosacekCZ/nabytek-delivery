@@ -3,7 +3,8 @@ import { CARGO } from './cargo.ts';
 import { golden } from './cityEvents.ts';
 import { City, STREET, type P, type Spot } from './city.ts';
 import { hash } from './delivery.ts';
-import { driveCourier, EXPRESS, headFor, within, type ExpressWorld } from './express.ts';
+import { BOUNTY, leader } from './bounty.ts';
+import { driveCourier, earned, EXPRESS, headFor, within, type ExpressWorld } from './express.ts';
 import { NITRO, touch } from './items.ts';
 import { MAYHEM, type Mayhem, type Runner } from './mayhem.ts';
 import { PUNCH } from './fists.ts';
@@ -14,6 +15,18 @@ type World = ExpressWorld & { mayhem: Mayhem };
 
 /** What the computer's players do in Mayhem. They decide afresh in every tick, so nothing has to be remembered. */
 export function bot(world: World, id: number, city: City, people: P[]): CarInput {
+  const mark = wager(world, id);
+  return mark ? { ...act(world, id, city, people), mark } : act(world, id, city, people);
+}
+
+/** Whoever is well off puts money on the leader's head now and then. */
+function wager(world: World, id: number) {
+  if ((world.tick + id * 977) % 1800 || hash(world.settings.seed + id, world.tick, 106) > 0.35) return 0;
+  const first = leader(world);
+  return first >= 0 && first !== id && earned(world.couriers[id]) > BOUNTY.stake * 3 ? first + 1 : 0;
+}
+
+function act(world: World, id: number, city: City, people: P[]): CarInput {
   const p = world.mayhem.players[id];
   if (p.arrested) return jailed(world, id);
   if (p.with >= 0) return { ...NO_INPUT, enter: tap(world) };

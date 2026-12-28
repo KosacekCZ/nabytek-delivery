@@ -8,6 +8,7 @@ import { refreshOffers, type ExpressCar, type ExpressWorld, type Order } from '.
 import { cityField } from './field.ts';
 import { BANANA, BARRICADE, BLAST, BOMB, BURNT, CROWD, CRASH, DOZER, GEYSER, lay, OIL, touch } from './items.ts';
 import { advance, GOAL, TALLY } from './goals.ts';
+import { claim } from './bounty.ts';
 import { knockDown, MAYHEM, sabotage, whereabouts, WRECKED, type Mayhem, type Runner } from './mayhem.ts';
 import { goesOver, sink, stepSinking } from './overboard.ts';
 import { sendAway } from './traffic.ts';
@@ -318,6 +319,7 @@ export function damage(world: World, id: number, points: number, by: number, cit
 
 /** Off the e-scooter, which stays there, with what was on it. */
 function throwOff(world: World, id: number, city: City, by: number) {
+  if (by >= 0) claim(world, by, id);
   const { players } = world.mayhem, p = players[id], c = world.cars[id], beside = passenger(world.mayhem, id), { ride, paint, hull } = p;
   park(world, { ride, paint, hull, order: null, car: { ...c, load: [] } });
   p.hands = vacate(world, id);
@@ -331,6 +333,7 @@ function throwOff(world: World, id: number, city: City, by: number) {
 export function wreckedBy(world: World, by: number, victim: number) {
   const who = world.mayhem.players[by];
   if (!who) return;
+  claim(world, by, victim);
   who.tally[TALLY.wrecks]++;
   advance(world, by, GOAL.wreck, victim);
   advance(world, by, GOAL.wrecks);
