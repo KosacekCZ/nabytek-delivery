@@ -6,12 +6,13 @@ import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
 import { Posters } from './posters.ts';
 import { buildIslands } from './roundabout.ts';
 import type { Theme } from './themes.ts';
+import { hangWires, layRails } from './trams.ts';
 import { buildBridge, buildRiver, riverBed } from './water.ts';
 import { asRoad } from './weather.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 /** Heights of the flat layers above the terrain, lowest first. */
-const LAYER = { block: 0, pavement: 0.03, cobble: 0.045, road: 0.06, paint: 0.08 };
+const LAYER = { block: 0, pavement: 0.03, cobble: 0.045, road: 0.06, paint: 0.08, rail: 0.09 };
 /** Distance of the house fronts from the centre of an ordinary street, and from the edge of any. */
 const FRONT = STREET.wall + 0.8, GAP = 0.8;
 /** Houses on an avenue stand behind a row of trees. */
@@ -48,6 +49,7 @@ export function buildOpenCity(scene: THREE.Scene, city: City, theme: Theme) {
   plantTrees(site, [...trees, ...avenue]);
   city.obstacles.forEach((o) => { if (o.kind === 'fountain') buildFountain(site, o.x, o.z); });
   buildSolids(site, city);
+  if (city.tram) hangWires(scene, city);
   site.posters.build(scene, theme);
   return animate;
 }
@@ -87,7 +89,7 @@ function paveStreets({ scene, theme }: Site, city: City) {
   const [base, light, dark] = theme.ground.map((c) => new THREE.Color(c)), white = new THREE.Color(0xf4f2ea), park = new THREE.Color(theme.park);
   const asphalt = new THREE.Color(theme.road), worn = asphalt.clone().multiplyScalar(0.93), kerb = new THREE.Color(0xe3dfd6);
   const rail = new THREE.Color(0x3c4046), track = asphalt.clone().lerp(new THREE.Color(0xb7a98f), 0.35), stones = [0xc9b796, 0xbfad8d].map((c) => new THREE.Color(c));
-  const layers = { block: new Quads(), pavement: new Quads(), cobble: new Quads(), road: new Quads(), paint: new Quads() };
+  const layers = { block: new Quads(), pavement: new Quads(), cobble: new Quads(), road: new Quads(), paint: new Quads(), rail: new Quads() };
   type Layer = keyof typeof layers;
   const lift = (layer: Layer, x: number, z: number) => new THREE.Vector3(x, city.height(x, z) + LAYER[layer], z);
 
@@ -123,9 +125,13 @@ function paveStreets({ scene, theme }: Site, city: City) {
       // Tram track, and a line between it and the cars
       strip('paint', i, t0, length - t1, ...pair(2.75, 2.95), () => white);
     }
-    if (kind === 'avenue') {
+    const tram = city.tram?.streets.has(i);
+    if (tram) {
+      // The line itself is laid below. Cars keep off it.
+      if (kind === 'street') for (const d of [-1.6, 1.5]) strip('paint', i, t0, length - t1, d, d + 0.1, () => white);
+    } else if (kind === 'avenue') {
       strip('road', i, t0 - 4, length - t1 + 4, -2.6, 2.6, () => track);
-      for (const d of [-1.95, -0.75, 0.65, 1.85]) strip('paint', i, t0 - 4, length - t1 + 4, d, d + 0.12, () => rail);
+      for (const d of [-1.95, -0.75, 0.65, 1.85]) strip('rail', i, t0 - 4, length - t1 + 4, d, d + 0.12, () => rail);
     } else if (kind === 'street') for (let s = t0 + 5; s < length - t1 - 6; s += 8) strip('paint', i, s, s + 3.6, -0.11, 0.11, () => white);
     if (kind === 'lane') return;
     // Zebra crossings at both ends
@@ -143,6 +149,8 @@ function paveStreets({ scene, theme }: Site, city: City) {
     if (met.every((s) => s.kind === 'lane')) disc('cobble', x, z, met[0].road, stones[0]);
     else disc('road', x, z, Math.max(...met.filter((s) => s.kind !== 'lane').map((s) => s.road)), asphalt);
   });
+
+  if (city.tram) layRails(city, layers.rail, layers.paint, track, { rail: LAYER.rail, bed: LAYER.road + 0.01 });
 
   for (const { kind, quad } of city.open) {
     const n = 36, at = (u: number, v: number) => {

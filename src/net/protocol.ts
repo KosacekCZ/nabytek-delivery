@@ -11,7 +11,7 @@ import type { Weather } from '../sim/weather.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 10;
+export const VERSION = 11;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
@@ -80,6 +80,8 @@ export interface Snap {
   struck?: ExpressWorld['struck'];
   /** What traffic does other than going straight on: the car, then its changes. */
   traffic?: number[];
+  /** Place and speed of each tram. */
+  trams?: number[];
 }
 
 /** Units per metre, radian, and so on. Finer than anyone can see. Values not listed are whole numbers or sent as they are. */
@@ -94,6 +96,9 @@ const THING_KEYS: (keyof Thing)[] = ['id', 'kind', 'by', 'x', 'z', 'heading', 'v
 /** Units for the traffic, and how far it may stray from a straight line before the guests are told: metres, radians, m/s. */
 const TRAFFIC_SCALE = [50, 50, 200, 20, 20], TRAFFIC_FIELDS = 7;
 const NEAR = { range: 140, place: 0.05, turn: 0.02, speed: 0.5 }, FAR = { place: 0.4, turn: 0.15, speed: 2 };
+
+/** Units per metre for the place and speed of a tram. */
+const TRAM_SCALE = 100;
 
 type Moving = Pick<TrafficCar, 'x' | 'z' | 'heading' | 'vx' | 'vz' | 'loose'>;
 /** What a guest assumes about the traffic between news. */
@@ -171,6 +176,7 @@ export class Encoder {
     snap.clock = world.clock;
     snap.issued = world.issued;
     snap.traffic = this.strayed(world);
+    if (world.trams.length) snap.trams = world.trams.flatMap((t) => [t.s, t.v].map((v) => Math.round(v * TRAM_SCALE)));
     return snap;
   }
 
@@ -222,6 +228,7 @@ export function apply({ kind, world }: Game, s: Snap) {
   if (s.issued !== undefined) world.issued = s.issued;
   Object.assign(world.smashed, s.smashed);
   Object.assign(world.struck, s.struck);
+  s.trams?.forEach((v, i) => { world.trams[i >> 1][i % 2 ? 'v' : 's'] = v / TRAM_SCALE; });
   coast(world.traffic, ticks);
   const v = s.traffic ?? [];
   for (let n = 0, i = 0; n < v.length; n += TRAFFIC_FIELDS) changeTo(world.traffic[i += v[n]], v.slice(n + 1, n + TRAFFIC_FIELDS));

@@ -2,6 +2,7 @@ import { angleDiff } from './car.ts';
 import { hash } from './delivery.ts';
 import { LAYOUTS, type Layout, type OpenKind, type StreetKind } from './layouts.ts';
 import type { MapDef } from './maps.ts';
+import { TramLine } from './trams.ts';
 
 export interface P { x: number; z: number }
 /** Half widths of the carriageway and of everything between the house fronts, and how far from the middle traffic drives. */
@@ -58,6 +59,7 @@ export class City {
   /** The street where a shift starts. */
   readonly start: number;
   readonly layout: Layout;
+  readonly tram?: TramLine;
   /** Shortest street distance and first node on the way, for every pair of nodes. */
   private far: number[][] = [];
   private via: number[][] = [];
@@ -70,6 +72,8 @@ export class City {
     this.layout = LAYOUTS[map.id];
     this.start = this.layStreets();
     this.findRoutes();
+    const ids = Object.keys(this.layout.nodes), stops = this.layout.tram?.split(' ').map((n) => ids.indexOf(n));
+    if (stops) this.tram = new TramLine(this, stops);
     this.furnish(seed);
   }
 
@@ -136,7 +140,7 @@ export class City {
         const along = this.part(i, share), zone = this.at(i, along, side * road), door = this.at(i, along, side * (wall - 1.4));
         this.spots.push({ ...zone, street: i, along, door: { ...door, heading: Math.atan2(zone.x - door.x, zone.z - door.z) } });
       }
-      if (kind !== 'lane' && room > 60 && hash(seed, i, 5) < 0.27) {
+      if (kind !== 'lane' && room > 60 && !this.tram?.streets.has(i) && hash(seed, i, 5) < (this.tram ? 0.4 : 0.27)) {
         const along = this.part(i, 0.5);
         this.ramps.push({ ...this.at(i, along, 0), heading: this.heading(i, along) + (hash(seed, i, 6) < 0.5 ? Math.PI : 0) });
       }

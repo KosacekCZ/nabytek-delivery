@@ -18,6 +18,8 @@ export interface Layout {
   open: [kind: OpenKind, corners: string][];
   /** The street where a shift starts. */
   start: string;
+  /** Junctions along a closed tram line, in driving order. Not lanes or roundabouts. */
+  tram?: string;
   river?: River;
   /** Added to the height of the ground. */
   relief?(x: number, z: number): number;
@@ -46,6 +48,8 @@ export const LAYOUTS: Record<string, Layout> = {
     ],
     open: [['plaza', 'S1 S2 S3 S4'], ['park', 'T1 T2 L6 L5'], ['park', 'H3 L2 L1 H4']],
     start: 'E2 N2',
+    // Along both embankments and over two bridges
+    tram: 'W N3 N2 E2 L2 L3 L4 L5 L6 E5 E6 E7 M1 V1 V2 M2 N4',
     river: new River([[-130, 620], [-120, 420], [-121, 260], [-130, 110], [-98, -20], [-20, -130], [95, -178], [230, -196], [340, -245], [480, -300], [680, -330]], 26, 12),
     relief: (x, z) => 13 * hill(x + 330, z + 40, 170),
   },

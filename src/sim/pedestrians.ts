@@ -71,10 +71,11 @@ export function walkerAt(city: City, w: Walker, tick: number, ahead = 0): P {
 
 export const isDown = (struck: Struck, i: number, tick: number) => !!struck[i] && tick - struck[i].tick < PEDESTRIANS.back;
 
-/** Everyone who is on the road just now. Traffic stops for them. */
-export function crossing(city: City, seed: number, struck: Struck, tick: number): P[] {
+/** Everyone who is on the road at a tick, or only on some `streets`. Traffic stops for them. */
+export function crossing(city: City, seed: number, struck: Struck, tick: number, streets?: Set<number>): P[] {
   const out: P[] = [];
   walkers(city, seed).forEach((w, i) => {
+    if (streets && !streets.has(w.street)) return;
     const { along, d } = round(w, tick);
     if (Math.abs(d) < city.streets[w.street].road && !isDown(struck, i, tick)) out.push(city.at(w.street, along, d));
   });

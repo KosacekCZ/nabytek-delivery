@@ -93,6 +93,8 @@ Other players see your items: their ids travel once, with your name and vehicle.
   `src/render/itemsView.ts`. How the computer uses them: `itemNow` in `src/sim/ai.ts`.
 - Express rules and balance: `EXPRESS` in `src/sim/express.ts`. Street plans: `src/sim/layouts.ts`, as named
   junctions and the streets between them, with roundabouts, open blocks and the river. `src/sim/city.ts` turns a plan into streets, ramps, stops and routes. Traffic: `src/sim/traffic.ts`. Drawing: `src/render/openCity.ts` (static) and `expressView.ts` (moving).
+- Trams (Express, Praha): the line is `tram` in the city's street plan, a closed loop of junctions. Kinds, speeds and rules are in `src/sim/trams.ts`,
+  the models in `src/render/tramModels.ts`, rails and wires in `src/render/trams.ts`. No ramps are placed on tram streets.
 - Ad posters: pictures in `src/render/posters/`, listed in `src/render/posters.ts`. Those on houses are placed by `houseBuilder` in
   `city.ts`, the billboards along race tracks by `buildTrackside` in `environment.ts`.
 - Race maps: street corners, roundabouts and cobbles in `src/sim/maps.ts`, colours by day and night in `src/render/themes.ts`, buildings and landmarks in `src/render/city.ts`,
@@ -103,9 +105,10 @@ Each race or shift has a 50% chance of being at night (`startRace` in `src/main.
 
 ## Cities
 
-- Praha: a river with bridges, winding embankments and cobbled lanes round the Old Town square.
+- Praha: a river with bridges, winding embankments and cobbled lanes round the Old Town square. Three trams circle through it in Express: a 15T, a K2 and a 14T.
+  They cannot be moved, ring at vans in their way, and wait for whatever is on the track. Other traffic keeps junctions clear for them.
 - Brno: ring roads round a cathedral on a hill.
-- Ostrava: long straight avenues with trams, one of them diagonal, a crescent and works yards.
+- Ostrava: long straight avenues with tram tracks, one of them diagonal, a crescent and works yards.
 
 They are inspired by the real cities, not maps of them.
 

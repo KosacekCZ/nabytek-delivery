@@ -156,6 +156,11 @@ export class Sound {
     this.sweep(620 * pitch, 210 * pitch, 0.42, 0.24, 'sawtooth');
   }
 
+  /** Two strokes on the bell of a tram. */
+  bell() {
+    for (const delay of [0, 0.22]) [1320, 2093, 2794].forEach((f, i) => this.tone(f, 0.45, 0.2 / (i + 1), 'triangle', delay));
+  }
+
   splash() {
     this.sweep(240, 900, 0.5, 0.35);
     this.clang();

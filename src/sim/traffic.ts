@@ -78,9 +78,13 @@ export function createTraffic(city: City, seed: number, clear: number): TrafficC
   });
 }
 
-export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number; z: number }[], seed: number, weather: Weather = 'clear') {
+/** Junctions with a car on them. */
+export const junctionsInUse = (cars: TrafficCar[], city: City) => new Set(cars.filter((c) => c.turning).map((c) => endNode(city, c.street, c.reverse)));
+
+/** Nobody drives onto the junctions in `closed`. */
+export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number; z: number }[], seed: number, weather: Weather = 'clear', closed = new Set<number>()) {
   const feel = WEATHER[weather];
-  const busy = new Set(cars.filter((c) => c.turning).map((c) => endNode(city, c.street, c.reverse)));
+  const busy = new Set([...closed, ...junctionsInUse(cars, city)]);
   const room = (self: TrafficCar, street: number, reverse: boolean, from: number) => {
     let gap = Infinity;
     for (const o of cars) if (o !== self && !o.turning && o.street === street && o.reverse === reverse && o.s > from) gap = Math.min(gap, o.s - from);

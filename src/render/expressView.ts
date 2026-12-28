@@ -9,6 +9,7 @@ import { furniture, furnitureMaterial } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
 import { headlightGlow } from './headlights.ts';
 import { PedestriansView } from './pedestrians.ts';
+import { TramView } from './trams.ts';
 
 /** Short, medium and long orders, on the road and on the map. */
 export const TIER_COLORS = [0xf2622e, 0x2f8cff, 0xa04be0];
@@ -103,6 +104,7 @@ class Marker {
 export class ExpressView {
   private traffic: THREE.InstancedMesh[];
   private props: THREE.InstancedMesh[];
+  private trams: TramView;
   /** Lights that go with each traffic model at night. They share its matrices. */
   private lights: THREE.InstancedMesh[][] = [];
   private offers: Marker[] = [];
@@ -135,6 +137,7 @@ export class ExpressView {
     });
     this.props = PROP_MODELS.map((make) => instances(make(), city.props.length, new THREE.MeshLambertMaterial({ vertexColors: true })));
     this.pedestrians = new PedestriansView(scene, city);
+    this.trams = new TramView(scene, city, night);
   }
 
   /** Start a shift. `looks` are the customers, in the order that orders number them. */
@@ -165,6 +168,7 @@ export class ExpressView {
     this.placeTraffic(before, world.traffic, alpha);
     this.placeProps(world, alpha);
     this.pedestrians.update(world, alpha, time, van);
+    this.trams.update(world.trams, alpha);
   }
 
   private placeTraffic(before: TrafficCar[], now: TrafficCar[], alpha: number) {

@@ -7,7 +7,8 @@ import { BARRICADE, createItems, STONE, stepItems, type ItemEvent, type ItemStat
 import { hash, kindAt } from './delivery.ts';
 import { bounce } from './bounce.ts';
 import { crossing, hitPedestrians, type PedestrianEvent, type Struck } from './pedestrians.ts';
-import { createTraffic, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
+import { createTraffic, junctionsInUse, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
+import { claimed, createTrams, hitTrams, rollTrams, stepTrams, TRAM, type Tram } from './trams.ts';
 import { WEATHER, type Weather } from './weather.ts';
 import type { Driver } from './world.ts';
 
@@ -72,6 +73,8 @@ export type ExpressEvent = { car: number } & (
   | { type: 'knock' }
   | { type: 'land'; seconds: number }
   | { type: 'smash' }
+  /** A tram rings at whoever is in its way. */
+  | { type: 'bell' }
 ) | ItemEvent | PedestrianEvent;
 
 export interface ExpressCar extends CarState {
@@ -106,6 +109,8 @@ export interface ExpressWorld {
   cars: ExpressCar[];
   couriers: Courier[];
   traffic: TrafficCar[];
+  /** One of each of TRAM_KINDS, or none in a city without a line. */
+  trams: Tram[];
   offers: Offer[];
   /** Ticks left on the clock. */
   clock: number;
@@ -131,7 +136,7 @@ export function createExpress(city: City, drivers: Driver[], clock: number, seed
       return { ...spawnState(p.x, p.z, city.heading(start, along)), y: city.ground(p.x, p.z), vy: 0, air: 0 };
     }),
     couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
-    traffic: createTraffic(city, seed, start),
+    traffic: createTraffic(city, seed, start), trams: createTrams(city),
     offers: [], clock: (clock ? clock * 60 : EXPRESS.startTime) * TICK_RATE,
     smashed: {}, struck: {}, issued: 0, items: createItems(cityField(city)), over: false, events: [],
   };
@@ -193,8 +198,16 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
   // Traffic queues at whatever stands in the road, and at people crossing it.
   const blocks = world.items.things.filter((t) => t.kind === STONE || t.kind === BARRICADE && t.hp > 0);
   const known = moveTraffic === stepTraffic, walking = known ? crossing(city, world.settings.seed, world.struck, world.tick) : [];
-  moveTraffic(world.traffic, city, [...world.cars, ...blocks, ...walking], world.settings.seed, world.settings.weather);
+  const { trams } = world, line = city.tram, rung: number[] = [];
+  moveTraffic(world.traffic, city, [...world.cars, ...blocks, ...walking], world.settings.seed, world.settings.weather, line && claimed(trams, line));
+  if (line && known) {
+    // Cars in their lanes are clear of the track, but not those that have been knocked out of them.
+    rung.push(...stepTrams(trams, line, world.cars, [...blocks, ...world.traffic.filter((t) => t.loose), ...walking], junctionsInUse(world.traffic, city), world.tick,
+      (tick) => crossing(city, world.settings.seed, world.struck, tick, line.streets)));
+    for (const t of world.traffic) if (hitTrams(t, trams, line) > 1) t.loose = 100;
+  } else if (line) rollTrams(trams, line);
   if (world.raceTick <= 0) return;
+  for (const car of rung) world.events.push({ car, type: 'bell' });
 
   world.couriers.forEach((me, id) => {
     const car = world.cars[id];
@@ -298,6 +311,8 @@ function drive(world: ExpressWorld, id: number, input: CarInput, city: City) {
   } else rideGround(world, id, ground);
 
   if (car.y - city.height(car.x, car.z) < 1.2) hit = Math.max(hit, hitTraffic(world, id));
+  // A van in the air slides off the roof rather than jump to the ground.
+  if (city.tram && car.y - city.height(car.x, car.z) < TRAM.height) hit = Math.max(hit, hitTrams(car, world.trams, city.tram, car.air ? 0.3 : undefined));
   if (world.over) return;
   if (hit > EXPRESS.knockSpeed) knock(world, id);
   smashProps(world, id, city);
