@@ -1,3 +1,5 @@
+import { dropBottles, fly } from './arsenal.ts';
+import { deliver } from './cargo.ts';
 import { angleDiff, clamp, collideCars, forwardSpeed, NO_INPUT, spawnState, stepCar, type CarInput, type CarState } from './car.ts';
 import { CATALOG } from './catalog.ts';
 import { City, STREET, type Spot } from './city.ts';
@@ -12,7 +14,7 @@ import { driveIn, goesOver } from './overboard.ts';
 import { crossing, hitPedestrians, type PedestrianEvent, type Struck } from './pedestrians.ts';
 import { createTraffic, junctionsInUse, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
 import { claimed, createTrams, hitTrams, rollTrams, stepTrams, TRAM, type Tram } from './trams.ts';
-import { damage, driven, inTram, rammed, RIDE, specOf, stepParked, trapDamage, tramDriver, VEHICLES } from './vehicles.ts';
+import { damage, driven, inTram, isHeavy, rammed, RIDE, specOf, stepParked, trapDamage, tramDriver, VEHICLES, shares } from './vehicles.ts';
 import { WEATHER, type Weather } from './weather.ts';
 import type { Driver } from './world.ts';
 
@@ -254,9 +256,14 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
     // Whoever has left the game rolls to a stop, and so does a van that was left.
     const stop = world.over || (world.mayhem ? !inputs[id] : world.drivers[id].kind === 'ai');
     if (me.handling > 0) hold(world, id, city);
+    else if (p?.ride === RIDE.heli) {
+      fly(car, stop ? NO_INPUT : inputs[id] ?? NO_INPUT, city);
+      serve(world, id, city);
+    }
     else drive(world, id, stop ? { ...NO_INPUT, brake: forwardSpeed(car) > 1 ? 0.6 : 0 } : inputs[id] ?? NO_INPUT, city);
   });
   hitVans(world, city);
+  if (world.mayhem) dropBottles(world, city);
   if (world.mayhem) stepParked(mayhem, city);
   stepItems(world, inputs, cityField(city), known ? world.traffic : []);
   hitPedestrians(world, city, known ? world.traffic : [], world.items.things, world.mayhem?.players.flatMap((p, id) => (inTram(p) ? [{ c: { ...p, y: city.ground(p.x, p.z) } as unknown as ExpressCar, id }] : [])));
@@ -299,9 +306,8 @@ function hitVans(world: ExpressWorld, city: City) {
     if (Math.abs(a.y - b.y) > 1.2) continue;
     const before = [a.impact, b.impact];
     a.impact = b.impact = 0;
-    // A bulldozer hardly notices.
-    const [heavyA, heavyB] = [i, j].map((k) => rides?.[k].ride === RIDE.dozer);
-    collideCars(a, b, heavyA ? 0.1 : heavyB ? 1.6 : 1, heavyB ? 0.1 : heavyA ? 1.6 : 1);
+    if (rides) collideCars(a, b, ...shares(rides[i].ride, rides[j].ride));
+    else collideCars(a, b);
     const hit = a.impact;
     [a.impact, b.impact] = [Math.max(before[0], hit), Math.max(before[1], hit)];
     if (hit > EXPRESS.knockSpeed && !world.over) { knock(world, i); knock(world, j); }
@@ -321,6 +327,13 @@ function hold(world: ExpressWorld, id: number, city: City) {
   Object.assign(car, { vx: 0, vz: 0, slip: 0, drifting: false, boosting: false, impact: 0 });
   if (--me.handling > 0) return;
   const { order } = me;
+  if (order && world.mayhem) {
+    // From an e-scooter it goes straight in at the door.
+    world.mayhem.players[id].hands = order;
+    me.order = null;
+    car.load = [];
+    return deliver(world as MayhemWorld, id, city);
+  }
   if (order) {
     const share = order.left / order.limit, rating = RATINGS.findIndex((r) => share >= r.left);
     const delivery = { who: order.who, load: order.load, rating, fee: Math.round((order.fee * order.condition * RATINGS[rating].bonus) / 10) * 10 };
@@ -383,7 +396,7 @@ export function moveVan(world: ExpressWorld, car: ExpressCar, input: CarInput, s
 }
 
 function drive(world: ExpressWorld, id: number, input: CarInput, city: City) {
-  const car = world.cars[id], me = world.couriers[id];
+  const car = world.cars[id];
   const moved = moveVan(world, car, input, world.mayhem ? specOf(world, id) : CAR_SPECS[world.drivers[id].model], city, !!world.mayhem?.live), { landed } = moved;
   if (moved.over) return driveIn(world as MayhemWorld, id, city, moved.over);
   let { hit } = moved;
@@ -403,14 +416,20 @@ function drive(world: ExpressWorld, id: number, input: CarInput, city: City) {
   }
   if (world.over) return;
   const { from, each } = VEHICLES.crash;
-  if (world.mayhem && hit > from) damage(world as MayhemWorld, id, (hit - from) * each, -1, city);
+  if (world.mayhem?.players[id].ride === RIDE.scooter) { if (hit > VEHICLES.tumble) damage(world as MayhemWorld, id, hit, -1, city); }
+  else if (world.mayhem && hit > from) damage(world as MayhemWorld, id, (hit - from) * each, -1, city);
   if (hit > EXPRESS.knockSpeed) knock(world, id);
   smashProps(world, id, city);
   stunts(world, id);
+  serve(world, id, city);
+}
 
-  if (car.air || Math.abs(forwardSpeed(car)) > EXPRESS.stopSpeed || !inVan(world.mayhem, id)) return;
-  // In Mayhem someone has to carry it to the door.
-  if (me.order ? !world.mayhem && within(car, city.spots[me.order.to]) : offerAt(world, id, city) >= 0) me.handling = Math.round(EXPRESS.handling * TICK_RATE);
+/** Start loading or unloading for whoever stops in the right place. */
+function serve(world: ExpressWorld, id: number, city: City) {
+  const car = world.cars[id], me = world.couriers[id];
+  if (world.over || car.air || Math.abs(forwardSpeed(car)) > EXPRESS.stopSpeed || !inVan(world.mayhem, id)) return;
+  // In Mayhem someone has to carry it to the door, unless they come by e-scooter.
+  if (me.order ? (!world.mayhem || world.mayhem.players[id].ride === RIDE.scooter) && within(car, city.spots[me.order.to]) : offerAt(world, id, city) >= 0) me.handling = Math.round(EXPRESS.handling * TICK_RATE);
 }
 
 /** Returns the seconds spent in the air if this is where that ends, or 0. */
@@ -452,7 +471,8 @@ function hitTraffic(world: ExpressWorld, id: number) {
     const before = car.impact;
     car.impact = 0;
     // Vans shove cars aside without losing much of their own speed.
-    collideCars(car, t, 0.5, 1.5);
+    if (world.mayhem && isHeavy(world.mayhem.players[id].ride)) collideCars(car, t, 0.05, 2.2);
+    else collideCars(car, t, 0.5, 1.5, world.mayhem?.players[id].ride === RIDE.scooter);
     const hard = car.impact;
     car.impact = Math.max(before, hard);
     if (hard > 1) {

@@ -40,7 +40,7 @@ const rear = new THREE.Vector3(), across = new THREE.Vector3();
 export interface Before { cars: CarState[]; traffic: TrafficCar[]; mayhem?: Mayhem | null }
 
 /** The vehicle that a player drives, as the camera sees it. */
-interface Seat { root: THREE.Object3D; height: number; body: CarState; van?: CarModel; tram?: boolean }
+interface Seat { root: THREE.Object3D; height: number; body: CarState; van?: CarModel; /** How far behind it the camera stays, if not as usual. */ near?: number }
 
 /** Draws a World or an ExpressWorld. Reads simulation state and never writes to it. */
 export class View {
@@ -302,7 +302,7 @@ export class View {
     if (!seats || mode === 'orbit') this.models[focus].driver.root.visible = mode === 'chase';
     const mayhem = 'mayhem' in world ? world.mayhem : null, eye = mayhem ? watched(world as ExpressWorld, focus) : focus, onFoot = !!mayhem?.players[eye].out;
     if (mayhem) {
-      this.mayhem!.update(before.mayhem, world as ExpressWorld & { mayhem: Mayhem }, alpha, this.time, dt);
+      this.mayhem!.update(before.mayhem, world as ExpressWorld & { mayhem: Mayhem }, alpha, this.time, dt, seats!);
       this.splashes(world as ExpressWorld & { mayhem: Mayhem }, dt);
     }
     const seat = seats?.[eye], target = onFoot ? this.mayhem!.places[eye] : seat?.root.position ?? this.models[eye].root.position;
@@ -317,9 +317,10 @@ export class View {
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
     else if (onFoot && eye === focus && look) this.follow(target, look, whereabouts(world as ExpressWorld, eye), dt);
     else if (onFoot) this.chase({ ...world.cars[eye], ...whereabouts(world as ExpressWorld, eye), hop: 0, turbo: 0, boosting: false }, target, dt, 1.5, 5.2);
-    else if (seat) this.chase(seat.body, target, dt, seat.height, seat.tram ? 15 : undefined);
+    else if (seat) this.chase(seat.body, target, dt, seat.height, seat.near);
     else this.chase(world.cars[eye], target, dt, this.models[eye].height);
 
+    if (mayhem) this.mayhem!.label(world as ExpressWorld & { mayhem: Mayhem }, seats!, eye, this.camera, mode === 'chase');
     this.models.forEach((m, i) => {
       m.tag.sprite.visible = mode === 'chase' && !mayhem && (!this.express || i !== eye);
       m.tag.fit(this.camera);
@@ -393,9 +394,15 @@ export class View {
         other!.carry(car.load);
         this.placeCar(other!, key, from, car, alpha, dt);
       }
-      const { x, y, z } = (van ?? other!).root.position, worn = 1 - hull / VEHICLES.smoking;
+      const root = (van ?? other!).root, on = key[0] === 'd' && !players[Number(key.slice(1))].out;
+      if (ride === RIDE.heli) {
+        other!.turn(dt, on);
+        // Nose down to go forward, and into the turn
+        if ((car as ExpressCar).air) root.rotation.set(forwardSpeed(car) * 0.011, root.rotation.y, car.steer * 0.22, 'YXZ');
+      }
+      const { x, y, z } = root.position, worn = 1 - hull / VEHICLES.smoking;
       if (hull > 0 && hull < hullOf(ride) && worn > 0 && Math.random() < dt * (6 + worn * 26)) this.smoke.emit(x + Math.sin(car.heading) * 1.6, y + 1.2, z + Math.cos(car.heading) * 1.6, worn > 0.5 ? this.soot : this.smokeColor, 0.3 + worn * 0.35, 1.2);
-      return { root: (van ?? other!).root, height: (van ?? other!).height, body: car, van };
+      return { root: (van ?? other!).root, height: (van ?? other!).height, body: car, van, other, near: ride === RIDE.heli ? 12 : ride === RIDE.tank ? 9.5 : undefined };
     };
     // Everyone sits in their own van again, unless they are found elsewhere below.
     models.forEach((m) => { m.driver.root.visible = false; });
@@ -404,11 +411,16 @@ export class View {
         const t = world.trams[p.ride - RIDE.tram], at = (this.level as City).tram!.pose(t.s - 4 - t.v * (1 - alpha) / 60);
         this.cab.position.set(at.x, this.level.height(at.x, at.z), at.z);
         this.cab.rotation.set(0, at.heading, 0);
-        seats[i] = { root: this.cab, height: 3.4, body: { ...world.cars[i], x: at.x, z: at.z, heading: at.heading, vx: p.vx, vz: p.vz, slip: 0, impact: 0, hop: 0, turbo: 0, boosting: false }, tram: true };
+        seats[i] = { root: this.cab, height: 3.4, body: { ...world.cars[i], x: at.x, z: at.z, heading: at.heading, vx: p.vx, vz: p.vz, slip: 0, impact: 0, hop: 0, turbo: 0, boosting: false }, near: 15 };
         return;
       }
       if (p.ride < 0) return;
       const seat = seats[i] = put(`d${i}`, p.ride, p.paint, p.hull, before.cars[i], world.cars[i]), beside = passenger(world.mayhem, i);
+      if (!p.out && !p.arrested) seat.other?.board(models[i].driver);
+      if (p.ride === RIDE.tank && world.tick - p.fired < 7) {
+        const { x, y, z } = seat.root.position, h = world.cars[i].heading;
+        for (let k = 0; k < 3; k++) this.smoke.emit(x + Math.sin(h) * (4.2 + k * 0.6), y + 1.75, z + Math.cos(h) * (4.2 + k * 0.6), k ? this.smokeColor : this.fire, 0.8, 0.5);
+      }
       seat.van?.board(p.out || p.arrested ? undefined : models[i].driver, beside >= 0 ? models[beside].driver : undefined);
     });
     for (const v of parked) put(`p${v.id}`, v.ride, v.paint, v.hull, before.mayhem?.parked.find((o) => o.id === v.id)?.car, v.car);
@@ -451,7 +463,8 @@ export class View {
     // A spin on a banana peel is for show: once round, slowing down, while the van slides on.
     const unspun = Math.max(0, b.spin ? b.spin + 1 - alpha : 0) / ITEM.spin;
     m.root.rotation.set(-nose, heading + unspun * unspun * Math.PI * 2, Math.atan2(left - right, 1.8), 'YXZ');
-    if (dt === 0) return;
+    // An e-scooter leaves no tracks worth mentioning, and a helicopter none.
+    if (dt === 0 || 'ride' in m && ((m as { ride?: number }).ride === RIDE.scooter || (m as { ride?: number }).ride === RIDE.heli)) return;
 
     const v = forwardSpeed(b), accel = (v - (this.lastSpeed[key] ?? 0)) / dt;
     this.lastSpeed[key] = v;

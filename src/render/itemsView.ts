@@ -317,7 +317,7 @@ export class ItemsView {
       if (Math.random() < dt * 14 * burn) emit(t.x + (Math.random() - 0.5) * 1.4, y + 2, t.z + (Math.random() - 0.5) * 1.4, 3, PUFF.soot);
     } else if (t.kind === SUV || t.kind === WRECK) this.crashed(t, tick, alpha, dt, emit);
     else if (t.kind === CROWD) return; // drawn with the pedestrians
-    else if (t.kind !== BARRICADE) this.put(t.kind === OIL ? 'puddle' : ITEMS[t.kind].id, this.rest(t.x, t.z, t.heading, t.kind === OIL ? 0.1 : 0.03));
+    else if (t.kind !== BARRICADE) this.put(t.kind === OIL ? 'puddle' : ITEMS[t.kind].id, this.rest(t.x, t.z, t.heading, (t.kind === OIL ? 0.1 : 0.03) + (t.kind === BOMB ? t.y : 0)));
     else if (t.hp > 0) this.put('barricade', this.rest(t.x, t.z, t.heading, 0.03));
     else this.debris(t, (tick - (t.until - ITEM.barricade.debris) + alpha) * DT);
   }

@@ -4,8 +4,8 @@ import { jobOf, worth } from '../src/sim/cargo.ts';
 import { City } from '../src/sim/city.ts';
 import { BLACKOUT, eventAt, FINALE, GOLDEN, golden, STORM, STRIKE } from '../src/sim/cityEvents.ts';
 import { TICK_RATE } from '../src/sim/config.ts';
-import { createExpress, earned, offersFor, stepExpress, type ExpressEvent, type Order } from '../src/sim/express.ts';
-import { awards, GOAL, GOAL_PAY, TALLY } from '../src/sim/goals.ts';
+import { createExpress, offersFor, stepExpress, type ExpressEvent, type Order } from '../src/sim/express.ts';
+import { advance, awards, GOAL, GOALS, nextGoal, TALLY } from '../src/sim/goals.ts';
 import { BANANA, BOMB, BURNT } from '../src/sim/items.ts';
 import { MAPS } from '../src/sim/maps.ts';
 import { MAYHEM, PACES, watched } from '../src/sim/mayhem.ts';
@@ -183,6 +183,17 @@ describe('the city', () => {
     expect(m.players.every((p) => p.wanted)).toBe(true);
   });
 
+  it('has objectives that never come twice, nor ones about a river where there is none', () => {
+    for (const seed of [1, 2, 3]) {
+      const won: number[] = [];
+      for (let n = 0; n < 12; n++) won.push(nextGoal(4, seed, 1, won, false).goal);
+      expect(new Set(won).size).toBe(12);
+      expect(won.some((g) => GOALS[g].river)).toBe(false);
+      expect(new Set([0, 1, 2, 3].map((id) => nextGoal(4, seed, id, [], true).goal)).size).toBe(4);
+    }
+    expect(Object.values(GOAL).sort((a, b) => a - b)).toEqual(GOALS.map((_, i) => i));
+  });
+
   it('pays for a secret objective, and has awards', () => {
     const { w, m, step } = game(), p = m.players[0];
     expect(m.players[0].goal).not.toBe(m.players[1].goal);
@@ -191,12 +202,14 @@ describe('the city', () => {
     p.tally[TALLY.wrecks] = 1;
     expect(awards(m).map((a) => [a.title, a.id])).toEqual([['Demolition expert', 0], ['Butterfingers', 1]]);
     wreckedBy(w as never, 0, 1);
-    expect(p.done).toBe(1);
-    const before = earned(w.couriers[0]);
-    w.clock = 1;
-    step(2);
-    expect(w.over).toBe(true);
-    expect(earned(w.couriers[0])).toBe(before + GOAL_PAY);
-    expect(earned(w.couriers[1])).toBe(0);
+    // It pays, and the next one is something else.
+    expect(w.couriers[0].bonus).toBe(GOALS[GOAL.wreck].pay);
+    expect([p.won, p.done]).toEqual([[GOAL.wreck], 0]);
+    expect(p.goal).not.toBe(GOAL.wreck);
+    Object.assign(p, { goal: GOAL.deliver, done: GOALS[GOAL.deliver].need - 1 });
+    advance(w as never, 0, GOAL.deliver);
+    expect(p.won).toEqual([GOAL.wreck, GOAL.deliver]);
+    step(1);
+    expect(w.couriers[1].bonus).toBe(0);
   });
 });

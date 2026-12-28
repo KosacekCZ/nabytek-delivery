@@ -29,6 +29,7 @@ import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
 import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
 import { BANANA, BANG, BOMB, BURNT, NITRO, OIL, SUV, type ItemEvent } from './sim/items.ts';
 import { MAPS } from './sim/maps.ts';
+import { RIDE } from './sim/vehicles.ts';
 import { inVan, MAYHEM, PACES, whereabouts, watched } from './sim/mayhem.ts';
 import { Track } from './sim/track.ts';
 import { weatherFor, type Weather } from './sim/weather.ts';
@@ -176,6 +177,7 @@ function newShift({ shared, drivers, seed, night, weather }: Start) {
   const mayhem = shared.game === 'mayhem' ? PACES[Math.max(0, DIFFICULTIES.findIndex((d) => d.id === shared.difficulty))] : undefined;
   shift = createExpress(city, drivers, mayhem === undefined ? shared.clock : MAYHEM.minutes, seed, weather, mayhem);
   crashed.clear();
+  shots.length = 0;
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
   view.load(city, night, weather);
@@ -259,6 +261,8 @@ function hearItem(e: ItemEvent) {
 /** Crashes that have been heard. */
 /** Crashes and explosions that have been heard, by thing. */
 const crashed = new Set<string>();
+/** The last shot heard from each player's tank. */
+const shots: number[] = [];
 function tickShift(s: ExpressWorld, control: CarInput) {
   prev = snapshot();
   const wasOver = s.over, before = s.clock;
@@ -283,6 +287,8 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'arrest') sound.arrest();
     else if (e.type === 'hijack' || e.type === 'along' || e.type === 'wheel') sound.door();
     else if (e.type === 'grab') sound.grab();
+    else if (e.type === 'punch') sound.swing(e.hit);
+    else if (e.type === 'found') sound.fanfare(true);
     else if (e.type === 'steal') sound.sabotage();
     else if (e.type === 'drop') sound.tumble();
     else if (e.type === 'splash') sound.plunge();
@@ -297,6 +303,17 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     // The siren of the nearest police car
     const at = whereabouts(s, watched(s, me)), near = Math.min(...s.mayhem.police.filter((p) => p.target >= 0).map(({ car: c }) => Math.hypot(c.x - at.x, c.z - at.z)));
     if (near < 150) sound.siren(s.tick % 52 === 0, 1 - near / 150);
+  }
+  if (s.mayhem && mode === 'race') {
+    // A rotor, and the gun of a tank, are heard from far off.
+    const at = whereabouts(s, watched(s, me));
+    s.mayhem.players.forEach((p, i) => {
+      const near = 1 - Math.hypot(s.cars[i].x - at.x, s.cars[i].z - at.z) / 170;
+      if (near <= 0) return;
+      if (p.ride === RIDE.heli && !p.out && s.tick % 6 === 0) sound.chop(near);
+      if (p.ride === RIDE.tank && p.fired !== shots[i] && s.tick - p.fired < 20) sound.cannon(near);
+      shots[i] = p.fired;
+    });
   }
   if (s.mayhem && mode === 'race') for (const t of s.items.things) {
     const late = s.tick - t.born, noise = t.kind === SUV ? late < BANG ? 'screech' : 'crash' : t.kind === BURNT || t.kind === BOMB && t.hp <= 0 ? 'explosion' : undefined, age = t.kind === SUV ? late : BANG + late;
@@ -403,6 +420,9 @@ function showHud() {
   if (mode === 'results') hud.results(world, me, best, record);
 }
 
+/** Without the sound of an engine, or with one of their own. */
+const QUIET = [RIDE.scooter, RIDE.heli];
+
 function frame(elapsed: number, draw = true) {
   // Nobody can stop the clock for the others.
   const live = mode === 'race' || mode === 'results' || (mode === 'paused' && together());
@@ -424,7 +444,7 @@ function frame(elapsed: number, draw = true) {
   // Whoever sits beside a driver hears the same engine.
   const wheel = self && self.with >= 0 ? self.with : me;
   if (shift) sound.weather = shift.settings.weather;
-  sound.update(shown.cars[wheel], control.throttle, live && document.visibilityState === 'visible', inVan(shift?.mayhem ?? null, wheel));
+  sound.update(shown.cars[wheel], control.throttle, live && document.visibilityState === 'visible', inVan(shift?.mayhem ?? null, wheel) && !QUIET.includes(shift?.mayhem?.players[wheel].ride ?? 0));
   view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase', input.look);
   if (shift && mode !== 'menu') expressHud.point(shown as ExpressWorld, view.yaw, elapsed);
 }

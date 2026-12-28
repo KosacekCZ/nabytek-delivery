@@ -177,7 +177,7 @@ export function stepItems(world: ItemWorld, inputs: (CarInput | undefined)[], fi
     if (t.kind === STONE) moveStone(t, field, stoneRadius(!!mayhem));
     // Whoever walks in a crowd is hit like any other pedestrian.
     if (t.kind === SUV || t.kind === WRECK || t.kind === BURNT) { meetWreck(world, t, cars, heights, traffic, emit); continue; }
-    if (t.kind === CROWD || (t.kind === BARRICADE || t.kind === CONE || t.kind === BOMB) && t.hp <= 0) continue;
+    if (t.kind === CROWD || t.kind === BOMB && t.y > 0 || (t.kind === BARRICADE || t.kind === CONE || t.kind === BOMB) && t.hp <= 0) continue;
     cars.forEach((c, id) => {
       if (id === t.by && world.tick - t.born < ITEM.grace) return;
       if ((c.x - t.x) ** 2 + (c.z - t.z) ** 2 > 36 || Math.abs(heights[id] - t.y) > CLEARS) return;

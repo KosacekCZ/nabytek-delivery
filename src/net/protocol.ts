@@ -14,7 +14,7 @@ import type { Signal } from './voice.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 14;
+export const VERSION = 15;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
@@ -44,18 +44,20 @@ export type Game = { kind: 'race'; world: World; level: Track } | { kind: 'expre
 
 /** Directions that a player on foot can look in, as sent. */
 const LOOKS = 256;
+/** The bit after those. */
+const PUNCHES = 1 << 22;
 /** One tick of keys as a small number. Steering is always full left, straight or full right. */
 export const packInput = (i: CarInput) =>
   (i.throttle > 0 ? 1 : 0) | (i.brake > 0 ? 2 : 0) | (i.steer < 0 ? 4 : 0) | (i.steer > 0 ? 8 : 0) | (i.drift ? 16 : 0) | (i.boost ? 32 : 0) | (i.reset ? 64 : 0) | (i.use ? 128 : 0) | (i.slot & 3) << 8 | (i.enter ? 1024 : 0)
-  | (Math.round((i.look / (Math.PI * 2)) * LOOKS) & LOOKS - 1) << 11;
+  | (Math.round((i.look / (Math.PI * 2)) * LOOKS) & LOOKS - 1) << 11 | (i.punch ? PUNCHES : 0);
 /** Keys that act once for each press, which must not get lost. */
-export const PRESSES = 128 | 3 << 8 | 1024;
-export const ALL_KEYS = 2048 * LOOKS - 1;
+export const PRESSES = 128 | 3 << 8 | 1024 | PUNCHES;
+export const ALL_KEYS = 2048 * LOOKS - 1 | PUNCHES;
 const UNPACKED = Array.from({ length: 2048 }, (_, k): CarInput => ({
   ...NO_INPUT,
   throttle: k & 1 ? 1 : 0, brake: k & 2 ? 1 : 0, steer: (k & 8 ? 1 : 0) - (k & 4 ? 1 : 0), drift: !!(k & 16), boost: !!(k & 32), reset: !!(k & 64), use: !!(k & 128), slot: k >> 8 & 3, enter: !!(k & 1024),
 }));
-export const unpackInput = (k: number): CarInput => (k > 2047 ? { ...UNPACKED[k & 2047], look: ((k >> 11 & LOOKS - 1) / LOOKS) * Math.PI * 2 } : UNPACKED[k & 2047] ?? NO_INPUT);
+export const unpackInput = (k: number): CarInput => (k > 2047 ? { ...UNPACKED[k & 2047], look: ((k >> 11 & LOOKS - 1) / LOOKS) * Math.PI * 2, punch: !!(k & PUNCHES) } : UNPACKED[k & 2047] ?? NO_INPUT);
 /** A held key carries on; asking to be put back on the road does not. */
 export const holdInput = (k: number) => k & ~64;
 

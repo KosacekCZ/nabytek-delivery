@@ -1,3 +1,4 @@
+import { blowUp, fire, isSecret, type ArsenalEvent } from './arsenal.ts';
 import { bot } from './bots.ts';
 import { angleDiff, collideCars, forwardSpeed, NO_INPUT, spawnState, type Body, type CarInput } from './car.ts';
 import type { City, P, Spot } from './city.ts';
@@ -7,17 +8,18 @@ import type { CityEvent, CityNews } from './cityEvents.ts';
 import { hash } from './delivery.ts';
 import { headFor, knock, moveVan, putOnRoad, refreshOffers, within, type ExpressCar, type ExpressWorld, type Order } from './express.ts';
 import { cityField } from './field.ts';
-import { achieved, advance, GOAL, GOAL_PAY, secretGoals, TALLY } from './goals.ts';
+import { punch, type PunchEvent } from './fists.ts';
+import { advance, GOAL, nextGoal, TALLY } from './goals.ts';
 import {
   BANANA, BARRICADE, BLAST, BOMB, BURNT, CONE, CRASH, CROWD, DOZER, GEYSER, GRAVEL, ITEM, itemAt, lay, layCrash, layRoadworks, NITRO, OIL, ROADWORKS, shopper, STONE, stoneRadius,
   SUV, touch, touchBoard, WRECK, wreckAt,
-  explode, type ItemWorld, type Taker,
+  type ItemWorld, type Taker,
 } from './items.ts';
 import { rollIn, swim } from './overboard.ts';
 import { PEDESTRIANS } from './pedestrians.ts';
 import { keepInside } from './traffic.ts';
 import { hitTrams } from './trams.ts';
-import { abandon, board, damage, driveTram, handOver, heal, hullOf, inTram, leaveTram, parkDozers, RIDE, rideAlong, VEHICLES, type Parked, type VehicleEvent } from './vehicles.ts';
+import { abandon, board, damage, driveTram, handOver, heal, hullOf, inTram, leaveTram, parkSpares, RIDE, rideAlong, VEHICLES, type Parked, type VehicleEvent } from './vehicles.ts';
 
 /** Rules and balance of the Mayhem mode, which is Express with sabotage. Times are in ticks unless noted, distances in metres, speeds in m/s. */
 export const MAYHEM = {
@@ -88,11 +90,13 @@ export interface Runner extends Body {
   wet: number; y: number; vy: number;
   /** Tick of the last damage, and who last did any, when. */
   hurt: number; foe: number; foeAt: number;
+  /** Tick of the last punch, and of the last shot from a tank or a helicopter. */
+  punch: number; fired: number;
   /** What they carry, and how far it leans to one side: 1 is too far. */
   hands: Order | null;
   lean: number; swing: number;
-  /** Their secret objective in GOALS, whom it is about, and how far they are. */
-  goal: number; prey: number; done: number;
+  /** Their secret objective in GOALS, whom it is about, how far they are, and those they have reached before. */
+  goal: number; prey: number; done: number; won: number[];
   /** Counted for the awards, in the order of TALLY. */
   tally: number[];
 }
@@ -115,8 +119,8 @@ export type MayhemEvent = { car: number } & (
   | { type: 'escape' } | { type: 'arrest' }
   /** Let go in front of the hospital. */
   | { type: 'release' }
-  /** Reached their secret objective. */
-  | { type: 'goal' }
+  /** Reached a secret objective. */
+  | { type: 'goal'; goal: number; pay: number }
   | { type: 'leave' } | { type: 'enter' }
   /** Knocked down while on foot. */
   | { type: 'hurt' }
@@ -124,22 +128,22 @@ export type MayhemEvent = { car: number } & (
   | { type: 'ruined'; who: number }
   /** `car` is the player whose trap it was. */
   | { type: 'sabotage'; victim: number; item: number; value: number; ruin: boolean }
-) | VehicleEvent | CargoEvent | CityNews;
+) | VehicleEvent | CargoEvent | CityNews | PunchEvent | ArsenalEvent;
 
 type MayhemWorld = ExpressWorld & { mayhem: Mayhem };
 
 export function createMayhem(world: ExpressWorld, pace: number, city: City, taken: number[]): MayhemWorld {
-  const { players, slots, police } = MAYHEM, goals = secretGoals(world.cars.length, world.settings.seed);
+  const { players, slots, police } = MAYHEM;
   world.mayhem = {
     pace, parked: [], sinking: [], goods: [], made: 0, event: { kind: -1, until: 0, calm: world.settings.weather }, finale: false, live: true,
     players: world.cars.map((c, id) => ({
       x: c.x, z: c.z, heading: c.heading, vx: 0, vz: 0, impact: 0, slots: Array(slots).fill(-1), keys: 0, out: 0, down: 0, rush: 0,
       strikes: 0, wanted: 0, caught: 0, hidden: 0, arrested: 0, watch: -1, supply: MAYHEM.supply / 2, spared: 0,
-      ride: id, paint: 0, hull: hullOf(id), with: -1, wet: 0, y: 0, vy: 0, hurt: -999, foe: -1, foeAt: -999, hands: null, lean: 0, swing: 0, ...goals[id], tally: Object.values(TALLY).map(() => 0),
+      ride: id, paint: 0, hull: hullOf(id), with: -1, wet: 0, y: 0, vy: 0, hurt: -999, foe: -1, foeAt: -999, punch: -999, fired: -999, hands: null, lean: 0, swing: 0, ...nextGoal(world.cars.length, world.settings.seed, id, [], !!city.tram, world.drivers[id].kind === 'ai'), won: [], tally: Object.values(TALLY).map(() => 0),
     })),
     police: Array.from({ length: players * police.each }, () => ({ target: -1, car: { ...spawnState(0, 0, 0), y: 0, vy: 0, air: 0 } })),
   };
-  parkDozers(world as MayhemWorld, city, taken);
+  parkSpares(world as MayhemWorld, city, taken);
   return world as MayhemWorld;
 }
 
@@ -168,6 +172,8 @@ export function sabotage(world: MayhemWorld, by: number, id: number, item: numbe
   world.couriers[by].sabotage += value;
   world.mayhem.players[by].tally[TALLY.traps]++;
   advance(world, by, GOAL.trap, id);
+  if (item === KNOCKED) advance(world, by, GOAL.disarm);
+  else advance(world, by, GOAL.traps);
   if (ruined) advance(world, by, GOAL.ruin, id);
   world.events.push({ type: 'sabotage', car: by, victim: id, item, value, ruin: ruined });
 }
@@ -211,12 +217,14 @@ export function actMayhem(world: MayhemWorld, inputs: (CarInput | undefined)[], 
   const { players } = world.mayhem;
   return players.map((p, id) => {
     const raw = world.over ? NO_INPUT : world.drivers[id].kind === 'ai' ? bot(world, id, city, people) : inputs[id] ?? NO_INPUT;
-    const keys = (raw.slot || (raw.use ? 4 : 0)) | (raw.enter ? 8 : 0), pressed = (keys & 7) !== (p.keys & 7) ? keys & 7 : 0, enter = keys & 8 && !(p.keys & 8);
+    const keys = (raw.slot || (raw.use ? 4 : 0)) | (raw.enter ? 8 : 0) | (raw.punch ? 64 : 0), pressed = (keys & 7) !== (p.keys & 7) ? keys & 7 : 0, enter = keys & 8 && !(p.keys & 8), swung = keys & 64 && !(p.keys & 64);
     // Steering switches to another player when there is no van to steer.
     const turn = Math.sign(raw.steer), turned = turn && !(p.keys & (turn > 0 ? 16 : 32)) ? turn : 0;
     p.keys = keys | (turn > 0 ? 16 : turn < 0 ? 32 : 0);
-    // On foot, that key is for the hands.
+    if (swung) punch(world, id, city);
+    // On foot, that key is for the hands, and in a tank for the gun.
     if (pressed === 4 && p.out) useHands(world, id, city);
+    else if (pressed === 4 && isSecret(p.ride) && !p.arrested && p.with < 0) fire(world, id, city);
     else if (pressed) useSlot(world, id, pressed === 4 ? p.slots.findIndex((s) => s >= 0) : pressed - 1, city);
     if (p.arrested) {
       if (p.watch < 0 || world.mayhem.players[p.watch].arrested || turned) p.watch = another(world.mayhem, p.watch < 0 ? id : p.watch, turned || 1);
@@ -239,7 +247,7 @@ export function actMayhem(world: MayhemWorld, inputs: (CarInput | undefined)[], 
 /** Out on the passenger's side. */
 function hopOff(world: MayhemWorld, id: number, city: City) {
   const p = world.mayhem.players[id];
-  if (Math.hypot(p.vx, p.vz) > MAYHEM.foot.leave) return;
+  if (Math.hypot(p.vx, p.vz) > MAYHEM.foot.leave || world.cars[p.with].air) return;
   Object.assign(p, { with: -1, out: 1, down: 0, x: p.x - Math.cos(p.heading) * 1.6, z: p.z + Math.sin(p.heading) * 1.6, vx: 0, vz: 0 });
   confine(p, city);
   world.events.push({ type: 'leave', car: id });
@@ -328,7 +336,7 @@ function confine(p: Runner, city: City) {
 }
 
 /** `by` is whoever did it. They are paid if something was dropped. */
-function knockDown(world: MayhemWorld, id: number, vx: number, vz: number, city: City, by = -1) {
+export function knockDown(world: MayhemWorld, id: number, vx: number, vz: number, city: City, by = -1) {
   const p = world.mayhem.players[id];
   if (p.down) return;
   Object.assign(p, { down: MAYHEM.foot.down, vx, vz, rush: 0 });
@@ -362,6 +370,7 @@ function walk(world: MayhemWorld, id: number, input: CarInput, city: City) {
   confine(p, city);
   if (p.down) return;
 
+  if (p.hands && world.tick % TICK_RATE === 0 && Math.hypot(p.vx, p.vz) > 2) advance(world, id, GOAL.carry);
   sway(world, id, angleDiff(p.heading, faced), city);
   const push = (c: Body, nx: number, nz: number, deep: number, by = -1) => {
     p.x += nx * deep;
@@ -390,7 +399,7 @@ function walk(world: MayhemWorld, id: number, input: CarInput, city: City) {
       knockDown(world, id, p.vx * 1.2, p.vz * 1.2, city);
     };
     // The blast comes to them later in the tick.
-    if (t.kind === BOMB) { if (t.hp > 0 && d < 0.8) explode(world, t, cityField(city), (e) => { if (e.car < world.cars.length) world.events.push(e); }); continue; }
+    if (t.kind === BOMB) { if (t.hp > 0 && d < 0.8) blowUp(world, t, city); continue; }
     if (t.kind === BARRICADE) {
       const hit = t.hp > 0 && touchBoard(t, p, foot.radius, 0);
       if (hit) { p.x -= hit.nx * hit.deep; p.z -= hit.nz * hit.deep; }
@@ -419,7 +428,8 @@ export function stepMayhem(world: MayhemWorld, city: City) {
   stepCargo(world, city);
   heal(world);
   for (const e of [...world.events]) {
-    if (e.type !== 'pedestrian' || players[e.car].out || players[e.car].arrested) continue;
+    if (e.type === 'smash') advance(world, e.car, GOAL.smash);
+    if (e.type !== 'pedestrian' || players[e.car].out && !e.fist || players[e.car].arrested) continue;
     const p = players[e.car];
     p.tally[TALLY.pedestrians]++;
     advance(world, e.car, GOAL.pedestrians);
@@ -440,13 +450,12 @@ export function stepMayhem(world: MayhemWorld, city: City) {
   });
 }
 
-/** The end of a tick: whoever got someone out of a cell gets out of theirs, and secrets pay at the end. */
+/** The end of a tick: whoever got someone out of a cell gets out of theirs. */
 export function settle(world: MayhemWorld, city: City) {
   const { players } = world.mayhem;
   for (const e of [...world.events]) if (e.type === 'sabotage' && players[e.car].arrested) release(world, e.car, city);
   const first = players.reduce((a, p, id) => (p.caught > players[a].caught ? id : a), 0);
   if (players.every((p) => p.arrested) && players[first].caught > MAYHEM.police.hold + MAYHEM.mercy) release(world, first, city);
-  if (world.clock <= 1) players.forEach((_, id) => { if (achieved(world.mayhem, id)) world.couriers[id].bonus = GOAL_PAY; });
 }
 
 /** Out of the arms of the law and into the street, without a car. */
@@ -547,7 +556,7 @@ function chase(world: MayhemWorld, unit: Police, city: City) {
 function judge(world: MayhemWorld, id: number, city: City) {
   const p = world.mayhem.players[id], at = whereabouts(world, id), { police } = MAYHEM;
   const near = Math.min(...world.mayhem.police.filter((c) => c.target >= 0).map(({ car }) => Math.hypot(car.x - at.x, car.z - at.z)));
-  const held = p.wet ? false : p.out ? near < police.footReach : near < police.reach && Math.hypot(at.vx, at.vz) < police.slow;
+  const held = p.wet || !p.out && world.cars[id].air && p.ride === RIDE.heli ? false : p.out ? near < police.footReach : near < police.reach && Math.hypot(at.vx, at.vz) < police.slow;
   p.caught = held ? p.caught + 1 : Math.max(0, p.caught - 1);
   p.hidden = near > police.lose && !world.mayhem.finale ? p.hidden + 1 : 0;
   if (p.hidden >= police.escape) {

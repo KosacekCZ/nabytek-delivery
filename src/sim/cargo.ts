@@ -6,7 +6,7 @@ import { claimOffer, newOffer, offersFor, RATINGS, refreshOffers, within, type E
 import { advance, GOAL, TALLY } from './goals.ts';
 import { touch } from './items.ts';
 import { KNOCKED, MAYHEM, sabotage, type Mayhem } from './mayhem.ts';
-import { loadUp } from './vehicles.ts';
+import { loadUp, RIDE } from './vehicles.ts';
 
 /** Furniture on foot. Times are in ticks, distances in metres. */
 export const CARGO = {
@@ -89,6 +89,7 @@ export function handling(world: World, id: number, city: City): Handling | undef
     car.load = [];
     hold(order);
     world.events.push(victim === id ? { type: 'grab', car: id, order } : { type: 'steal', car: id, victim, order });
+    if (victim !== id) advance(world, id, GOAL.rob, victim);
     // Whoever has nothing to do any more finds something close by.
     if (victim >= 0 && victim !== id) refreshOffers(world, victim, city);
   } });
@@ -148,7 +149,7 @@ export function worth(world: Pick<ExpressWorld, 'clock' | 'mayhem'>, order: Orde
   return Math.round((order.fee * order.condition * (isOwn(order, id) ? 1 : CARGO.stolen) * (world.mayhem?.finale ? 2 : 1)) / 10) * 10;
 }
 
-function deliver(world: World, id: number, city: City) {
+export function deliver(world: World, id: number, city: City) {
   const p = world.mayhem.players[id], me = world.couriers[id], order = p.hands!, share = order.left / order.limit, rating = RATINGS.findIndex((r) => share >= r.left);
   const delivery = { who: order.who, load: order.load, rating, fee: Math.round((worth(world, order, id) * RATINGS[rating].bonus) / 10) * 10 };
   p.hands = null;
@@ -156,7 +157,9 @@ function deliver(world: World, id: number, city: City) {
   world.events.push({ type: 'deliver', car: id, delivery, seconds: 0 });
   p.tally[TALLY.delivered]++;
   if (!isOwn(order, id)) { p.tally[TALLY.stolen]++; advance(world, id, GOAL.steal); }
+  advance(world, id, GOAL.deliver);
   if (order.condition === 1) advance(world, id, GOAL.perfect);
+  if (p.ride === RIDE.scooter && !p.out) advance(world, id, GOAL.scooter);
   if (!me.order) refreshOffers(world, id, city);
 }
 

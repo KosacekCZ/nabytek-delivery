@@ -196,6 +196,25 @@ export class Sound {
     this.sweep(150, 28, 0.9, 0.9 * near);
   }
 
+  /** A fist through the air, and into someone. */
+  swing(hit: boolean) {
+    this.burst(0.16, 0.35, 3000, 500);
+    if (!hit) return;
+    this.tone(110, 0.14, 0.7, 'square');
+    this.burst(0.12, 0.8, 1800, 200);
+  }
+
+  /** The gun of a tank. `near` is 0 to 1. */
+  cannon(near: number) {
+    this.burst(0.9, near, 4000, 90);
+    this.sweep(210, 34, 0.5, 0.9 * near, 'square');
+  }
+
+  /** One beat of a rotor. */
+  chop(near: number) {
+    this.burst(0.09, 0.34 * near, 700, 120);
+  }
+
   /** Locked wheels, just before a crash. */
   screech(near: number) {
     this.sweep(1500, 1050, 0.6, 0.16 * near, 'sawtooth');

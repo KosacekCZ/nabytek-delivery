@@ -10,11 +10,15 @@ import { GoodsView } from './goodsView.ts';
 import { onHead } from './driverCar.ts';
 import { Figure } from './figure.ts';
 import { box, merge, random, tint } from './geo.ts';
+import { NameTag } from './nameTag.ts';
+import { RIDE } from '../sim/vehicles.ts';
 import { headlightGlow } from './headlights.ts';
-import { ELBOW_L, HAND_L, JOINTS, HIP_L, HIP_R, Ragdoll, stride } from './ragdoll.ts';
+import { ELBOW_L, ELBOW_R, HAND_L, HAND_R, JOINTS, HIP_L, HIP_R, Ragdoll, stride } from './ragdoll.ts';
 
 /** As large as the passers-by. */
 const SIZE = 1.2;
+/** Ticks that a punch is seen for. */
+const PUNCHING = 18;
 
 function lettering(text: string, color: string, ground: string | null, w = 512, h = 128) {
   const c = document.createElement('canvas'), g = c.getContext('2d')!;
@@ -103,6 +107,7 @@ export class MayhemView {
   /** What each player carries, and which order that is. */
   private arms: { root: THREE.Group; load: string }[];
   private signs: THREE.Sprite[] = [];
+  private tags: NameTag[];
   private joints = new Float64Array(JOINTS * 3);
   private shared;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -118,19 +123,20 @@ export class MayhemView {
     this.figures = world.drivers.map((d) => new Figure(d.look, onHead(d)));
     this.goods = new GoodsView(scene, city);
     this.arms = world.drivers.map(() => ({ root: new THREE.Group(), load: '' }));
+    this.tags = world.drivers.map((d) => new NameTag(d.name, d.color));
     this.places = world.drivers.map(() => new THREE.Vector3());
     this.steps = world.drivers.map(() => 0);
     this.police = world.mayhem.police.map(() => new PoliceCar(this.shared));
-    scene.add(...this.figures.map((f) => f.root), ...this.arms.map((a) => a.root), ...this.police.map((p) => p.root));
+    scene.add(...this.figures.map((f) => f.root), ...this.arms.map((a) => a.root), ...this.tags.map((t) => t.sprite), ...this.police.map((p) => p.root));
   }
 
-  update(before: Mayhem | null | undefined, world: ExpressWorld & { mayhem: Mayhem }, alpha: number, time: number, dt: number) {
+  update(before: Mayhem | null | undefined, world: ExpressWorld & { mayhem: Mayhem }, alpha: number, time: number, dt: number, seats: ({ root: THREE.Object3D } | undefined)[]) {
     const { mayhem } = world, { city } = this, mix = (a: number, b: number) => a + (b - a) * alpha;
     mayhem.players.forEach((p, i) => {
       const figure = this.figures[i], out = !!p.out;
       figure.root.visible = out;
       this.carry(i, p.hands?.load ?? []);
-      if (!out) { this.fallen[i] = undefined; return; }
+      if (!out) { this.fallen[i] = undefined; return this.ride(i, p, mayhem, seats, time); }
       const was = before?.players[i], a = was?.out ? was : p, x = mix(a.x, p.x), z = mix(a.z, p.z), h = a.heading + angleDiff(p.heading, a.heading) * alpha, y = p.wet ? p.y : city.ground(x, z) + 0.05, { joints } = this;
       this.places[i].set(x, y, z);
       if (!p.down) {
@@ -138,6 +144,7 @@ export class MayhemView {
         const ahead = p.vx * Math.sin(h) + p.vz * Math.cos(h), speed = Math.abs(ahead), run = Math.min(1, Math.max(0, speed - 5) / 3), swing = Math.min(1, speed / 3) * (0.5 + run * 0.35);
         this.steps[i] += (ahead * dt) / (0.62 + run * 0.35);
         stride(this.steps[i] * Math.PI, swing, run, joints);
+        if (world.tick - p.punch < PUNCHING) this.swing(joints, (world.tick + alpha - p.punch) / PUNCHING);
         if (p.hands) this.lift(i, joints, x, y, z, h, mix(a.lean, p.lean));
         this.place(joints, x, y, z, h);
         figure.pose(joints, SIZE);
@@ -184,6 +191,47 @@ export class MayhemView {
     });
   }
 
+  /** Someone on an e-scooter, or behind whoever rides it. */
+  private ride(i: number, p: Mayhem['players'][number], mayhem: Mayhem, seats: ({ root: THREE.Object3D } | undefined)[], time: number) {
+    const driver = p.with >= 0 ? p.with : i, seat = seats[driver], { joints } = this;
+    if (mayhem.players[driver].ride !== RIDE.scooter || !seat || p.arrested) return;
+    const back = driver === i ? 0.02 : -0.42, { root } = seat;
+    stride(0.5, 0.12, 0, joints);
+    for (const [elbow, hand, s] of [[ELBOW_L, HAND_L, 1], [ELBOW_R, HAND_R, -1]] as const) {
+      joints.set([s * 0.36, 0.9, 0.16], elbow * 3);
+      joints.set([s * 0.24, 0.94, driver === i ? 0.4 : 0.34], hand * 3);
+    }
+    const bob = this.calm ? 0 : Math.sin(time * 9 + i) * 0.01, at = this.at.set(0, 0.3 + bob, back);
+    root.updateMatrixWorld();
+    root.localToWorld(at);
+    this.place(joints, at.x, at.y, at.z, root.rotation.y);
+    this.figures[i].root.visible = true;
+    this.figures[i].pose(joints, SIZE);
+  }
+
+  /** One fist forward and back again. `k` goes from 0 to 1. */
+  private swing(j: Float64Array, k: number) {
+    const out = Math.sin(Math.min(1, k) * Math.PI) ** 0.7;
+    j.set([-0.3 + out * 0.08, 1.02, 0.08 + out * 0.2], ELBOW_R * 3);
+    j.set([-0.26 + out * 0.2, 1.02 + out * 0.08, 0.2 + out * 0.42], HAND_R * 3);
+    j.set([0.3, 0.92, 0.12], ELBOW_L * 3);
+    j.set([0.2, 1.06, 0.3], HAND_L * 3);
+  }
+
+  /** Names over everybody but player `seen`, whose place on the screen needs none. Those who sit together share a place, one above the other. */
+  label(world: ExpressWorld & { mayhem: Mayhem }, seats: ({ root: THREE.Object3D; height: number } | undefined)[], seen: number, camera: THREE.PerspectiveCamera, on: boolean) {
+    world.mayhem.players.forEach((p, i) => {
+      const { sprite } = this.tags[i], seat = seats[p.with >= 0 ? p.with : i], shown = on && i !== seen && !p.arrested && (!!p.out || !!seat);
+      sprite.visible = shown;
+      if (!shown) return;
+      if (p.out) sprite.position.copy(this.places[i]).y += 2.6;
+      else sprite.position.copy(seat!.root.position).y += seat!.height + (p.with >= 0 ? 2.2 : 1.1);
+      this.tags[i].fit(camera);
+    });
+  }
+
+  private at = new THREE.Vector3();
+
   private carry(i: number, load: number[]) {
     const arms = this.arms[i], key = load.join();
     arms.root.visible = load.length > 0;
@@ -218,6 +266,7 @@ export class MayhemView {
     this.figures.forEach((f) => f.dispose());
     this.police.forEach((p) => p.dispose());
     this.goods.dispose();
+    this.tags.forEach((t) => { t.sprite.removeFromParent(); t.dispose(); });
     this.arms.forEach((a) => a.root.removeFromParent());
     this.signs.forEach((s) => { s.removeFromParent(); s.material.dispose(); });
     const { body, paint, sign, halo, sale, glow } = this.shared;

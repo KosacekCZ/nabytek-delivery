@@ -1,25 +1,30 @@
 import { collideCars, spawnState, type Body, type CarInput } from './car.ts';
 import type { City, P } from './city.ts';
 import { CAR, CAR_SPECS, DT, TICK_RATE, type CarSpec } from './config.ts';
+import { found, isSecret } from './arsenal.ts';
 import { putDown } from './cargo.ts';
 import { hash } from './delivery.ts';
 import { refreshOffers, type ExpressCar, type ExpressWorld, type Order } from './express.ts';
 import { cityField } from './field.ts';
 import { BANANA, BARRICADE, BLAST, BOMB, BURNT, CROWD, CRASH, DOZER, GEYSER, lay, OIL, touch } from './items.ts';
 import { advance, GOAL, TALLY } from './goals.ts';
-import { MAYHEM, sabotage, whereabouts, WRECKED, type Mayhem, type Runner } from './mayhem.ts';
+import { knockDown, MAYHEM, sabotage, whereabouts, WRECKED, type Mayhem, type Runner } from './mayhem.ts';
 import { goesOver, sink, stepSinking } from './overboard.ts';
 import { sendAway } from './traffic.ts';
 import { TRAM, tramLength } from './trams.ts';
 
 /** What a player drives: the van of player 0 to 3, one of these, a tram (`tram` and its place among the trams), or nothing. */
-export const RIDE = { none: -1, car: 10, wagon: 11, dozer: 12, tram: 20 };
+export const RIDE = { none: -1, car: 10, wagon: 11, dozer: 12, scooter: 13, tank: 14, heli: 15, tram: 20 };
 
 /** Balance of vehicles in Mayhem. Damage is in points of hull, speeds in m/s, times in ticks. */
 export const VEHICLES = {
-  hull: { van: 100, car: 70, wagon: 90, dozer: 320 },
+  hull: { van: 100, car: 70, wagon: 90, dozer: 320, scooter: 30, tank: 650, heli: 150 },
   /** Damage by another player's vehicle: per m/s above `from`, times `dozer` for a bulldozer. The one who rams takes `own` of it. */
   ram: { from: 6, each: 3, own: 0.25, dozer: 2.4 },
+  /** An e-scooter takes no damage. From this many points on, whoever rides it falls off. */
+  throws: 4,
+  /** Riding into something at this speed does it too. */
+  tumble: 9,
   /** The same for walls and traffic, which are nobody's doing. */
   crash: { from: 16, each: 0.9 },
   /** By a trap, and by a tram with a player in the cab or without. */
@@ -36,13 +41,19 @@ export const VEHICLES = {
   left: 40 * TICK_RATE, near: 35,
   /** Fastest that a car may go for someone to get in. */
   board: 4.5,
-  dozers: 2,
+  dozers: 2, scooters: 18,
   tramDrive: { top: 19, accel: 3.2, brake: 7, over: 1.7 },
 };
 const SPECS: Record<number, CarSpec> = {
   [RIDE.car]: { id: 'car', name: 'Car', topSpeed: 0.98, accel: 1.02, grip: 1.04, charge: 1, capacity: 4 },
   [RIDE.wagon]: { id: 'wagon', name: 'Van', topSpeed: 0.92, accel: 0.95, grip: 0.96, charge: 1, capacity: 5 },
   [RIDE.dozer]: { id: 'dozer', name: 'Bulldozer', topSpeed: 0.34, accel: 0.75, grip: 1.3, charge: 0.4, capacity: 4 },
+  [RIDE.scooter]: { id: 'scooter', name: 'E-scooter', topSpeed: 0.46, accel: 0.8, grip: 1.15, charge: 0.7, capacity: 3 },
+  [RIDE.tank]: { id: 'tank', name: 'Tank', topSpeed: 0.36, accel: 0.7, grip: 1.3, charge: 0.3, capacity: 4 },
+  [RIDE.heli]: { id: 'heli', name: 'Helicopter', topSpeed: 1, accel: 1, grip: 1, charge: 0, capacity: 4 },
+};
+const HULLS: Record<number, number> = {
+  [RIDE.car]: VEHICLES.hull.car, [RIDE.wagon]: VEHICLES.hull.wagon, [RIDE.dozer]: VEHICLES.hull.dozer, [RIDE.scooter]: VEHICLES.hull.scooter, [RIDE.tank]: VEHICLES.hull.tank, [RIDE.heli]: VEHICLES.hull.heli,
 };
 
 /** A vehicle that nobody sits in. */
@@ -64,7 +75,14 @@ export type VehicleEvent = { car: number } & (
 type World = ExpressWorld & { mayhem: Mayhem };
 
 export const inTram = (p: Runner) => p.ride >= RIDE.tram;
-export const hullOf = (ride: number) => (ride < RIDE.car ? VEHICLES.hull.van : ride === RIDE.dozer ? VEHICLES.hull.dozer : ride === RIDE.wagon ? VEHICLES.hull.wagon : VEHICLES.hull.car);
+export const hullOf = (ride: number) => HULLS[ride] ?? VEHICLES.hull.van;
+/** Bulldozers and tanks push everything else aside, and everything pushes an e-scooter. */
+export const isHeavy = (ride: number) => ride === RIDE.dozer || ride === RIDE.tank;
+/** How much two vehicles that meet push each other about, for `collideCars`. */
+export function shares(a: number, b: number): [number, number, boolean, boolean] {
+  const weight = (ride: number) => (isHeavy(ride) ? 2 : ride === RIDE.scooter ? 0 : 1), d = weight(a) - weight(b);
+  return [d > 0 ? 0.1 : d < 0 ? 1.6 : 1, d > 0 ? 1.6 : d < 0 ? 0.1 : 1, a === RIDE.scooter, b === RIDE.scooter];
+}
 export function specOf(world: Pick<ExpressWorld, 'drivers' | 'mayhem'>, id: number): CarSpec {
   const ride = world.mayhem ? world.mayhem.players[id].ride : id;
   return SPECS[ride] ?? CAR_SPECS[world.drivers[ride]?.model ?? world.drivers[id].model];
@@ -75,17 +93,23 @@ export const standing = (x: number, z: number, heading: number, city: City): Exp
 /** Where the car of a player without one is kept: far from everything. */
 const nowhere = (id: number): ExpressCar => ({ ...spawnState(4000 + id * 60, 4000, 0), y: 0, vy: 0, air: 0 });
 
-/** A few bulldozers at the kerb, away from where players start. */
-export function parkDozers(world: World, city: City, taken: number[]) {
+/** E-scooters, and a few bulldozers at the kerb, away from where players start. */
+export function parkSpares(world: World, city: City, taken: number[]) {
   const free = city.streets.map((_, i) => i).filter((i) => city.streets[i].kind === 'street' && city.part(i, 1) - city.part(i, 0) > 50 && !taken.includes(i) && !city.tram?.streets.has(i))
     .sort((a, b) => hash(world.settings.seed, a, 95) - hash(world.settings.seed, b, 95));
   for (const street of free.slice(0, VEHICLES.dozers)) {
     const along = city.part(street, 0.4), { x, z } = city.at(street, along, -(city.streets[street].road + 1.6));
     park(world, { ride: RIDE.dozer, paint: 0, hull: VEHICLES.hull.dozer, order: null, car: standing(x, z, city.heading(street, along), city) });
   }
+  // E-scooters stand about on the pavements everywhere.
+  const all = city.streets.map((_, i) => i).filter((i) => city.part(i, 1) - city.part(i, 0) > 25).sort((a, b) => hash(world.settings.seed, a, 106) - hash(world.settings.seed, b, 106));
+  all.slice(0, VEHICLES.scooters).forEach((street, k) => {
+    const along = city.part(street, 0.3 + hash(world.settings.seed, k, 107) * 0.4), side = k % 2 ? 1 : -1, { x, z } = city.at(street, along, side * (city.streets[street].road + 1.6));
+    park(world, { ride: RIDE.scooter, paint: k % 3, hull: VEHICLES.hull.scooter, order: null, car: standing(x, z, city.heading(street, along) + side * 1.2, city) });
+  });
 }
 
-function park(world: World, what: Omit<Parked, 'id' | 'since'>) {
+export function park(world: World, what: Omit<Parked, 'id' | 'since'>) {
   world.mayhem.parked.push({ id: world.mayhem.made++, since: world.tick, ...what });
 }
 
@@ -110,6 +134,7 @@ export function handOver(world: World, id: number) {
 export function rideAlong(world: World, id: number) {
   const p = world.mayhem.players[id], { x, z, heading, vx, vz } = world.cars[p.with];
   Object.assign(p, { x, z, heading, vx, vz });
+  if (world.tick % TICK_RATE === 0) advance(world, id, GOAL.along);
 }
 
 /** Leave the vehicle of player `id` where it is, with all that is in it. */
@@ -133,9 +158,11 @@ function take(world: World, id: number, what: Omit<Parked, 'id' | 'since'>, vict
   world.couriers[id].order = what.order;
   if (what.ride === id) world.events.push({ type: 'enter', car: id });
   else {
-    world.events.push({ type: 'hijack', car: id, ride: what.ride, victim });
-    p.tally[TALLY.hijacks]++;
-    advance(world, id, GOAL.hijack);
+    if (isSecret(what.ride)) found(world, id, what.ride);
+    else world.events.push({ type: 'hijack', car: id, ride: what.ride, victim });
+    // An e-scooter is there for everyone.
+    if (what.ride !== RIDE.scooter) { p.tally[TALLY.hijacks]++; advance(world, id, GOAL.hijack); }
+    if (victim >= 0) advance(world, id, GOAL.take, victim);
   }
   if (p.hands) loadUp(world, id, city);
 }
@@ -160,7 +187,7 @@ export function boarding(world: World, id: number, city: City): Boarding | undef
   let best = -Infinity, found: Boarding | undefined;
   const offer = (c: Body, ride: number, go: () => void, more = 0, beside = -1) => {
     const hit = touch(c, p.x, p.z, reach);
-    if (!hit || Math.hypot(c.vx, c.vz) > VEHICLES.board || hit.deep + more <= best) return;
+    if (!hit || 'y' in c && (c as ExpressCar).y - city.ground(c.x, c.z) > 1.2 || Math.hypot(c.vx, c.vz) > VEHICLES.board || hit.deep + more <= best) return;
     best = hit.deep + more;
     found = { ride, beside, go };
   };
@@ -244,6 +271,7 @@ export function driveTram(world: World, id: number, input: CarInput, city: City)
   t.v = Math.max(0, t.v + Math.max(-brake * DT, Math.min(accel * DT, Math.min(want, most) - t.v)));
   Object.assign(t, { wait: 0, call: -1 });
   ridden(world, id, city);
+  if (world.tick % TICK_RATE === 0 && t.v > 2) advance(world, id, GOAL.tram);
 }
 
 export function leaveTram(world: World, id: number, city: City) {
@@ -265,7 +293,10 @@ export function vacate(world: World, id: number) {
 /** Take hull off the vehicle of player `id`. `by` is the player who did it, or -1. */
 export function damage(world: World, id: number, points: number, by: number, city: City) {
   const p = world.mayhem.players[id];
+  // Police cars knock things about too, and nobody is to be credited for that.
+  if (!world.mayhem.players[by]) by = -1;
   if (!world.mayhem.live || world.over || points <= 0 || p.ride < 0 || inTram(p) || world.tick - p.hurt < VEHICLES.pause) return;
+  if (p.ride === RIDE.scooter) return points < VEHICLES.throws ? undefined : throwOff(world, id, city, by === id ? -1 : by);
   p.hull = Math.max(0, p.hull - Math.round(points));
   p.hurt = world.tick;
   // Someone who was just hit may crash because of it.
@@ -285,9 +316,24 @@ export function damage(world: World, id: number, points: number, by: number, cit
   if (foe >= 0) wreckedBy(world, foe, id);
 }
 
+/** Off the e-scooter, which stays there, with what was on it. */
+function throwOff(world: World, id: number, city: City, by: number) {
+  const { players } = world.mayhem, p = players[id], c = world.cars[id], beside = passenger(world.mayhem, id), { ride, paint, hull } = p;
+  park(world, { ride, paint, hull, order: null, car: { ...c, load: [] } });
+  p.hands = vacate(world, id);
+  for (const k of [id, beside]) {
+    if (k < 0) continue;
+    Object.assign(players[k], { with: -1, out: 1, down: 0, heading: c.heading, x: c.x, z: c.z });
+    knockDown(world, k, c.vx * 0.8, c.vz * 0.8, city, by);
+  }
+}
+
 export function wreckedBy(world: World, by: number, victim: number) {
-  world.mayhem.players[by].tally[TALLY.wrecks]++;
+  const who = world.mayhem.players[by];
+  if (!who) return;
+  who.tally[TALLY.wrecks]++;
   advance(world, by, GOAL.wreck, victim);
+  advance(world, by, GOAL.wrecks);
   sabotage(world, by, victim, WRECKED);
 }
 
@@ -307,9 +353,11 @@ export const trapDamage = (item: number) => {
 export function rammed(world: World, a: number, b: number, hit: number, va: number, vb: number, city: City) {
   const { from, each, own, dozer } = VEHICLES.ram, base = (hit - from) * each;
   if (base <= 0) return;
-  const [by, victim] = va >= vb ? [a, b] : [b, a], heavy = world.mayhem.players[by].ride === RIDE.dozer;
-  damage(world, victim, base * (heavy ? dozer : 1), by, city);
-  if (!heavy) damage(world, by, base * own, -1, city);
+  const [by, victim] = va >= vb ? [a, b] : [b, a], rides = world.mayhem.players, heavy = isHeavy(rides[by].ride), light = rides[victim].ride === RIDE.scooter;
+  // An e-scooter does no harm to a van, only to its rider.
+  if (rides[by].ride !== RIDE.scooter || light) damage(world, victim, base * (heavy ? dozer : 1), by, city);
+  if (rides[by]?.ride === RIDE.scooter) damage(world, by, base, -1, city);
+  else if (!heavy && !light) damage(world, by, base * own, -1, city);
 }
 
 /** Vehicles without a driver: pushed about, blown up, and cleared away after a while. */
@@ -336,20 +384,20 @@ export function stepParked(world: World, city: City) {
     let by = -1;
     world.cars.forEach((c, id) => {
       if (Math.abs(c.y - car.y) > 1.2) return;
-      const before = c.impact, heavy = m.players[id].ride === RIDE.dozer, solid = v.ride === RIDE.dozer;
+      const before = c.impact, heavy = isHeavy(m.players[id].ride), light = v.ride === RIDE.scooter, [mine, its, ...thin] = shares(m.players[id].ride, v.ride);
       c.impact = car.impact = 0;
-      collideCars(c, car, solid ? 1.4 : heavy ? 0.1 : 0.7, solid ? 0.05 : heavy ? 1.6 : 1);
+      collideCars(c, car, mine === 1 ? 0.7 : mine, its, ...thin);
       const hit = c.impact, points = (hit - from) * each;
-      if (points > 0) {
+      if (points > 0 && !light) {
         v.hull -= points * (heavy ? dozer : 1);
         by = id;
         if (!heavy) damage(world, id, points * own, -1, city);
       }
       c.impact = Math.max(before, hit);
     });
-    for (const o of m.police) if (o.target >= 0) collideCars(o.car, car, 0.8, 0.8);
-    for (const t of world.traffic) if (t.loose) collideCars(t, car, 0.8, 0.8);
-    for (const t of world.items.things) if (t.kind === BOMB && t.hp <= 0 && t.born === world.tick && Math.hypot(t.x - car.x, t.z - car.z) < BLAST.reach) { v.hull -= VEHICLES.trap.bomb; by = t.by; }
+    for (const o of m.police) if (o.target >= 0) collideCars(o.car, car, 0.8, 0.8, false, v.ride === RIDE.scooter);
+    for (const t of world.traffic) if (t.loose) collideCars(t, car, 0.8, 0.8, false, v.ride === RIDE.scooter);
+    for (const t of world.items.things) if (v.ride !== RIDE.scooter && t.kind === BOMB && t.hp <= 0 && t.born === world.tick && Math.hypot(t.x - car.x, t.z - car.z) < BLAST.reach) { v.hull -= VEHICLES.trap.bomb; by = t.by; }
     v.hull = Math.round(v.hull);
     if (!m.live) v.hull = whole;
     if (v.hull <= 0) {
@@ -361,7 +409,7 @@ export function stepParked(world: World, city: City) {
       }
     }
     // Vans wait for their owners, and so do things of value.
-    if (v.ride >= RIDE.car && v.ride !== RIDE.dozer && !v.order && world.tick - v.since > VEHICLES.left && m.players.every((_, id) => { const p = whereabouts(world, id); return Math.hypot(p.x - car.x, p.z - car.z) > VEHICLES.near; })) gone.add(v);
+    if ((v.ride === RIDE.car || v.ride === RIDE.wagon) && !v.order && world.tick - v.since > VEHICLES.left && m.players.every((_, id) => { const p = whereabouts(world, id); return Math.hypot(p.x - car.x, p.z - car.z) > VEHICLES.near; })) gone.add(v);
   }
   if (gone.size) m.parked = m.parked.filter((v) => !gone.has(v));
 }

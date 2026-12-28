@@ -1,3 +1,4 @@
+import { hideSecret, secretAt } from './arsenal.ts';
 import { layGolden } from './cargo.ts';
 import type { City, P } from './city.ts';
 import { TICK_RATE } from './config.ts';
@@ -41,6 +42,7 @@ export function stepCity(world: World, city: City) {
       world.events.push({ type: 'city', car: -1, kind });
       if (kind === GOLDEN) layGolden(world, city, farthest(world, city), length);
     }
+    if (clock === secretAt(world.settings.seed)) hideSecret(world, city);
     if (clock === FINALE) world.events.push({ type: 'finale', car: -1 });
   }
   mayhem.finale = clock <= FINALE;

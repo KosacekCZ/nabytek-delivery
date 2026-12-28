@@ -42,8 +42,10 @@ export class Pockets {
     out.dataset.pad = 'enter';
     const hands = el('button', '', 'Hands');
     hands.dataset.pad = 'use';
+    const fist = el('button', '', 'Punch');
+    fist.dataset.pad = 'punch';
     document.getElementById('pockets')!.replaceChildren(...this.boxes);
-    document.getElementById('padpockets')!.replaceChildren(...this.pads, hands, out);
+    document.getElementById('padpockets')!.replaceChildren(...this.pads, fist, hands, out);
   }
 
   update(slots: number[]) {

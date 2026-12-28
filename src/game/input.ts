@@ -2,7 +2,7 @@ import { NO_INPUT, type CarInput } from '../sim/car.ts';
 
 const KEYS: Record<string, string> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left',
-  ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyR: 'reset', KeyE: 'use', Enter: 'enter', NumpadEnter: 'enter',
+  ArrowRight: 'right', KeyD: 'right', Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyR: 'reset', KeyE: 'use', KeyF: 'punch', Enter: 'enter', NumpadEnter: 'enter',
   // By place on the keyboard, so these are also + ě š on a Czech one and & é " on a French one.
   Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3', Numpad1: 'slot1', Numpad2: 'slot2', Numpad3: 'slot3',
 };
@@ -10,7 +10,7 @@ const KEYS: Record<string, string> = {
 const TYPED: Record<string, string> = { '1': 'slot1', '+': 'slot1', '&': 'slot1', '2': 'slot2', 'ě': 'slot2', 'ľ': 'slot2', '3': 'slot3', 'š': 'slot3', '"': 'slot3', Enter: 'enter' };
 const actionOf = (e: KeyboardEvent) => KEYS[e.code] ?? (e.code ? undefined : TYPED[e.key]);
 /** Act once for each press. */
-const PRESSED = ['use', 'enter', 'slot1', 'slot2', 'slot3'];
+const PRESSED = ['use', 'enter', 'punch', 'slot1', 'slot2', 'slot3'];
 
 /** Keyboard and touch, merged into one CarInput. Touch accelerates by itself. */
 export class LocalInput {
@@ -44,6 +44,8 @@ export class LocalInput {
     // It works without the lock too, as a page in a frame may be refused one.
     addEventListener('mousemove', (e) => { if (!this.touch) turn(e.movementX, e.movementY, 0.0026); });
     stage.addEventListener('click', () => this.grab());
+    // The first click only takes the mouse.
+    addEventListener('mousedown', (e) => { if (e.button === 0 && this.on && this.look && document.pointerLockElement === stage) this.tapped.add('punch'); });
     const fingers = new Map<number, { x: number; y: number }>();
     stage.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
     addEventListener('pointermove', (e) => {
@@ -135,7 +137,7 @@ export class LocalInput {
       throttle: on('up') || (this.touch && !brake) ? 1 : 0,
       brake: brake ? 1 : 0,
       steer: (keys('right') ? 1 : 0) - (keys('left') ? 1 : 0),
-      drift: on('drift'), boost: on('boost'), reset: on('reset'), use: on('use'), slot: [1, 2, 3].find((n) => on(`slot${n}`)) ?? 0, enter: on('enter'), look: this.look?.yaw ?? 0,
+      drift: on('drift'), boost: on('boost'), reset: on('reset'), use: on('use'), slot: [1, 2, 3].find((n) => on(`slot${n}`)) ?? 0, enter: on('enter'), punch: on('punch'), look: this.look?.yaw ?? 0,
     };
   }
 }

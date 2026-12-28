@@ -2,6 +2,7 @@ import type { Body } from './car.ts';
 import { STREET, type City } from './city.ts';
 import { CAR, DT, TICK_RATE } from './config.ts';
 import { hash } from './delivery.ts';
+import { advance, GOAL } from './goals.ts';
 import { refreshOffers, type ExpressWorld } from './express.ts';
 import { KNOCKED, sabotage, type Mayhem } from './mayhem.ts';
 import { passenger, vacate, wreckedBy, type Parked } from './vehicles.ts';
@@ -81,6 +82,7 @@ export function sink(world: World, { ride, paint, car }: Pick<Parked, 'ride' | '
 
 function plunge(world: World, id: number, { x, z, vx, vz, heading }: Body, y: number) {
   const side = hash(world.tick, id, 105) - 0.5, wet = OVERBOARD.back;
+  advance(world, id, GOAL.swim);
   Object.assign(world.mayhem.players[id], { with: -1, out: 1, wet, down: wet, x, z, y, heading, vx: vx * 0.9 + Math.cos(heading) * side * 6, vz: vz * 0.9 - Math.sin(heading) * side * 6, vy: OVERBOARD.up + 2, rush: 0 });
 }
 

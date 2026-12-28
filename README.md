@@ -27,12 +27,16 @@ an open city, and Mayhem, the same with sabotage and police. Three.js, TypeScrip
 
 Ten minutes in the open city, always with four players: the computer drives for whoever is missing, at the pace chosen under Rivals. Most money wins.
 
-- Everyone starts in a different part of the city. The map does not show the others, and there are no names over their heads.
+- Everyone starts in a different part of the city. The map shows where the others are, and their names float over them, on foot and in any vehicle.
 - Everyone has offers of their own, which nobody else sees or can take. Every crash and trap costs part of the fee, and at 0 % the order is lost.
 - Three item slots, on the keys 1, 2 and 3 by their place on the keyboard, so + ě š on a Czech one. In a vehicle, E uses the first full slot.
-- Enter gets in and out of any vehicle without a driver: the others' vans, traffic, bulldozers and trams. What you leave stays there unguarded. A driver can take one person along,
+- Enter gets in and out of any vehicle without a driver: the others' vans, traffic, bulldozers, e-scooters and trams. What you leave stays there unguarded. A driver can take one person along,
   who gets the wheel when the driver leaves. On foot the mouse turns the camera, WASD walks where it looks, and Shift runs. On a phone, drag the picture or use the steering buttons.
   Items work the same. Whoever is run over lies down for two seconds.
+- F or a click punches, on foot and with free hands. Whoever is hit falls and drops what they carry, which pays like any sabotage. Passers-by count like those run over.
+- E-scooters stand on the pavements. They fit between cars, and deliver at the door without getting off, but any real hit throws the rider and the furniture off.
+- Once per game, somewhere between minute 1:30 and 4:30, a tank or a helicopter appears on a side street, and nobody is told until someone takes it. The police are after whoever does.
+  The tank fires with E and pushes everything aside. The helicopter goes up with Space and down with Shift, flies over the houses and drops propane bottles with E.
 - A barricade takes 95 % of the speed and breaks. The Dekorace is 1.5 times as large and heavier.
 - Furniture is delivered by hand, at the door. Getting out at the customer's brings it along; elsewhere E takes it out, picks it up, puts it down or loads it. The stack sways, and falls in
   sharp turns or when someone runs into its bearer. Orders can be fetched on foot too.
@@ -48,10 +52,10 @@ Ten minutes in the open city, always with four players: the computer drives for 
   The first trap that gets someone sets them free, on foot in front of the hospital. If everyone is arrested, the first one is let go.
 - Every two minutes something happens to the city: a strike (trams and traffic stand still), a blackout (no lamps, map or arrow), a snowstorm, or a golden sofa that pays five times the
   fee and shows whoever has it on everyone's map. All four come, in a different order each time.
-- Everyone has a secret objective, which pays 10 000 Kč at the end, when all of them are revealed.
+- Everyone has a secret objective. It pays 4 000 to 10 000 Kč as soon as it is reached, and a new one follows, as many as one can manage. The results reveal them.
 - In the final minute fees double and the police are after everyone. The results have awards.
 
-It is Express with `world.mayhem` set. Rules, balance and police are in `src/sim/mayhem.ts`, vehicles in `vehicles.ts`, furniture in hand in `cargo.ts`, events in `cityEvents.ts`,
+It is Express with `world.mayhem` set. Rules, balance and police are in `src/sim/mayhem.ts`, vehicles in `vehicles.ts`, furniture in hand in `cargo.ts`, events in `cityEvents.ts`, punches in `fists.ts`, the tank and the helicopter in `arsenal.ts`,
 objectives and awards in `goals.ts`, the river in `overboard.ts` and the computer's players in `bots.ts`, the odds and strength of items under `mayhem` in
 `src/sim/items.ts`. Drawing: `src/render/mayhemView.ts` (police, signs), `ridesView.ts` (other vehicles), `goodsView.ts` (furniture on the ground) and `figure.ts` (drivers on foot). Where the cars of a crash are follows from the tick (`wreckAt`), so only their
 resting places are sent.

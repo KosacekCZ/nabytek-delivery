@@ -15,11 +15,13 @@ export interface CarInput {
   /** In Mayhem: use the item in this slot, from 1 on, and get in or out of the van. Both act once for each press. */
   slot: number;
   enter: boolean;
+  /** On foot: hit whoever is in front. Acts once for each press. */
+  punch: boolean;
   /** On foot: the heading of the camera, which `throttle`, `brake` and `steer` move relative to. */
   look: number;
 }
 
-export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false, slot: 0, enter: false, look: 0 };
+export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false, slot: 0, enter: false, punch: false, look: 0 };
 
 /** Plain data only, so a snapshot is a JSON copy. Forward is (sin heading, cos heading). */
 export interface CarState {
@@ -196,17 +198,20 @@ export function resetToTrack(c: CarState, track: Track) {
   Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90, spin: 0, hop: 0, hopV: 0 });
 }
 
+/** The two circles of a car, and of something as thin as an e-scooter: their size, and how far they are from the middle. */
+const WIDE = [CAR.halfWidth, CAR.halfLength - CAR.halfWidth], THIN = [0.4, 0.45];
+
 /** Two circles per car. `pushA` and `pushB` scale how much each is thrown; 1 and 1 are equal masses. */
-export function collideCars(a: Body, b: Body, pushA = 1, pushB = 1) {
+export function collideCars(a: Body, b: Body, pushA = 1, pushB = 1, thinA = false, thinB = false) {
   if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 36) return;
-  const r = CAR.halfWidth, off = CAR.halfLength - r;
-  for (const i of [-off, off]) for (const j of [-off, off]) {
+  const [ra, oa] = thinA ? THIN : WIDE, [rb, ob] = thinB ? THIN : WIDE, reach = ra + rb;
+  for (const i of [-oa, oa]) for (const j of [-ob, ob]) {
     let nx = b.x + Math.sin(b.heading) * j - a.x - Math.sin(a.heading) * i;
     let nz = b.z + Math.cos(b.heading) * j - a.z - Math.cos(a.heading) * i;
     const dist = Math.hypot(nx, nz);
-    if (dist >= 2 * r || dist < 1e-6) continue;
+    if (dist >= reach || dist < 1e-6) continue;
     nx /= dist; nz /= dist;
-    const push = (2 * r - dist) / 2;
+    const push = (reach - dist) / 2;
     a.x -= nx * push; a.z -= nz * push;
     b.x += nx * push; b.z += nz * push;
     const rel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;

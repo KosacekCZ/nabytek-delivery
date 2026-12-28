@@ -25,9 +25,9 @@ export function buildRiver({ scene, river, theme }: Site) {
     const strip = (to: Quads, d0: number, y0: number, d1: number, y1: number, color: THREE.Color) => to.add(at(i, d0, y0), at(i + 1, d0, y0), at(i + 1, d1, y1), at(i, d1, y1), color, UP);
     for (let k = 0; k < 4; k++) strip(water, half * (k / 2 - 1), level - WATER, half * ((k + 1) / 2 - 1), level - WATER, blues[(i + k) % 2]);
     for (const side of [1, -1]) {
-      strip(quay, side * half, level - BED, side * half, level + 0.35, stone);
-      strip(quay, side * half, level + 0.35, side * (half + 1), level + 0.35, stone);
-      strip(quay, side * (half + 1), level + 0.35, side * (half + 1), level - 0.1, stone);
+      strip(quay, side * half, level - BED, side * half, level - 0.06, stone);
+      strip(quay, side * half, level - 0.06, side * (half + 1), level - 0.06, stone);
+      strip(quay, side * (half + 1), level - 0.06, side * (half + 1), level - 0.3, stone);
       strip(quay, side * (half + 1), level - 0.08, side * (half + 8), level - 0.08, paving);
     }
   }

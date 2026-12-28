@@ -34,7 +34,7 @@ export interface Walker {
 }
 /** When each walker was last knocked over, and the velocity they were sent off with. */
 export type Struck = Record<number, { tick: number; vx: number; vz: number }>;
-export type PedestrianEvent = { type: 'pedestrian'; car: number };
+export type PedestrianEvent = { type: 'pedestrian'; car: number; /** Punched by the player rather than run over. */ fist?: boolean };
 
 const crowds = new WeakMap<City, { seed: number; walkers: Walker[] }>();
 

@@ -2,10 +2,11 @@ import { angleDiff, forwardSpeed } from '../sim/car.ts';
 import { CATALOG } from '../sim/catalog.ts';
 import type { City } from '../sim/city.ts';
 import { TICK_RATE } from '../sim/config.ts';
-import { CRASH, ITEMS, ROADWORKS, SUV } from '../sim/items.ts';
+import { ARSENAL } from '../sim/arsenal.ts';
+import { BOMB, CRASH, ITEMS, ROADWORKS, SUV } from '../sim/items.ts';
 import { handling, isOwn, jobOf, worth } from '../sim/cargo.ts';
 import { BLACKOUT, CITY_EVENTS, golden, isOn } from '../sim/cityEvents.ts';
-import { achieved, awards, GOAL_PAY, GOALS } from '../sim/goals.ts';
+import { awards, GOALS } from '../sim/goals.ts';
 import { KNOCKED, MAYHEM, watched, whereabouts, WRECKED, type Mayhem } from '../sim/mayhem.ts';
 import { boarding, hullOf, inTram, RIDE } from '../sim/vehicles.ts';
 import { destination, earned, offersFor, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
@@ -20,6 +21,7 @@ const TITLES: [from: number, title: string][] = [
 ];
 const HANDS = { load: 'Load it into the vehicle', put: 'Put it down', take: 'Pick up the furniture', steal: 'Steal the furniture', fetch: 'Pick up the order' };
 const GOLD = 0xffc928;
+const NAMES: Record<number, string> = { [RIDE.dozer]: 'bulldozer', [RIDE.scooter]: 'e-scooter', [RIDE.tank]: 'tank', [RIDE.heli]: 'helicopter' };
 const clockText = (ticks: number) => {
   const s = Math.max(0, Math.ceil(ticks / TICK_RATE));
   return s >= 100 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s);
@@ -86,7 +88,8 @@ export class ExpressHud {
       if (e.type === 'city') { this.message(world, CITY_EVENTS[e.kind].name, CITY_EVENTS[e.kind].text, 'city'); continue; }
       if (e.type === 'finale') { this.message(world, 'Final minute!', 'Double fees, and the police are after everyone.', 'police'); continue; }
       if (e.car !== this.me) {
-        if (e.type === 'wrecked') this.feed(`${world.drivers[e.car].name}’s vehicle blew up`, '');
+        if (e.type === 'found') this.message(world, `${world.drivers[e.car].name} has found a ${NAMES[e.ride]}`, 'It was hidden in the city all along. Take cover.', 'police');
+        else if (e.type === 'wrecked') this.feed(`${world.drivers[e.car].name}’s vehicle blew up`, '');
         else if (e.type === 'overboard') this.feed(`${world.drivers[e.car].name} went into the river`, '');
         else if (e.type === 'release') this.feed(`${world.drivers[e.car].name} is out again`, '');
         else if (e.type === 'steal' && e.victim === this.me) this.message(world, 'Your furniture was stolen', `${world.drivers[e.car].name} is carrying it away.`, 'police');
@@ -97,7 +100,7 @@ export class ExpressHud {
         continue;
       }
       if (e.type === 'sabotage') {
-        const who = world.drivers[e.victim].name, what = e.item === WRECKED ? 'vehicle destroyed' : e.item === KNOCKED ? 'knocked it out of their hands' : (ITEMS[e.item] ?? ITEMS[e.item >= SUV ? CRASH : ROADWORKS]).name;
+        const who = world.drivers[e.victim].name, what = e.item === WRECKED ? 'vehicle destroyed' : e.item === KNOCKED ? 'knocked it out of their hands' : e.item === BOMB && world.mayhem?.players[this.me].ride === RIDE.tank ? 'Tank shell' : (ITEMS[e.item] ?? ITEMS[e.item >= SUV ? CRASH : ROADWORKS]).name;
         this.feed(e.ruin ? `${who} lost an order` : `${who}: ${what}`, `+${formatMoney(e.value)}`);
       } else if (e.type === 'tip') this.feed(`${STUNTS[e.stunt]} +${formatMoney(e.value)}`, e.combo > 1 ? `×${e.combo}` : '');
       else if (e.type === 'knock') this.feed('Damaged the furniture', `−${Math.round(e.loss * 100)}%`, 'bad');
@@ -106,8 +109,9 @@ export class ExpressHud {
         else this.message(world, 'The police are after you', 'Get away from them. Stop near one and you are arrested.', 'police');
       } else if (e.type === 'escape') this.message(world, 'You lost the police', 'Your record is clean again.', 'won');
       else if (e.type === 'arrest') this.message(world, 'You are under arrest', 'Get someone with a trap and you are free again.', 'police');
+      else if (e.type === 'found') this.message(world, `You have found a ${NAMES[e.ride]}!`, e.ride === RIDE.tank ? 'E fires. The police already know.' : 'Space goes up, Shift down. The police already know.', 'won');
       else if (e.type === 'release') this.message(world, 'You are out', 'Discharged from hospital, without a vehicle. Find one.', 'won');
-      else if (e.type === 'goal') this.message(world, `+${formatMoney(GOAL_PAY)}`, 'Secret objective reached', 'won');
+      else if (e.type === 'goal') this.message(world, `+${formatMoney(e.pay)}`, `${this.objective(world, e.goal)}: done. Here is another.`, 'won');
       else if (e.type === 'wrecked') this.message(world, 'Your vehicle blew up', 'Walk up to any other one and press Enter.', 'police');
       else if (e.type === 'overboard') this.message(world, 'Into the river!', 'The vehicle is gone. Swim ashore and find another.', 'police');
       else if (e.type === 'hijack') this.feed(e.victim >= 0 ? `Stole ${world.drivers[e.victim].name}’s vehicle` : 'Hijacked', '');
@@ -208,14 +212,33 @@ export class ExpressHud {
 
   private near = (a: { x: number; z: number }, spot: { x: number; z: number }) => Math.hypot(a.x - spot.x, a.z - spot.z) < 14;
 
+  /** The keys that do something right here, and what. */
+  private keys(world: ExpressWorld & { mayhem: Mayhem }, hands: ReturnType<typeof handling>, seat: ReturnType<typeof boarding>) {
+    const { players } = world.mayhem, p = players[this.me], keys: [string, string][] = [], name = seat && NAMES[seat.ride];
+    if (hands) keys.push(['E', HANDS[hands.does]]);
+    if (seat) keys.push(['Enter', seat.beside >= 0 ? `Ride with ${world.drivers[seat.beside].name}` : seat.ride >= RIDE.tram ? 'Drive the tram' : seat.ride === p.ride ? 'Get in' : name ? `Take the ${name}` : 'Steal this vehicle']);
+    const loaded = (ticks: number) => world.tick - p.fired >= ticks;
+    if (this.drives(p, RIDE.tank)) keys.push(['E', loaded(ARSENAL.tank.reload) ? 'Fire' : 'Reloading']);
+    // On a touch screen those two are on the buttons.
+    if (this.drives(p, RIDE.heli)) keys.push(...(document.body.classList.contains('touch') ? [] : [['Space', 'Up'], ['Shift', 'Down']] as [string, string][]), ['E', loaded(ARSENAL.heli.reload) ? 'Drop a bottle' : 'Reloading']);
+    if (p.out && !p.down && !p.hands && players.some((o, i) => i !== this.me && o.out && !o.down && Math.hypot(o.x - p.x, o.z - p.z) < 3)) keys.push(['F', 'Punch']);
+    return keys;
+  }
+  private drives = (p: Mayhem['players'][number], ride: number) => p.ride === ride && !p.out && !p.arrested;
+
   /** What the keys do right here, the state of the vehicle, the event in town and the secret objective. */
   private showMayhem(world: ExpressWorld & { mayhem: Mayhem }) {
     const { mayhem } = world, p = mayhem.players[this.me], { event } = mayhem, hands = handling(world, this.me, this.city), seat = boarding(world, this.me, this.city);
-    const keys = [hands && ['E', HANDS[hands.does]], seat && ['Enter', seat.beside >= 0 ? `Ride with ${world.drivers[seat.beside].name}` : seat.ride >= RIDE.tram ? 'Drive the tram' : seat.ride === p.ride ? 'Get in' : seat.ride === RIDE.dozer ? 'Take the bulldozer' : 'Steal this vehicle']].filter((k) => k) as [string, string][];
+    const keys = this.keys(world, hands, seat);
+    document.querySelector<HTMLElement>('[data-pad=punch]')!.style.display = p.out ? '' : 'none';
     const said = keys.join();
     if (said !== this.prompt) {
       this.prompt = said;
       $('prompt').hidden = !keys.length;
+      // The same buttons do something else in a helicopter.
+      const flies = this.drives(p, RIDE.heli);
+      document.querySelector('[data-pad=drift]')!.textContent = flies ? 'Up' : 'Drift';
+      document.querySelector('[data-pad=boost]')!.textContent = flies ? 'Down' : 'Boost';
       $('prompt').replaceChildren(...keys.map(([key, what]) => { const s = el('span', '', what); s.prepend(el('kbd', '', key)); return s; }));
     }
     const driver = p.with >= 0 ? mayhem.players[p.with] : p, share = driver.ride < 0 || inTram(driver) || p.arrested ? -1 : Math.max(0, driver.hull / hullOf(driver.ride));
@@ -228,11 +251,12 @@ export class ExpressHud {
     $('news').classList.toggle('gold', !!prize);
     text('news', event.kind < 0 ? 'Final minute: double fees' : prize ? `Golden sofa: ${prize.id < 0 ? 'nobody has it' : prize.id === this.me ? 'you have it' : world.drivers[prize.id].name}` : `${CITY_EVENTS[event.kind].name.replace('!', '')}: ${left} s`);
 
-    const { text: goal, need } = GOALS[p.goal], done = achieved(mayhem, this.me);
-    $('secret').classList.toggle('done', done);
-    text('objective', goal.replace('{prey}', world.drivers[p.prey]?.name ?? ''));
-    text('progress', done ? `Done, +${formatMoney(GOAL_PAY)}` : `${need > 1 ? `${p.done} of ${need}, ` : ''}pays ${formatMoney(GOAL_PAY)}`);
+    const { need, pay } = GOALS[p.goal];
+    text('objective', this.objective(world, p.goal, p.prey));
+    text('progress', `${need > 1 ? `${p.done} of ${need}, ` : ''}pays ${formatMoney(pay)}${p.won.length ? `. ${p.won.length} done` : ''}`);
   }
+  /** Who an objective was about is forgotten once it is done. */
+  private objective = (world: ExpressWorld, goal: number, prey = -1) => GOALS[goal].text.replace('{prey}', world.drivers[prey]?.name ?? 'someone');
   private prompt = '';
 
   /** Pedestrians hit so far, and how the chase is going. */
@@ -308,8 +332,7 @@ export class ExpressHud {
       dot(spot.x, spot.z, 7, TARGET_COLOR);
     } else if (!self?.arrested) for (const o of offersFor(world, this.me)) dot(city.spots[o.spot].x, city.spots[o.spot].z, 4.5, TIER_COLORS[o.tier]);
 
-    // In Mayhem nobody knows where the others are.
-    if (!world.mayhem) world.cars.forEach((p, i) => { if (i !== eye) dot(p.x, p.z, 6, world.drivers[i].color); });
+    world.cars.forEach((_, i) => { const p = whereabouts(world, i); if (i !== eye && !world.mayhem?.players[i].arrested) dot(p.x, p.z, 6, world.drivers[i].color); });
     if (world.mayhem) {
       const prize = golden(world as ExpressWorld & { mayhem: Mayhem });
       if (prize && prize.id !== eye) dot(prize.at.x, prize.at.z, this.calm || world.tick % 40 < 20 ? 8 : 6, GOLD);
@@ -351,7 +374,7 @@ export class ExpressHud {
       return div;
     };
     const won = awards(m);
-    box.append(block('Secret objectives', m.players.map((p, id) => line(id, world.drivers[id].name, GOALS[p.goal].text.replace('{prey}', world.drivers[p.prey]?.name ?? ''), achieved(m, id) ? `+${formatMoney(GOAL_PAY)}` : 'Failed'))));
+    box.append(block('Secret objectives', m.players.map((p, id) => line(id, `${world.drivers[id].name}: ${p.won.length} done`, p.won.map((g) => this.objective(world, g)).join('. ') || 'None this time', p.won.length ? `+${formatMoney(p.won.reduce((sum, g) => sum + GOALS[g].pay, 0))}` : ''))));
     if (won.length) box.append(block('Awards', won.map((a) => line(a.id, a.title, a.text, world.drivers[a.id].name))));
   }
 
