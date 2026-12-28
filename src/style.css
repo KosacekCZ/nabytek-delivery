@@ -61,6 +61,7 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #note { display: block; min-height: 1.2em; white-space: nowrap; }
 #message { position: absolute; left: 50%; top: 146px; translate: -50% 0; display: grid; justify-items: center; width: max-content; max-width: calc(100vw - 24px); padding: 10px 28px 12px; border-radius: var(--radius); text-align: center; line-height: 1.25; text-shadow: none; background: var(--navy); }
 #message b { font-size: 24px; }
+#message.police { background: #1747a6; }
 #message.won { background: var(--sun); color: var(--navy); }
 #message.won b { font-size: 40px; line-height: 1.1; }
 #hud { --map: 168px; }
@@ -89,8 +90,8 @@ button:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; box-
 #levels output { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Express: free delivery against the clock */
-[data-game=race] [data-for=express], [data-game=express] :is([data-for=race], #wallet, #target, #cargo) { display: none !important; }
-[data-game=race] :is(.clock, .plan), [data-game=express] :is(.laps, .difficulty, .lap) { display: none; }
+[data-game=race] [data-for~=express], [data-game=express] :is([data-for=race], #wallet, #target, #cargo) { display: none !important; }
+[data-game=race] :is(.clock, .plan), [data-game=express] :is(.laps, .lap), [data-game=express]:not([data-mayhem]) .difficulty, [data-mayhem] .clock { display: none; }
 .game, [data-game=express] .clock { grid-column: 1 / -1; }
 .game span { font-size: 16px; }
 .game legend { position: absolute; clip-path: inset(50%); }
@@ -257,6 +258,32 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 #players small { font-weight: 400; color: var(--muted); }
 #players .free { padding-left: 12px; font-weight: 400; color: var(--muted); background: none; border: 1px dashed var(--line); }
 #plan { font-size: 14px; color: var(--muted); }
+
+/* Mayhem: Express with sabotage. It has data-game=express too. */
+body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], #item, [data-pad=use]) { display: none !important; }
+[data-mayhem] .difficulty { grid-column: 1 / -1; }
+#pockets { position: absolute; right: 24px; bottom: 158px; display: flex; gap: 8px; list-style: none; padding: 0; text-shadow: none; }
+#pockets li { position: relative; width: 76px; height: 76px; border-radius: 14px; background: var(--glass); }
+#pockets img { display: block; width: 100%; height: 100%; padding: 6px 6px 10px; }
+#pockets kbd { position: absolute; left: -6px; top: -8px; min-width: 24px; padding: 2px 6px; border-radius: 7px; background: var(--sun); color: var(--navy); font: inherit; font-size: 14px; font-weight: 700; text-align: center; }
+#pockets li:not(.full) kbd { background: var(--glass); color: var(--white); }
+#pockets .rare { box-shadow: 0 0 0 3px var(--sun); }
+#pockets li:has(~ .full span) span { display: none; }
+#pockets span { position: absolute; right: 0; bottom: calc(100% + 12px); width: max-content; padding: 4px 12px; border-radius: 99px; background: var(--glass); font-size: 14px; animation: fade 2.2s forwards; }
+#heat { position: absolute; left: 24px; top: 236px; width: 230px; padding: 10px 14px; border-radius: var(--radius); background: var(--glass); text-shadow: none; }
+#heat[hidden] { display: none; }
+#strikes { font-size: 16px; font-weight: 600; }
+#hud #heatnote { display: block; font-size: 13px; line-height: 1.3; color: #d0d5dd; }
+#heat.hot { background: #1747a6; } #heat.hot #heatnote { color: var(--white); }
+#grip { height: 7px; margin: 6px 0; border-radius: 4px; background: rgb(255 255 255 / .22); overflow: hidden; }
+#heat:not(.hot) #grip { display: none; }
+#grip i { display: block; height: 100%; width: 0; background: var(--sun); }
+#crew .out { opacity: .55; text-decoration: line-through; }
+#padpockets { position: absolute; right: 16px; bottom: 204px; } #padpockets img { display: block; width: 100%; height: 100%; pointer-events: none; }
+#pads #padpockets button { width: 60px; height: 60px; } #pads #padpockets .full { background: var(--white); box-shadow: 0 0 0 3px var(--sun); }
+.touch #pockets { display: none; } .touch #heat { top: 150px; left: 14px; }
+@media (max-width: 760px) { #heat, .touch #heat { left: 12px; top: 300px; width: 180px; } #pockets { right: 16px; bottom: 140px; } #pockets li { width: 56px; height: 56px; } #padpockets { bottom: 150px; } }
+@media (max-height: 520px) { #heat, .touch #heat { left: 14px; top: 64px; width: 190px; padding: 6px 10px; } #padpockets { bottom: 104px; } }
 [data-room=guest] :is(.game, .map, .laps, .clock, .difficulty) { display: none; }
 #start:disabled::after { display: none; }
 #start:disabled { padding: 14px 26px; }

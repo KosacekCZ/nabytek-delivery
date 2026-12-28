@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Nábytek delivery</title>
-<meta name="claude:search" content="A 3D arcade furniture delivery game played in the browser. Race three computer-driven vans through Czech cities, or play Express and deliver orders across an open city against the clock. In a race, load beds, tables and chairs on the way, and be first to each checkpoint to sell everything on board. The most money wins. Pick the driver, map, vehicle, colour, number of laps and rival difficulty, then drive with the keyboard or touch.">
+<meta name="claude:search" content="A 3D arcade furniture delivery game played in the browser. Race three computer-driven vans through Czech cities, or play Express and deliver orders across an open city against the clock, or Mayhem, where everyone sabotages everyone and the police join in. In a race, load beds, tables and chairs on the way, and be first to each checkpoint to sell everything on board. The most money wins. Pick the driver, map, vehicle, colour, number of laps and rival difficulty, then drive with the keyboard or touch.">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,6 +29,8 @@
     <div id="boost"><div id="fill"></div></div>
     <small id="boostnote">Boost</small>
   </div>
+  <div id="heat" data-for="mayhem" hidden><p id="strikes"></p><div id="grip"><i></i></div><small id="heatnote"></small></div>
+  <ol id="pockets" data-for="mayhem" aria-label="Items"></ol>
   <div id="item" class="none"><img alt=""><span></span><kbd>E</kbd></div>
   <div id="cargo">
     <p><span>On board</span> <b id="value"></b></p>
@@ -60,6 +62,7 @@
 <div id="pads">
   <div><button data-pad="left" aria-label="Steer left">◀</button><button data-pad="right" aria-label="Steer right">▶</button></div>
   <button data-pad="use" class="none" aria-label="Use item"><img alt=""></button>
+  <div id="padpockets" data-for="mayhem"></div>
   <div><button data-pad="down">Brake</button><button data-pad="drift">Drift</button><button data-pad="boost">Boost</button></div>
 </div>
 
@@ -80,7 +83,8 @@
   <div id="player"></div>
   <div class="scroll">
     <p class="rules" data-for="race">First to each Dovážka sells their load. Most money wins.</p>
-    <p class="rules" data-for="express">Load an order, follow the arrow, beat the clock.</p>
+    <p class="rules" data-for="express plain">Load an order, follow the arrow, beat the clock.</p>
+    <p class="rules" data-for="mayhem">10 minutes. Deliver your own orders in one piece, and ruin everyone else's. Hit 3 pedestrians and the police come for you.</p>
     <div class="extras"><button type="button" id="friends">Play with friends</button><button type="button" id="opengarage">Garage <b id="balance"></b></button></div>
     <section id="meet" aria-label="Play with friends" hidden>
       <button type="button" id="create">Create a room</button>
@@ -102,7 +106,9 @@
   <div><dt>WASD or arrows</dt><dd>Drive</dd></div>
   <div><dt>Space</dt><dd>Drift, charges boost</dd></div>
   <div><dt>Shift</dt><dd>Boost</dd></div>
-  <div><dt>E</dt><dd>Use item</dd></div>
+  <div data-for="plain"><dt>E</dt><dd>Use item</dd></div>
+  <div data-for="mayhem"><dt>1 2 3</dt><dd>Use item</dd></div>
+  <div data-for="mayhem"><dt>Enter</dt><dd>Get in or out</dd></div>
   <div><dt>R</dt><dd>Reset</dd></div>
   <div><dt>M</dt><dd>Mute</dd></div>
 </dl>

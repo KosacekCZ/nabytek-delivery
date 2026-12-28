@@ -81,7 +81,7 @@ export class RoomPanel {
     $('players').replaceChildren(...Array.from({ length: MAX_PLAYERS }, (_, i) => {
       const p = players[i], li = el('li', !p ? 'free' : i === you ? 'me' : '');
       if (!p) {
-        li.textContent = shared.game === 'race' ? 'Computer' : 'Free';
+        li.textContent = shared.game === 'express' ? 'Free' : 'Computer';
         return li;
       }
       li.style.setProperty('--car', hex(p.color));

@@ -85,7 +85,7 @@ export class Sound {
   }
 
   /** `throttle` revs the engine on the grid too. */
-  update(car: CarState, throttle: number, active: boolean) {
+  update(car: CarState, throttle: number, active: boolean, engine = true) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, v = Math.abs(forwardSpeed(car));
     const gears = [0, 13, 23, 34, 45, 80];
@@ -95,7 +95,7 @@ export class Sound {
     this.engine.a.frequency.setTargetAtTime(hz, t, 0.04);
     this.engine.b.frequency.setTargetAtTime(hz / 2, t, 0.04);
     this.engine.filter.frequency.setTargetAtTime(350 + revs * 1100 + throttle * 700, t, 0.05);
-    this.engine.gain.gain.setTargetAtTime(active ? 0.1 + throttle * 0.09 : 0, t, 0.06);
+    this.engine.gain.gain.setTargetAtTime(active && engine ? 0.1 + throttle * 0.09 : 0, t, 0.06);
     const slide = active && !car.offroad ? Math.min(1, Math.max(0, Math.abs(car.slip) - 4) / 8) : 0;
     // Tyres hiss on a wet road rather than screech, and are quiet on snow.
     this.tyres.gain.setTargetAtTime(slide * { clear: 0.28, rain: 0.16, snow: 0.05 }[this.weather], t, 0.05);
@@ -159,6 +159,22 @@ export class Sound {
   /** Two strokes on the bell of a tram. */
   bell() {
     for (const delay of [0, 0.22]) [1320, 2093, 2794].forEach((f, i) => this.tone(f, 0.45, 0.2 / (i + 1), 'triangle', delay));
+  }
+
+  /** One note of the police, high or low. `near` is 0 to 1. */
+  siren(high: boolean, near: number) {
+    this.tone(high ? 960 : 720, 0.42, 0.03 + near * 0.13, 'sawtooth');
+  }
+
+  /** A cell door. */
+  arrest() {
+    this.clang();
+    [330, 262, 196].forEach((f, i) => this.tone(f, 0.5, 0.3, 'triangle', 0.15 + i * 0.2));
+  }
+
+  door() {
+    this.tone(150, 0.1, 0.4, 'square');
+    this.tone(95, 0.12, 0.4, 'square', 0.05);
   }
 
   splash() {

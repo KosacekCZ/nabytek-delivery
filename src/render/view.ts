@@ -6,6 +6,8 @@ import { ITEM } from '../sim/items.ts';
 import type { Track } from '../sim/track.ts';
 import { City } from '../sim/city.ts';
 import type { ExpressCar, ExpressWorld } from '../sim/express.ts';
+import { inVan, watched, whereabouts, type Mayhem } from '../sim/mayhem.ts';
+import { MayhemView } from './mayhemView.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
 import type { Weather } from '../sim/weather.ts';
 import type { World } from '../sim/world.ts';
@@ -29,7 +31,7 @@ const SMOKE = 0xeef1f4;
 const rear = new THREE.Vector3(), across = new THREE.Vector3();
 
 /** What the last tick started from, for blending between ticks. */
-export interface Before { cars: CarState[]; traffic: TrafficCar[] }
+export interface Before { cars: CarState[]; traffic: TrafficCar[]; mayhem?: Mayhem | null }
 
 /** Draws a World or an ExpressWorld. Reads simulation state and never writes to it. */
 export class View {
@@ -51,6 +53,7 @@ export class View {
   /** The one that belongs to the loaded level is set. */
   private delivery?: DeliveryView;
   private express?: ExpressView;
+  private mayhem?: MayhemView;
   private items!: ItemsView;
   /** Set when it rains or snows. */
   private falling?: Falling;
@@ -195,6 +198,8 @@ export class View {
 
   private unload() {
     this.host?.dispose();
+    this.mayhem?.dispose();
+    this.mayhem = undefined;
     this.models.forEach((m) => m.dispose());
     this.models = [];
     this.trails.forEach((t) => t?.dispose());
@@ -243,6 +248,8 @@ export class View {
     this.pitch = world.cars.map(() => 0);
     this.delivery?.reset();
     this.express?.reset(customers, world.drivers.length);
+    this.mayhem?.dispose();
+    this.mayhem = 'mayhem' in world && world.mayhem ? new MayhemView(this.scene, this.level as City, world as ExpressWorld & { mayhem: Mayhem }, this.theme.night) : undefined;
   }
 
   /** `alpha` blends from the previous tick to the current one; `dt` is 0 while paused. */
@@ -254,24 +261,30 @@ export class View {
     this.models[focus].driver.root.visible = mode === 'chase';
     this.host!.root.visible = mode === 'orbit';
     world.cars.forEach((car, i) => this.models[i].carry(car.load));
-    const target = this.models[focus].root.position;
+    const mayhem = 'mayhem' in world ? world.mayhem : null, eye = mayhem ? watched(world as ExpressWorld, focus) : focus, onFoot = !!mayhem?.players[eye].out;
+    if (mayhem) {
+      this.mayhem!.update(before.mayhem, world as ExpressWorld & { mayhem: Mayhem }, alpha, this.time, dt, eye, this.camera);
+      this.models.forEach((m, i) => { if (!inVan(mayhem, i)) m.driver.root.visible = false; else if (mode === 'chase') m.driver.root.visible = true; });
+    }
+    const target = onFoot ? this.mayhem!.places[eye] : this.models[eye].root.position;
     if ('traffic' in world) this.express?.update(focus, before.traffic, world, alpha, this.time, target);
     else this.delivery?.update(world, focus, this.time);
     this.items.update(world, alpha, this.time, dt, target, (x, y, z, up) => this.smoke.emit(x, y, z, this.water, 0.5, up));
     this.smoke.update(dt);
 
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
-    else this.chase(world.cars[focus], target, dt, this.models[focus].height);
+    else if (onFoot) this.chase({ ...world.cars[eye], ...whereabouts(world as ExpressWorld, eye), hop: 0, turbo: 0, boosting: false }, target, dt, 1.5, 5.2);
+    else this.chase(world.cars[eye], target, dt, this.models[eye].height);
 
     this.models.forEach((m, i) => {
-      m.tag.sprite.visible = mode === 'chase' && (!this.express || i !== focus);
+      m.tag.sprite.visible = mode === 'chase' && (!this.express || i !== eye || onFoot);
       m.tag.fit(this.camera);
     });
 
     this.sun.target.position.copy(target);
     this.sun.position.set(...this.theme.sun.dir).normalize().multiplyScalar(155).add(target);
     if (this.beam) {
-      const { root } = this.models[focus];
+      const { root } = this.models[eye];
       root.updateMatrixWorld();
       root.localToWorld(this.beam.position.set(0, 3.2, 1));
       root.localToWorld(this.beam.target.position.set(0, 0, 26));
@@ -330,7 +343,7 @@ export class View {
     }
   }
 
-  private chase(car: CarState, target: THREE.Vector3, dt: number, roof: number) {
+  private chase(car: CarState, target: THREE.Vector3, dt: number, roof: number, near = 6.8) {
     if (this.camera.view?.enabled) this.camera.clearViewOffset();
     const speed = Math.hypot(car.vx, car.vz), v = forwardSpeed(car);
     // Trail between nose and travel direction, so a drift shows the side of the car.
@@ -338,7 +351,7 @@ export class View {
     const aim = car.heading + angleDiff(travel, car.heading) * 0.55;
     this.yaw += angleDiff(aim, this.yaw) * (1 - Math.exp(-7 * dt));
     const portrait = this.camera.aspect < 1;
-    const back = (portrait ? 9 : 6.8) + speed * 0.018, up = (portrait ? 3 : 1.9) + roof;
+    const back = (portrait ? near + 2.2 : near) + speed * 0.018, up = (portrait ? 3 : 1.9) + roof;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const x = target.x - fx * back, z = target.z - fz * back;
     // Stay lower than a van that a hydrant throws up, so that the jump shows.

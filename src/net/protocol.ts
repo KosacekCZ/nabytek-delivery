@@ -11,7 +11,7 @@ import type { Weather } from '../sim/weather.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 11;
+export const VERSION = 12;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
@@ -20,7 +20,7 @@ export type Bytes = Uint8Array<ArrayBuffer>;
 /** What a player brings to a room. */
 export interface Profile { name: string; look: string; color: number; model: number; gear?: Gear }
 /** What the host decides for everyone. */
-export interface Shared { game: 'race' | 'express'; map: string; laps: number; clock: number; difficulty: string }
+export interface Shared { game: 'race' | 'express' | 'mayhem'; map: string; laps: number; clock: number; difficulty: string }
 
 /** Everything needed to set up the same game on every computer. `you` is the receiver's place in `drivers`. */
 export interface Start { shared: Shared; drivers: Driver[]; you: number; seed: number; night: boolean; weather: Weather }
@@ -39,11 +39,14 @@ export type Game = { kind: 'race'; world: World; level: Track } | { kind: 'expre
 
 /** One tick of keys as a small number. Steering is always full left, straight or full right. */
 export const packInput = (i: CarInput) =>
-  (i.throttle > 0 ? 1 : 0) | (i.brake > 0 ? 2 : 0) | (i.steer < 0 ? 4 : 0) | (i.steer > 0 ? 8 : 0) | (i.drift ? 16 : 0) | (i.boost ? 32 : 0) | (i.reset ? 64 : 0) | (i.use ? 128 : 0);
-const UNPACKED = Array.from({ length: 256 }, (_, k): CarInput => ({
-  throttle: k & 1 ? 1 : 0, brake: k & 2 ? 1 : 0, steer: (k & 8 ? 1 : 0) - (k & 4 ? 1 : 0), drift: !!(k & 16), boost: !!(k & 32), reset: !!(k & 64), use: !!(k & 128),
+  (i.throttle > 0 ? 1 : 0) | (i.brake > 0 ? 2 : 0) | (i.steer < 0 ? 4 : 0) | (i.steer > 0 ? 8 : 0) | (i.drift ? 16 : 0) | (i.boost ? 32 : 0) | (i.reset ? 64 : 0) | (i.use ? 128 : 0) | (i.slot & 3) << 8 | (i.enter ? 1024 : 0);
+/** Keys that act once for each press, which must not get lost. */
+export const PRESSES = 128 | 3 << 8 | 1024;
+export const ALL_KEYS = 2047;
+const UNPACKED = Array.from({ length: ALL_KEYS + 1 }, (_, k): CarInput => ({
+  throttle: k & 1 ? 1 : 0, brake: k & 2 ? 1 : 0, steer: (k & 8 ? 1 : 0) - (k & 4 ? 1 : 0), drift: !!(k & 16), boost: !!(k & 32), reset: !!(k & 64), use: !!(k & 128), slot: k >> 8 & 3, enter: !!(k & 1024),
 }));
-export const unpackInput = (k: number) => UNPACKED[k & 255] ?? NO_INPUT;
+export const unpackInput = (k: number) => UNPACKED[k & ALL_KEYS] ?? NO_INPUT;
 /** A held key carries on; asking to be put back on the road does not. */
 export const holdInput = (k: number) => k & ~64;
 
@@ -82,6 +85,9 @@ export interface Snap {
   traffic?: number[];
   /** Place and speed of each tram. */
   trams?: number[];
+  /** In Mayhem: each player's Runner as bare values, like cars, and the police cars one after another. */
+  mayhem?: unknown[][];
+  police?: number[];
 }
 
 /** Units per metre, radian, and so on. Finer than anyone can see. Values not listed are whole numbers or sent as they are. */
@@ -96,6 +102,8 @@ const THING_KEYS: (keyof Thing)[] = ['id', 'kind', 'by', 'x', 'z', 'heading', 'v
 /** Units for the traffic, and how far it may stray from a straight line before the guests are told: metres, radians, m/s. */
 const TRAFFIC_SCALE = [50, 50, 200, 20, 20], TRAFFIC_FIELDS = 7;
 const NEAR = { range: 140, place: 0.05, turn: 0.02, speed: 0.5 }, FAR = { place: 0.4, turn: 0.15, speed: 2 };
+
+const POLICE_KEYS = ['x', 'z', 'heading', 'vx', 'vz', 'y', 'vy', 'air', 'boosting'] as const;
 
 /** Units per metre for the place and speed of a tram. */
 const TRAM_SCALE = 100;
@@ -177,6 +185,10 @@ export class Encoder {
     snap.issued = world.issued;
     snap.traffic = this.strayed(world);
     if (world.trams.length) snap.trams = world.trams.flatMap((t) => [t.s, t.v].map((v) => Math.round(v * TRAM_SCALE)));
+    if (world.mayhem) {
+      snap.mayhem = world.mayhem.players.map((p) => Object.entries(p).map(([key, v]) => pack(key, v)));
+      snap.police = world.mayhem.police.flatMap(({ target, car }) => [target, ...POLICE_KEYS.map((key) => (target < 0 ? 0 : pack(key, Number(car[key])) as number))]);
+    }
     return snap;
   }
 
@@ -229,6 +241,16 @@ export function apply({ kind, world }: Game, s: Snap) {
   Object.assign(world.smashed, s.smashed);
   Object.assign(world.struck, s.struck);
   s.trams?.forEach((v, i) => { world.trams[i >> 1][i % 2 ? 'v' : 's'] = v / TRAM_SCALE; });
+  if (world.mayhem) {
+    const { players, police } = world.mayhem, each = POLICE_KEYS.length + 1;
+    s.mayhem?.forEach((values, i) => Object.keys(players[i]).forEach((key, n) => { (players[i] as unknown as Record<string, unknown>)[key] = unpack(key, values[n]); }));
+    police.forEach((unit, i) => {
+      if (!s.police) return;
+      unit.target = s.police[i * each];
+      POLICE_KEYS.forEach((key, n) => { (unit.car as unknown as Record<string, unknown>)[key] = unpack(key, s.police![i * each + n + 1]); });
+      unit.car.boosting = !!unit.car.boosting;
+    });
+  }
   coast(world.traffic, ticks);
   const v = s.traffic ?? [];
   for (let n = 0, i = 0; n < v.length; n += TRAFFIC_FIELDS) changeTo(world.traffic[i += v[n]], v.slice(n + 1, n + TRAFFIC_FIELDS));

@@ -179,14 +179,14 @@ function headGeometry(look: Look, hat: boolean) {
   return merge(parts).scale(HEAD, HEAD, HEAD).translate(0, HEAD * 1.12, 0);
 }
 
-function torsoGeometry(look: Look, seated: boolean) {
+function torsoGeometry(look: Look, seated: boolean, arms = true) {
   const { top, skin, chubby } = look, wide = chubby && !seated ? 0.05 : 0, parts = [
     tint(new THREE.CylinderGeometry(0.1, 0.11, 0.16, 12).translate(0, 0.02, 0), skin),
     tint(new THREE.CapsuleGeometry(0.21, 0.24, 5, 16).scale(chubby ? 1.42 : 1.22, 1, chubby ? 1.08 : 0.95).translate(0, -0.28, 0), top),
     ...(chubby ? [ball([0, -0.37, 0.04], [0.325, 0.25, 0.24], top, [0, 0, 0], 22)] : []),
     ...look.outfit(),
   ];
-  for (const s of [1, -1]) {
+  if (arms) for (const s of [1, -1]) {
     const shoulder: V3 = [s * (0.27 + wide), -0.13, 0];
     // Hands on the wheel when driving, relaxed at the sides when standing.
     const elbow: V3 = seated ? [s * (0.36 + wide), -0.3, 0.14] : [s * (0.37 + wide * 1.6), -0.34, 0.02];
@@ -204,6 +204,13 @@ function legGeometry(look: Look) {
     parts.push(ball([s * 0.14, -1.13, 0.05], [0.09, 0.065, 0.16], look.shoes));
   }
   return merge(parts);
+}
+
+/** For a driver whose limbs move: the body without arms, neck at the origin, and the colours of the rest. */
+export const torsoOnly = (id: string) => torsoGeometry(LOOKS[id], false, false);
+export function outfit(id: string) {
+  const { top, sleeves, legs, shorts, shoes, skin } = LOOKS[id];
+  return { top, sleeves: sleeves === 'long' ? top : skin, legs, shins: shorts ? skin : legs, shoes, skin };
 }
 
 /** What a driver has on their head: models of hats and glasses in accessories.ts. */

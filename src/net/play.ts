@@ -2,8 +2,9 @@ import { angleDiff, type CarInput } from '../sim/car.ts';
 import type { TrafficCar } from '../sim/traffic.ts';
 import type { World } from '../sim/world.ts';
 import type { ExpressWorld } from '../sim/express.ts';
+import type { Mayhem } from '../sim/mayhem.ts';
 import { Packer, packKeys, Unpacker, unpackKeys } from './codec.ts';
-import { apply, Encoder, holdInput, packInput, step, unpackInput, type AnyCar, type Game, type Bytes, type Snap } from './protocol.ts';
+import { ALL_KEYS, apply, Encoder, holdInput, packInput, PRESSES, step, unpackInput, type AnyCar, type Game, type Bytes, type Snap } from './protocol.ts';
 
 /** Ticks between messages from the host, and from a guest. */
 const SNAP_EVERY = 3, INPUT_EVERY = 3;
@@ -44,7 +45,7 @@ export class HostPlay {
     const queue = this.queues[seat], due = this.acks[seat] + queue.length + 1;
     // The channel keeps order, so anything else is a broken or tampered client.
     if (n !== due) return;
-    queue.push(...keys.map((k) => k & 255));
+    queue.push(...keys.map((k) => k & ALL_KEYS));
   }
 
   tick(control: CarInput) {
@@ -67,8 +68,8 @@ export class HostPlay {
     if (queue.length > BACKLOG) {
       const skipped = queue.splice(0, queue.length - 2);
       this.acks[seat] += skipped.length;
-      // Using an item is a single press, which must not get lost.
-      if (skipped.some((k) => k & 128)) queue[0] |= 128;
+      const press = skipped.find((k) => k & PRESSES);
+      if (press && !(queue[0] & PRESSES)) queue[0] |= press & PRESSES;
     }
     if (queue.length) {
       this.last[seat] = queue.shift()!;
@@ -77,10 +78,11 @@ export class HostPlay {
     } else this.last[seat] = ++this.quiet[seat] > SILENCE ? 0 : holdInput(this.last[seat]);
   }
 
-  /** Someone has gone. In a race the computer takes over their van; in Express it rolls to a stop. */
+  /** Someone has gone. In a race and in Mayhem the computer takes over their van; in Express it rolls to a stop. */
   leave(seat: number) { this.game.world.drivers[seat].kind = 'ai'; }
 }
 
+interface Shown { cars: AnyCar[]; traffic: TrafficCar[]; mayhem: Mayhem | null }
 interface Offset { x: number; z: number; y: number; h: number }
 type Pose = { x: number; z: number; y?: number; heading: number };
 
@@ -90,8 +92,8 @@ type Pose = { x: number; z: number; y?: number; heading: number };
  */
 export class GuestPlay {
   /** What the screen should show for this and the previous tick, with corrections spread over a few frames. */
-  shown: { cars: AnyCar[]; traffic: TrafficCar[] };
-  before: { cars: AnyCar[]; traffic: TrafficCar[] };
+  shown: Shown;
+  before: Shown;
   private truth: Game;
   private inbox: Snap[] = [];
   private unpacker = new Unpacker();
@@ -107,9 +109,10 @@ export class GuestPlay {
     this.others = game.world.drivers.map(() => 0);
     const none = (): Offset => ({ x: 0, z: 0, y: 0, h: 0 }), { cars } = game.world;
     this.offsets = { cars: cars.map(none), traffic: this.traffic.map(none) };
-    this.shown = this.before = structuredClone({ cars, traffic: this.traffic });
+    this.shown = this.before = structuredClone({ cars, traffic: this.traffic, mayhem: this.mayhem });
   }
 
+  private get mayhem() { return this.game.kind === 'express' ? this.game.world.mayhem : null; }
   private get traffic(): TrafficCar[] { return this.game.kind === 'express' ? this.game.world.traffic : []; }
 
   receive(bytes: Uint8Array) { this.inbox.push(this.unpacker.unpack(bytes) as unknown as Snap); }
@@ -146,7 +149,7 @@ export class GuestPlay {
     world.events = events as never;
     world.over = truth.world.over;
     this.before = this.shown;
-    this.shown = { cars: shift(world.cars, this.offsets.cars), traffic: shift(this.traffic, this.offsets.traffic) };
+    this.shown = { cars: shift(world.cars, this.offsets.cars), traffic: shift(this.traffic, this.offsets.traffic), mayhem: structuredClone(this.mayhem) };
   }
 
   private predict(k: number) {

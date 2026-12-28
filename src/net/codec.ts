@@ -4,7 +4,7 @@
  */
 
 /** Top-level keys in a fixed order. Those in `FRESH` have nothing to do with their previous value. Add new keys here. */
-const KEYS = ['k', 'r', 'over', 'c', 'i', 'a', 'ai', 'boxes', 'things', 'gone', 'laid', 'broken', 'pickups', 'couriers', 'offers', 'clock', 'issued', 'e', 'sales', 'smashed', 'traffic', 'struck', 'trams'];
+const KEYS = ['k', 'r', 'over', 'c', 'i', 'a', 'ai', 'boxes', 'things', 'gone', 'laid', 'broken', 'pickups', 'couriers', 'offers', 'clock', 'issued', 'e', 'sales', 'smashed', 'traffic', 'struck', 'trams', 'mayhem', 'police'];
 const FRESH = new Set(['e', 'boxes', 'things', 'gone', 'broken', 'sales', 'smashed', 'traffic', 'struck']);
 
 class BitWriter {
@@ -175,17 +175,21 @@ export class Unpacker {
   }
 }
 
+/** Seven bits to a byte, each saying whether there are more. */
+function pushNumber(out: number[], n: number) {
+  for (; n >= 128; n = Math.floor(n / 128)) out.push(n % 128 + 128);
+  out.push(n);
+}
+
 /** A guest's keys, from input number `n` on: runs of the same value. */
 export function packKeys(n: number, keys: number[]): Uint8Array<ArrayBuffer> {
   const out = [MARK];
-  for (let v = n; ; v = Math.floor(v / 128)) {
-    out.push(v % 128 + (v >= 128 ? 128 : 0));
-    if (v < 128) break;
-  }
+  pushNumber(out, n);
   for (let i = 0; i < keys.length;) {
     let run = 1;
     while (run < 255 && keys[i + run] === keys[i]) run++;
-    out.push(keys[i], run);
+    pushNumber(out, keys[i]);
+    out.push(run);
     i += run;
   }
   return Uint8Array.from(out);
@@ -193,15 +197,23 @@ export function packKeys(n: number, keys: number[]): Uint8Array<ArrayBuffer> {
 
 /** Null if it is not such a message. Guests can send anything, so no more than `most` keys come out. */
 export function unpackKeys(bytes: Uint8Array, most: number): { n: number; k: number[] } | null {
-  let n = 0, at = 1, unit = 1;
+  let at = 1;
+  const number = () => {
+    let v = 0;
+    for (let unit = 1, i = 0; i < 6 && at < bytes.length; unit *= 128, i++) {
+      const b = bytes[at++];
+      v += (b & 127) * unit;
+      if (b < 128) return v;
+    }
+    return -1;
+  };
   if (bytes[0] !== MARK) return null;
-  for (; ; unit *= 128) {
-    if (at >= bytes.length || at > 6) return null;
-    const b = bytes[at++];
-    n += (b & 127) * unit;
-    if (b < 128) break;
+  const n = number(), k: number[] = [];
+  if (n < 0) return null;
+  while (at < bytes.length && k.length < most) {
+    const key = number(), run = bytes[at++];
+    if (key < 0 || run === undefined) break;
+    for (let i = 0; i < run && k.length < most; i++) k.push(key);
   }
-  const k: number[] = [];
-  for (; at + 1 < bytes.length; at += 2) for (let i = 0; i < bytes[at + 1] && k.length < most; i++) k.push(bytes[at]);
   return { n, k };
 }

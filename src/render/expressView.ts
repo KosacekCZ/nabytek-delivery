@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { City, type Spot } from '../sim/city.ts';
 import { DT } from '../sim/config.ts';
-import { EXPRESS, offerCount, SMASH_TICKS, type ExpressWorld } from '../sim/express.ts';
+import { EXPRESS, offerCount, offersFor, SMASH_TICKS, type ExpressWorld } from '../sim/express.ts';
 import { TRAFFIC, type TrafficCar } from '../sim/traffic.ts';
 import { angleDiff } from '../sim/car.ts';
 import { Character } from './character.ts';
@@ -156,9 +156,9 @@ export class ExpressView {
   /** `me` is the player whose orders are shown. */
   update(me: number, before: TrafficCar[], world: ExpressWorld, alpha: number, time: number, van: THREE.Vector3) {
     const { city } = this, near = (p: { x: number; z: number }) => Math.hypot(p.x - van.x, p.z - van.z) < SHOWN;
-    const { order } = world.couriers[me];
+    const { order } = world.couriers[me], offers = world.mayhem?.players[me].arrested ? [] : offersFor(world, me);
     this.offers.forEach((m, i) => {
-      const o = world.offers[i], spot = o && city.spots[o.spot];
+      const o = offers[i], spot = o && city.spots[o.spot];
       m.root.visible = false;
       if (o && !order && near(spot)) m.show(spot, TIER_COLORS[o.tier], 9, o.who, o.load, time, this.calm);
     });

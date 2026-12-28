@@ -3,17 +3,25 @@ import type { CarInput, CarState } from './car.ts';
 import { DT, HOP, TICK_RATE } from './config.ts';
 import { hash, type PickupState } from './delivery.ts';
 import type { Field } from './field.ts';
+import { policeCars, takers, type Mayhem } from './mayhem.ts';
 import type { Driver } from './world.ts';
 
-/** What can be picked up. A car's `item` indexes this list; -1 is an empty hand. `weight` is how often it turns up. */
+/** What can be picked up. A car's `item` indexes this list; -1 is an empty hand. `weight` is how often it turns up, and `mayhem` the same in that mode. */
 export const ITEMS = [
-  { id: 'banana', name: 'Banana peel', weight: 10 },
-  { id: 'oil', name: 'Engine oil', weight: 9 },
-  { id: 'nitro', name: 'Super nitro', weight: 11 },
-  { id: 'barricade', name: 'Barricade', weight: 8 },
-  { id: 'stone', name: 'Dekorace', weight: 9 },
+  { id: 'banana', name: 'Banana peel', weight: 10, mayhem: 10 },
+  { id: 'oil', name: 'Engine oil', weight: 9, mayhem: 9 },
+  { id: 'nitro', name: 'Super nitro', weight: 11, mayhem: 8 },
+  { id: 'barricade', name: 'Barricade', weight: 8, mayhem: 10 },
+  { id: 'stone', name: 'Dekorace', weight: 9, mayhem: 10 },
+  // The rare ones, which change a whole stretch of road
+  { id: 'roadworks', name: 'Road under construction', weight: 0, mayhem: 4 },
+  { id: 'crowd', name: 'Furniture sale', weight: 0, mayhem: 3 },
+  { id: 'geyser', name: 'Burst water main', weight: 0, mayhem: 4 },
 ] as const;
-export const [BANANA, OIL, NITRO, BARRICADE, STONE] = ITEMS.map((_, i) => i);
+export const [BANANA, OIL, NITRO, BARRICADE, STONE, ROADWORKS, CROWD, GEYSER] = ITEMS.map((_, i) => i);
+/** What a road under construction is made of, besides barricades. Only ever on the road, never in a slot. */
+export const [GRAVEL, DOZER, CONE] = [20, 21, 22];
+export const isRare = (item: number) => item >= ROADWORKS;
 
 /** Balance. Times are in ticks, distances in metres, speeds in m/s. */
 export const ITEM = {
@@ -23,16 +31,28 @@ export const ITEM = {
   behind: 4.6,
   /** Whoever puts something down cannot hit it for this long. */
   grace: 30,
-  life: { [BANANA]: 60 * TICK_RATE, [OIL]: 45 * TICK_RATE, [BARRICADE]: 30 * TICK_RATE, [STONE]: 60 * TICK_RATE } as Record<number, number>,
+  life: {
+    [BANANA]: 60 * TICK_RATE, [OIL]: 45 * TICK_RATE, [BARRICADE]: 30 * TICK_RATE, [STONE]: 60 * TICK_RATE,
+    [CROWD]: 22 * TICK_RATE, [GEYSER]: 25 * TICK_RATE, [GRAVEL]: 35 * TICK_RATE, [DOZER]: 35 * TICK_RATE, [CONE]: 35 * TICK_RATE,
+  } as Record<number, number>,
   /** The oldest goes when there are more. */
   most: 24,
+  mostInMayhem: 90,
   nitro: 2.5 * TICK_RATE,
   spin: 54,
   slick: 75,
-  radius: { [BANANA]: 0.4, [OIL]: 1.9, [STONE]: 0.5 } as Record<number, number>,
+  radius: { [BANANA]: 0.4, [OIL]: 1.9, [STONE]: 0.5, [GEYSER]: 1.5, [GRAVEL]: 2.7, [DOZER]: 1.75, [CONE]: 0.3, [CROWD]: 0.35 } as Record<number, number>,
   barricade: { halfWidth: 2.2, halfDepth: 0.3, breakSpeed: 5, keep: 0.4, patience: 40, debris: 2.5 * TICK_RATE },
   /** Share of a hit that goes into the stone and into the van, and how bouncy it is. */
   stone: { given: 0.95, felt: 0.32, bounce: 0.3, gravity: 22 },
+  /** In Mayhem a barricade leaves this share of the speed and breaks at once, and the stone is larger and heavier. */
+  mayhem: { keep: 0.05, stoneScale: 1.5, stoneGiven: 0.8, stoneFelt: 0.62 },
+  /** Share of the speed kept in each tick on gravel, down to a crawl. */
+  gravel: { keep: 0.93, crawl: 5 },
+  cone: { keep: 0.98 },
+  /** How fast a burst main throws up whoever drives over it: 12.5 m/s is a bit over 3 m. */
+  geyser: 12.5,
+  crowd: { people: 9, across: 5.2, along: 8 },
   lamp: { radius: 0.2, keep: 0.8 },
   hydrant: { radius: 0.35, keep: 0.92 },
   /** Slowest hit that breaks street furniture. Anything gentler is stopped by it. */
@@ -57,7 +77,7 @@ export interface Thing {
   /** Where to start looking for it along a track. */
   at: number;
   born: number; until: number;
-  /** Ticks of leaning on a barricade before it gives way; 0 once broken. */
+  /** Ticks of leaning on a barricade before it gives way; 0 once broken, as for a cone. For a crowd, a bit for each person on their feet. */
   hp: number;
 }
 
@@ -79,24 +99,30 @@ export type ItemEvent =
   | { type: 'lamp'; car: number }
   | { type: 'hydrant'; car: number };
 
-interface ItemWorld { tick: number; drivers: Driver[]; cars: CarState[]; over: boolean; items: ItemState; events: unknown[] }
+/** `mayhem` is set in that mode, where slots, people on foot and police cars come in. See mayhem.ts. */
+export interface ItemWorld { tick: number; drivers: Driver[]; cars: CarState[]; over: boolean; items: ItemState; events: unknown[]; mayhem?: Mayhem | null }
 /** Cars of the traffic, which also slip and get hit. */
 export interface Bystander { x: number; z: number; heading: number; vx: number; vz: number; loose: number; spin: number }
 
 export const createItems = (field: Field): ItemState => ({ boxes: field.boxes.map(() => ({ gen: 0, readyAt: 0 })), things: [], laid: 0, broken: {} });
 
-const TOTAL = ITEMS.reduce((sum, i) => sum + i.weight, 0);
 /** Which item a box currently holds. */
-export function itemAt(box: number, gen: number) {
-  let r = hash(box, gen, 77) * TOTAL;
-  for (let i = 0; i < ITEMS.length; i++) if ((r -= ITEMS[i].weight) < 0) return i;
+export function itemAt(box: number, gen: number, mayhem = false) {
+  const odds = mayhem ? 'mayhem' : 'weight';
+  let r = hash(box, gen, 77) * ITEMS.reduce((sum, i) => sum + i[odds], 0);
+  for (let i = 0; i < ITEMS.length; i++) if ((r -= ITEMS[i][odds]) < 0) return i;
   return 0;
 }
+
+export const stoneRadius = (mayhem: boolean) => ITEM.radius[STONE] * (mayhem ? ITEM.mayhem.stoneScale : 1);
 
 export function isBroken(items: ItemState, fixture: number, tick: number) {
   const b = items.broken[fixture];
   return !!b && tick - b.tick < REPAIR_TICKS;
 }
+
+/** Someone who can pick things up. */
+export interface Taker { x: number; z: number; height: number; free: boolean; take(item: number): void }
 
 /** Wheels this far up pass over what lies on the road. */
 const CLEARS = 0.9;
@@ -106,37 +132,42 @@ const CLEARS = 0.9;
  * Without `traffic`, other road users are left alone.
  */
 export function stepItems(world: ItemWorld, inputs: (CarInput | undefined)[], field: Field, traffic: Bystander[] = []) {
-  const { items, cars } = world, emit = (e: ItemEvent) => { world.events.push(e); };
+  const { items, mayhem } = world, players = world.cars.length, cars = mayhem ? [...world.cars, ...policeCars(mayhem)] : world.cars;
+  // Police cars run into things like everyone else, but nobody has to hear of it.
+  const emit = (e: ItemEvent) => { if (e.car < players) world.events.push(e); };
   const heights = cars.map((c) => field.lift(c));
 
-  cars.forEach((c, id) => {
+  if (!mayhem) cars.forEach((c, id) => {
     const press = !!inputs[id]?.use;
     if (press && !c.held && c.item >= 0 && !c.spin && !world.over) use(world, id, field, emit);
     c.held = press ? 1 : 0;
   });
 
+  const hands: Taker[] = mayhem ? takers(world, heights) : cars.map((c, id) => ({ x: c.x, z: c.z, height: heights[id], free: c.item < 0, take: (item) => { c.item = item; } }));
   if (!world.over) field.boxes.forEach((b, i) => {
     const box = items.boxes[i];
     if (world.tick < box.readyAt) return;
     let taker = -1, best = ITEM.reach ** 2;
-    cars.forEach((c, id) => {
-      const q = (c.x - b.x) ** 2 + (c.z - b.z) ** 2;
-      if (q < best && c.item < 0 && heights[id] < 2) { best = q; taker = id; }
+    hands.forEach((h, id) => {
+      const q = (h.x - b.x) ** 2 + (h.z - b.z) ** 2;
+      if (q < best && h.free && h.height < 2) { best = q; taker = id; }
     });
     if (taker < 0) return;
-    cars[taker].item = itemAt(i, box.gen++);
+    const item = itemAt(i, box.gen++, !!mayhem);
+    hands[taker].take(item);
     box.readyAt = world.tick + ITEM.respawn;
-    emit({ type: 'item', car: taker, item: cars[taker].item });
+    emit({ type: 'item', car: taker, item });
   });
 
   items.things = items.things.filter((t) => world.tick < t.until);
   for (const t of items.things) {
-    if (t.kind === STONE) moveStone(t, field);
-    if (t.kind === BARRICADE && t.hp <= 0) continue;
+    if (t.kind === STONE) moveStone(t, field, stoneRadius(!!mayhem));
+    // Whoever walks in a crowd is hit like any other pedestrian.
+    if (t.kind === CROWD || (t.kind === BARRICADE || t.kind === CONE) && t.hp <= 0) continue;
     cars.forEach((c, id) => {
       if (id === t.by && world.tick - t.born < ITEM.grace) return;
       if ((c.x - t.x) ** 2 + (c.z - t.z) ** 2 > 36 || Math.abs(heights[id] - t.y) > CLEARS) return;
-      meet(world, t, c, id, emit);
+      meet(world, t, c, id, emit, field);
     });
     for (const c of traffic) if ((c.x - t.x) ** 2 + (c.z - t.z) ** 2 < 16) meetTraffic(world, t, c);
   }
@@ -162,21 +193,44 @@ export function stepItems(world: ItemWorld, inputs: (CarInput | undefined)[], fi
 }
 
 function use(world: ItemWorld, id: number, field: Field, emit: (e: ItemEvent) => void) {
-  const c = world.cars[id], { items } = world, kind = c.item;
+  const c = world.cars[id], kind = c.item;
   c.item = -1;
   emit({ type: 'use', car: id, item: kind });
-  if (kind === NITRO) {
-    c.turbo = ITEM.nitro;
-    return;
-  }
+  if (kind === NITRO) c.turbo = ITEM.nitro;
+  else lay(world, kind, id, c.x - Math.sin(c.heading) * ITEM.behind, c.z - Math.cos(c.heading) * ITEM.behind, c.heading, field, c.index);
+}
+
+/** Put something on the road. `at` is where to start looking for it along a track. */
+export function lay(world: ItemWorld, kind: number, by: number, x: number, z: number, heading: number, field: Field, at = 0) {
+  const { items } = world, most = world.mayhem ? ITEM.mostInMayhem : ITEM.most;
   const t: Thing = {
-    id: items.laid++, kind, by: id, x: c.x - Math.sin(c.heading) * ITEM.behind, z: c.z - Math.cos(c.heading) * ITEM.behind, heading: c.heading,
-    vx: 0, vz: 0, impact: 0, spin: 0, y: 0, vy: 0, tip: 0, roll: 0, lean: 0, at: c.index, born: world.tick, until: world.tick + ITEM.life[kind], hp: ITEM.barricade.patience,
+    id: items.laid++, kind, by, x, z, heading,
+    vx: 0, vz: 0, impact: 0, spin: 0, y: 0, vy: 0, tip: 0, roll: 0, lean: 0, at, born: world.tick, until: world.tick + ITEM.life[kind],
+    hp: kind === CROWD ? 2 ** ITEM.crowd.people - 1 : ITEM.barricade.patience,
   };
-  field.confine(t, kind === BARRICADE ? 1.2 : ITEM.radius[kind]);
-  t.vx = t.vz = 0;
+  field.confine(t, kind === BARRICADE ? 1.2 : kind === STONE ? stoneRadius(!!world.mayhem) : ITEM.radius[kind]);
+  // `confine` turns a car's nose along the wall, which is not meant for these.
+  Object.assign(t, { vx: 0, vz: 0, heading });
   items.things.push(t);
-  if (items.things.length > ITEM.most) items.things.shift();
+  if (items.things.length > most) items.things.shift();
+}
+
+/** Close a street: a digger on one side, a heap of gravel on the other, barricades at both ends and cones all round. */
+export function layRoadworks(world: ItemWorld, by: number, x: number, z: number, heading: number, half: number, field: Field) {
+  const fx = Math.sin(heading), fz = Math.cos(heading), side = world.items.laid % 2 ? 1 : -1;
+  const put = (kind: number, along: number, left: number, turn = 0) => lay(world, kind, by, x + fx * along + fz * left * side, z + fz * along - fx * left * side, heading + turn, field);
+  put(DOZER, 0, half * 0.5, 0.25);
+  put(GRAVEL, 1, -half * 0.45);
+  for (const end of [-9, 9]) for (const left of [-half * 0.52, half * 0.52]) put(BARRICADE, end, left);
+  for (const along of [-6, 0, 6]) for (const left of [-half, half]) put(CONE, along, left);
+  for (const along of [-5, 5]) put(CONE, along, 0);
+}
+
+/** Where person `k` of a crowd is, relative to nothing but the tick: they wander about in front of the bargains. */
+export function shopper(t: Thing, k: number, tick: number) {
+  const { across, along } = ITEM.crowd, s = (tick - t.born) / TICK_RATE, a = k * 2.4 + t.id, fx = Math.sin(t.heading), fz = Math.cos(t.heading);
+  const u = along * Math.sin(a * 1.7 + s * (0.16 + (k % 4) * 0.03)), v = across * Math.sin(a + s * (0.3 + (k % 3) * 0.06));
+  return { x: t.x + fx * u + fz * v, z: t.z + fz * u - fx * v };
 }
 
 interface Hit { nx: number; nz: number; deep: number }
@@ -200,12 +254,20 @@ function block(c: CarState, { nx, nz, deep }: Hit) {
   c.impact = Math.max(c.impact, vn);
 }
 
-function meet(world: ItemWorld, t: Thing, c: CarState, id: number, emit: (e: ItemEvent) => void) {
+function meet(world: ItemWorld, t: Thing, c: CarState, id: number, emit: (e: ItemEvent) => void, field: Field) {
   const trap = () => emit({ type: 'trap', car: id, item: t.kind, by: t.by });
   if (t.kind === BARRICADE) {
     const hit = touchBoard(t, c);
     if (!hit) return;
     const vn = c.vx * hit.nx + c.vz * hit.nz;
+    if (world.mayhem) {
+      breakBoard(world, t, c.vx, c.vz);
+      c.vx *= ITEM.mayhem.keep;
+      c.vz *= ITEM.mayhem.keep;
+      c.turbo = 0;
+      c.impact = Math.max(c.impact, vn * 0.8);
+      return trap();
+    }
     if (vn < ITEM.barricade.breakSpeed && --t.hp > 0) return void block(c, hit);
     breakBoard(world, t, c.vx, c.vz);
     const lost = Math.max(0, vn) * (1 - ITEM.barricade.keep);
@@ -214,9 +276,31 @@ function meet(world: ItemWorld, t: Thing, c: CarState, id: number, emit: (e: Ite
     c.impact = Math.max(c.impact, vn * 0.6);
     return trap();
   }
-  const hit = touch(c, t.x, t.z, ITEM.radius[t.kind]);
+  const hit = touch(c, t.x, t.z, t.kind === STONE ? stoneRadius(!!world.mayhem) : ITEM.radius[t.kind]);
   if (!hit) return;
-  if (t.kind === BANANA) {
+  if (t.kind === DOZER) {
+    const vn = c.vx * hit.nx + c.vz * hit.nz;
+    block(c, hit);
+    if (vn > 6) trap();
+  } else if (t.kind === GRAVEL) {
+    const speed = Math.hypot(c.vx, c.vz), { keep, crawl } = ITEM.gravel;
+    if (speed <= crawl) return;
+    if (speed > 14) { c.impact = Math.max(c.impact, 8); trap(); }
+    const share = Math.max(crawl / speed, keep);
+    c.vx *= share;
+    c.vz *= share;
+  } else if (t.kind === CONE) {
+    breakBoard(world, t, c.vx, c.vz);
+    c.vx *= ITEM.cone.keep;
+    c.vz *= ITEM.cone.keep;
+    c.impact = Math.max(c.impact, 3.5);
+  } else if (t.kind === GEYSER) {
+    field.launch(c, ITEM.geyser);
+    // Whoever stands still on it is pushed off.
+    if (Math.hypot(c.vx, c.vz) < 5) { c.vx -= hit.nx * 5; c.vz -= hit.nz * 5; }
+    c.impact = Math.max(c.impact, 7);
+    trap();
+  } else if (t.kind === BANANA) {
     if (c.spin) return;
     c.spin = ITEM.spin;
     t.until = world.tick;
@@ -229,9 +313,10 @@ function meet(world: ItemWorld, t: Thing, c: CarState, id: number, emit: (e: Ite
     t.x += hit.nx * hit.deep;
     t.z += hit.nz * hit.deep;
     if (vn <= 0) return;
-    push(t, hit.nx, hit.nz, vn * ITEM.stone.given);
-    c.vx -= hit.nx * vn * ITEM.stone.felt;
-    c.vz -= hit.nz * vn * ITEM.stone.felt;
+    const [given, felt] = world.mayhem ? [ITEM.mayhem.stoneGiven, ITEM.mayhem.stoneFelt] : [ITEM.stone.given, ITEM.stone.felt];
+    push(t, hit.nx, hit.nz, vn * given);
+    c.vx -= hit.nx * vn * felt;
+    c.vz -= hit.nz * vn * felt;
     c.impact = Math.max(c.impact, vn * 0.6);
     if (vn > 5) trap();
     if (vn > 2) t.by = id;
@@ -239,8 +324,8 @@ function meet(world: ItemWorld, t: Thing, c: CarState, id: number, emit: (e: Ite
 }
 
 function meetTraffic(world: ItemWorld, t: Thing, c: Bystander) {
-  if (t.kind === BARRICADE || c.loose) return;
-  const hit = touch(c, t.x, t.z, ITEM.radius[t.kind]);
+  if (t.kind === BARRICADE || c.loose || t.kind >= CROWD) return;
+  const hit = touch(c, t.x, t.z, t.kind === STONE ? stoneRadius(!!world.mayhem) : ITEM.radius[t.kind]);
   if (!hit) return;
   if (t.kind === STONE) {
     const vn = (t.vx - c.vx) * -hit.nx + (t.vz - c.vz) * -hit.nz;
@@ -258,7 +343,7 @@ function meetTraffic(world: ItemWorld, t: Thing, c: Bystander) {
 }
 
 /** Contact of a car, or of a stone, with the long side of a barricade. The normal points into the barricade. */
-function touchBoard(t: Thing, c: { x: number; z: number; heading: number }, r = 1.05, reach = 1.1): Hit | null {
+export function touchBoard(t: Thing, c: { x: number; z: number; heading: number }, r = 1.05, reach = 1.1): Hit | null {
   const { halfWidth, halfDepth } = ITEM.barricade, fx = Math.sin(t.heading), fz = Math.cos(t.heading);
   let best: Hit | null = null;
   for (const o of [-reach, reach]) {
@@ -291,7 +376,7 @@ function push(t: Thing, nx: number, nz: number, dv: number) {
 
 const QUARTER = Math.PI / 2;
 
-function moveStone(t: Thing, field: Field) {
+function moveStone(t: Thing, field: Field, radius: number) {
   const speed = Math.hypot(t.vx, t.vz);
   if (!speed && !t.roll && !t.vy && !t.y && !t.spin) return;
   t.impact = 0;
@@ -319,7 +404,7 @@ function moveStone(t: Thing, field: Field) {
   t.tip += t.roll * DT;
   // `bounce` turns a car's nose along the wall; a stone has none.
   const { heading } = t;
-  field.confine(t, ITEM.radius[STONE]);
+  field.confine(t, radius);
   t.heading = heading;
   if (t.y === 0 && t.vy === 0 && Math.hypot(t.vx, t.vz) < 0.05 && Math.abs(t.roll) < 0.05 && Math.abs(t.spin) < 0.05 && Math.abs(t.tip / QUARTER - Math.round(t.tip / QUARTER)) < 0.02) {
     t.vx = t.vz = t.vy = t.roll = t.spin = 0;
@@ -328,13 +413,13 @@ function moveStone(t: Thing, field: Field) {
 }
 
 /** What flying stones do to each other, to barricades and to street furniture. */
-function stones({ items, tick }: ItemWorld, field: Field) {
-  const world = { items, tick } as ItemWorld;
+function stones(world: ItemWorld, field: Field) {
+  const { items, tick } = world, radius = stoneRadius(!!world.mayhem);
   items.things.forEach((t, i) => {
     if (t.kind !== STONE) return;
     for (const o of items.things.slice(i + 1)) {
       if (o.kind !== STONE) continue;
-      const dx = o.x - t.x, dz = o.z - t.z, d = Math.hypot(dx, dz), deep = ITEM.radius[STONE] * 2 - d;
+      const dx = o.x - t.x, dz = o.z - t.z, d = Math.hypot(dx, dz), deep = radius * 2 - d;
       if (deep <= 0 || d < 1e-6) continue;
       const nx = dx / d, nz = dz / d, vn = (t.vx - o.vx) * nx + (t.vz - o.vz) * nz;
       t.x -= nx * deep / 2; t.z -= nz * deep / 2;
@@ -347,7 +432,7 @@ function stones({ items, tick }: ItemWorld, field: Field) {
     if (speed < 0.5) return;
     for (const b of items.things) {
       if (b.kind !== BARRICADE || b.hp <= 0) continue;
-      const hit = touchBoard(b, t, ITEM.radius[STONE], 0);
+      const hit = touchBoard(b, t, radius, 0);
       if (!hit) continue;
       if (speed > ITEM.breakSpeed) breakBoard(world, b, t.vx, t.vz);
       t.x -= hit.nx * hit.deep;
@@ -356,7 +441,7 @@ function stones({ items, tick }: ItemWorld, field: Field) {
     }
     field.fixtures.forEach((f, k) => {
       if (Math.abs(f.x - t.x) > 1 || Math.abs(f.z - t.z) > 1 || isBroken(items, k, tick)) return;
-      const dx = f.x - t.x, dz = f.z - t.z, d = Math.hypot(dx, dz) || 1, deep = ITEM.radius[STONE] + (f.kind === 'lamp' ? ITEM.lamp : ITEM.hydrant).radius - d;
+      const dx = f.x - t.x, dz = f.z - t.z, d = Math.hypot(dx, dz) || 1, deep = radius + (f.kind === 'lamp' ? ITEM.lamp : ITEM.hydrant).radius - d;
       if (deep <= 0) return;
       if (speed > ITEM.breakSpeed) items.broken[k] = { tick, vx: t.vx, vz: t.vz };
       t.x -= (dx / d) * deep;

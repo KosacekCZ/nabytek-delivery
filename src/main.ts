@@ -11,7 +11,7 @@ import { Garage } from './game/garage.ts';
 import { ProfileView } from './game/profileView.ts';
 import { RoomPanel } from './game/roomPanel.ts';
 import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
-import { ItemSlot } from './game/itemSlot.ts';
+import { ItemSlot, Pockets } from './game/itemSlot.ts';
 import type { TuneId } from './game/score.ts';
 import { VolumePanel } from './game/volume.ts';
 import { joinRoom, openRoom } from './net/peer.ts';
@@ -27,6 +27,7 @@ import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
 import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
 import { BANANA, NITRO, OIL, type ItemEvent } from './sim/items.ts';
 import { MAPS } from './sim/maps.ts';
+import { inVan, MAYHEM, PACES, whereabouts, watched } from './sim/mayhem.ts';
 import { Track } from './sim/track.ts';
 import { weatherFor, type Weather } from './sim/weather.ts';
 import { createWorld, standings, stepWorld, type Driver, type World } from './sim/world.ts';
@@ -64,6 +65,7 @@ const sound = new Sound();
 let hud: Hud;
 let expressHud: ExpressHud;
 let slot: ItemSlot;
+let pockets: Pockets;
 let view: View;
 try {
   view = new View($<HTMLCanvasElement>('stage'));
@@ -102,7 +104,7 @@ function measureMenu() {
   view.menuInset = stacked ? { left: 0, bottom: innerHeight - r.top } : { left: r.right, bottom: 0 };
 }
 
-const snapshot = (): Before => play instanceof GuestPlay ? play.before : ({ cars: structuredClone((shift ?? world).cars), traffic: shift ? structuredClone(shift.traffic) : [] });
+const snapshot = (): Before => play instanceof GuestPlay ? play.before : ({ cars: structuredClone((shift ?? world).cars), traffic: shift ? structuredClone(shift.traffic) : [], mayhem: structuredClone(shift?.mayhem) });
 
 /** This player as others see them. */
 function myProfile(): Profile {
@@ -126,7 +128,7 @@ const sharedOptions = (): Shared => {
   return { game, map, laps, clock, difficulty };
 };
 
-/** The people playing, each in a colour of their own. In a race the computer fills the places in front of them. */
+/** The people playing, each in a colour of their own. In a race and in Mayhem the computer fills the other places. */
 function buildDrivers(people: Profile[], game: Shared['game']): Driver[] {
   const taken = new Set<number>(), free = () => COLORS.map(([, c]) => c).find((c) => !taken.has(c) && !people.some((p) => p.color === c))!;
   const humans = people.map(({ name, look, color, model, gear }, i): Driver => {
@@ -158,15 +160,16 @@ function newGame(start = plan([myProfile()], false, 'clear')) {
   play = null;
   me = start.you;
   sound.weather = start.weather;
-  if (start.shared.game === 'express') newShift(start);
-  else newWorld(start);
+  if (start.shared.game === 'race') newWorld(start);
+  else newShift(start);
 }
 
 /** The colleagues who are not driving are the customers. */
 function newShift({ shared, drivers, seed, night, weather }: Start) {
   const others = PEOPLE.filter((p) => p.look !== drivers[me].look);
   city = cities.find((c) => c.map.id === shared.map)!;
-  shift = createExpress(city, drivers, shared.clock, seed, weather);
+  const mayhem = shared.game === 'mayhem' ? PACES[Math.max(0, DIFFICULTIES.findIndex((d) => d.id === shared.difficulty))] : undefined;
+  shift = createExpress(city, drivers, mayhem === undefined ? shared.clock : MAYHEM.minutes, seed, weather, mayhem);
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
   view.load(city, night, weather);
@@ -228,8 +231,11 @@ function countdown(now: number) {
 /** Move the game on by a tick, on this computer alone or together with the others. */
 function advance(control: CarInput) {
   if (play) play.tick(control);
-  else if (shift) stepExpress(shift, [control], city);
-  else stepWorld(world, world.drivers.map((_, i) => (i === me ? control : undefined)), track);
+  else {
+    const inputs = (shift ?? world).drivers.map((_, i) => (i === me ? control : undefined));
+    if (shift) stepExpress(shift, inputs, city);
+    else stepWorld(world, inputs, track);
+  }
   if (play instanceof GuestPlay) prev = play.before;
 }
 
@@ -260,7 +266,17 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'smash') sound.hit(5);
     else if (e.type === 'pedestrian') sound.oof();
     else if (e.type === 'bell') sound.bell();
+    else if (e.type === 'enter' || e.type === 'leave') sound.door();
+    else if (e.type === 'hurt') sound.oof();
+    else if (e.type === 'arrest') sound.arrest();
+    else if (e.type === 'escape') sound.fanfare(true);
+    else if (e.type === 'ruined') sound.tone(196, 0.5, 0.3);
     else if (e.type === 'item' || e.type === 'use' || e.type === 'trap' || e.type === 'lamp' || e.type === 'hydrant') hearItem(e);
+  }
+  if (s.mayhem && mode === 'race' && s.tick % 26 === 0) {
+    // The siren of the nearest police car
+    const at = whereabouts(s, watched(s, me)), near = Math.min(...s.mayhem.police.filter((p) => p.target >= 0).map(({ car: c }) => Math.hypot(c.x - at.x, c.z - at.z)));
+    if (near < 150) sound.siren(s.tick % 52 === 0, 1 - near / 150);
   }
   expressHud.react(s);
   if (s.clock < 1200 !== before < 1200) sound.music.setHurry(s.clock < 1200);
@@ -269,13 +285,13 @@ function tickShift(s: ExpressWorld, control: CarInput) {
   if (s.over && !wasOver) {
     profile.add({ shifts: 1, deliveries: s.couriers[me].deliveries.length, money: earned(s.couriers[me]) });
     hud.announce('Time!');
-    sound.fanfare(together() ? ranking(s)[0] === me : s.couriers[me].deliveries.length > 2);
+    sound.fanfare(together() || s.mayhem ? ranking(s)[0] === me : s.couriers[me].deliveries.length > 2);
     resultsAt = s.tick + 130;
   }
   if (resultsAt && s.tick >= resultsAt) {
     resultsAt = 0;
     $('count').textContent = '';
-    if (together()) {
+    if (together() || s.mayhem) {
       const order = ranking(s);
       expressHud.results(s, order.map((i) => ({ name: s.drivers[i].name, color: s.drivers[i].color, money: earned(s.couriers[i]) })), order.indexOf(me));
     } else {
@@ -340,7 +356,8 @@ function finishRace() {
 }
 
 function showHud() {
-  slot.update((shift ?? world).cars[me]);
+  if (shift?.mayhem) pockets.update(shift.mayhem.players[me].slots);
+  else slot.update((shift ?? world).cars[me]);
   if (shift) return expressHud.update(shift);
   hud.update(world, me, track);
   if (mode === 'results') hud.results(world, me, best, record);
@@ -361,7 +378,7 @@ function frame(elapsed: number, draw = true) {
   }
   if (!draw || view.renderCrate(Math.min(elapsed, 0.1))) return;
   const shown = play instanceof GuestPlay ? { ...(shift ?? world), ...(shift ? play.shown : { cars: play.shown.cars }) } as World | ExpressWorld : shift ?? world;
-  sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible');
+  sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible', inVan(shift?.mayhem ?? null, me));
   view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase');
   if (shift && mode !== 'menu') expressHud.point(shown as ExpressWorld, view.yaw, elapsed);
 }
@@ -437,7 +454,7 @@ async function create() {
     host.onLeave = (name, place) => {
       if (place < 0 || !(play instanceof HostPlay)) return;
       play.leave(place);
-      toast(shift ? `${name} left the game` : `${name} left. The computer drives on.`);
+      toast(shift && !shift.mayhem ? `${name} left the game` : `${name} left. The computer drives on.`);
     };
     room = host;
     showRoom();
@@ -511,7 +528,9 @@ function showRoom() {
 const icons = view.productIcons(), portraits = view.portraits(PEOPLE.map((p) => p.look));
 hud = new Hud(icons);
 expressHud = new ExpressHud(icons);
-slot = new ItemSlot(view.itemIcons());
+const itemIcons = view.itemIcons();
+slot = new ItemSlot(itemIcons);
+pockets = new Pockets(itemIcons, MAYHEM.slots);
 const form = new OptionsForm($('options'), tracks, cities, portraits, (changed) => {
   // Picking one of the free colours takes the crate colour off.
   if (changed === 'color' && profile.locker.data.gear.paint) {

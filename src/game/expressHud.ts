@@ -2,7 +2,9 @@ import { angleDiff, forwardSpeed } from '../sim/car.ts';
 import { CATALOG } from '../sim/catalog.ts';
 import type { City } from '../sim/city.ts';
 import { TICK_RATE } from '../sim/config.ts';
-import { destination, earned, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
+import { ITEMS, ROADWORKS } from '../sim/items.ts';
+import { MAYHEM, watched, whereabouts } from '../sim/mayhem.ts';
+import { destination, earned, offersFor, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
 import { TARGET_COLOR, TIER_COLORS } from '../render/expressView.ts';
 import { $, el, formatMoney, hex, MAP_SCALE, ordinal, pop, text } from './hud.ts';
 import type { Shift } from './records.ts';
@@ -46,6 +48,7 @@ export class ExpressHud {
     this.money = this.messageEnds = 0;
     this.built = this.standings = '';
     this.aim = undefined;
+    $('heat').hidden = true;
     $('crew').replaceChildren();
     $('message').hidden = $('wrong').hidden = true;
     $('tips').replaceChildren();
@@ -75,11 +78,19 @@ export class ExpressHud {
   react(world: ExpressWorld) {
     for (const e of world.events) {
       if (e.car !== this.me) {
-        if (e.type === 'deliver') this.feed(`${world.drivers[e.car].name} delivered`, `+${formatMoney(e.delivery.fee)}`);
+        if (e.type === 'trap' && e.by === this.me) this.feed(`${world.drivers[e.car].name} hit your trap`, (ITEMS[e.item] ?? ITEMS[ROADWORKS]).name);
+        else if (e.type === 'arrest') this.feed(`${world.drivers[e.car].name} got arrested`, '');
+        else if (e.type === 'deliver') this.feed(`${world.drivers[e.car].name} delivered`, `+${formatMoney(e.delivery.fee)}`);
         continue;
       }
       if (e.type === 'tip') this.feed(`${STUNTS[e.stunt]} +${formatMoney(e.value)}`, e.combo > 1 ? `×${e.combo}` : '');
-      else if (e.type === 'knock') this.feed('Scratched the furniture', '−10%', 'bad');
+      else if (e.type === 'knock') this.feed('Damaged the furniture', `−${Math.round(e.loss * 100)}%`, 'bad');
+      else if (e.type === 'strike') {
+        if (e.count < MAYHEM.strikes) this.feed(`Pedestrian ${e.count} of ${MAYHEM.strikes}`, 'Careful', 'bad');
+        else this.message(world, 'The police are after you', 'Get away from them. Stop near one and you are arrested.', 'police');
+      } else if (e.type === 'escape') this.message(world, 'You lost the police', 'Your record is clean again.', 'won');
+      else if (e.type === 'arrest') this.message(world, 'You are under arrest', 'No more deliveries for you. Now ruin everyone else’s.', 'police');
+      else if (e.type === 'ruined') this.message(world, 'The furniture is ruined', `${this.name(e.who)} does not want it any more.`, '');
       else if (e.type === 'cancel') this.message(world, `${this.name(e.who)} cancelled the order`, 'You took too long. Find another customer.', '');
       else if (e.type === 'load') {
         this.message(world, `${this.name(e.order.who)}: ${e.order.load.map((k) => CATALOG[k].name).join(', ')}`, `${formatMoney(e.order.fee)} delivery fee, ${e.order.distance} m${e.seconds ? `. +${e.seconds} s` : ''}`, '');
@@ -111,7 +122,7 @@ export class ExpressHud {
   }
 
   update(world: ExpressWorld) {
-    const car = world.cars[this.me], mine = world.couriers[this.me], { order } = mine, actual = earned(mine), left = actual - this.money;
+    const eye = watched(world, this.me), self = world.mayhem?.players[this.me], car = world.cars[eye], mine = world.couriers[this.me], { order } = mine, actual = earned(mine), left = actual - this.money;
     this.money = this.calm || Math.abs(left) < 12 ? actual : this.money + left * 0.12;
     text('cash', formatMoney(Math.round(this.money)));
     text('count2', `${mine.deliveries.length} delivered`);
@@ -142,6 +153,11 @@ export class ExpressHud {
       $('patience').style.width = `${share * 100}%`;
       $('patience').className = ['good', 'fair', 'poor'][rating] ?? 'poor';
       text('condition', order.condition < 1 ? `Condition ${Math.round(order.condition * 100)}%` : `${Math.ceil(order.left / TICK_RATE)} s before ${this.name(order.who)} cancels`);
+    } else if (self?.arrested) {
+      text('who', `Watching ${world.drivers[eye].name}`);
+      text('far', '');
+      text('fee', '');
+      text('condition', 'Left and right switch player. 1 2 3 drop a trap in front of them.');
     } else {
       text('who', 'Stop in a coloured ring to load an order');
       text('far', '');
@@ -149,26 +165,39 @@ export class ExpressHud {
       text('condition', 'Orange is near, blue is further, purple is far and pays most');
     }
 
-    text('speed', String(Math.round(Math.abs(forwardSpeed(car)) * 4.4)));
+    if (self) this.showHeat(world);
+    if (self?.out && !order) { text('who', 'On foot'); text('condition', 'Enter gets you back into your van. The arrow points to it.'); }
+    text('speed', String(Math.round(Math.abs(forwardSpeed({ ...car, ...whereabouts(world, eye) })) * 4.4)));
     $('fill').style.width = `${car.boost * 100}%`;
     $('boost').classList.toggle('hot', car.boosting);
     this.drawMap(world);
   }
 
+  /** Pedestrians hit so far, and how the chase is going. */
+  private showHeat({ mayhem }: ExpressWorld) {
+    const p = mayhem!.players[this.me], { strikes, police } = MAYHEM, hot = !!p.wanted && !p.arrested, box = $('heat');
+    box.hidden = p.arrested ? true : !p.strikes;
+    box.classList.toggle('hot', hot);
+    text('strikes', hot ? 'Wanted by the police' : `Pedestrians hit: ${p.strikes} of ${strikes}`);
+    text('heatnote', !hot ? `At ${strikes} the police come` : p.caught ? 'They have got you. Move!' : p.hidden ? `Stay away ${Math.ceil((police.escape - p.hidden) / TICK_RATE)} s more` : 'Get out of their reach');
+    (box.querySelector('#grip i') as HTMLElement).style.width = `${100 * (p.caught ? p.caught / police.hold : p.hidden / police.escape)}%`;
+  }
+
   /** Turn the arrow straight at the drop-off, or at an order to load. `look` is the camera's heading, so up is ahead. */
   point(world: ExpressWorld, look: number, dt: number) {
-    const car = world.cars[this.me], spot = destination(world, this.city, this.me), wanted = Math.atan2(spot.x - car.x, spot.z - car.z);
+    const self = world.mayhem?.players[this.me], car = whereabouts(world, this.me), spot = self?.out ? world.cars[this.me] : destination(world, this.city, this.me), wanted = Math.atan2(spot.x - car.x, spot.z - car.z);
     this.aim = this.aim === undefined ? wanted : this.aim + angleDiff(wanted, this.aim) * (1 - Math.exp(-9 * dt));
     $('arrow').style.rotate = `${(look - this.aim).toFixed(3)}rad`;
-    $('arrow').classList.toggle('loaded', !!world.couriers[this.me].order);
+    $('arrow').classList.toggle('loaded', !self?.out && !!world.couriers[this.me].order);
+    $('arrow').style.visibility = self?.arrested ? 'hidden' : '';
   }
 
   private drawCrew(world: ExpressWorld) {
-    const order = ranking(world), key = order.map((i) => `${i}:${earned(world.couriers[i])}`).join();
+    const order = ranking(world), out = (i: number) => !!world.mayhem?.players[i].arrested, key = order.map((i) => `${i}:${earned(world.couriers[i])}${out(i)}`).join();
     if (key === this.standings) return;
     this.standings = key;
     $('crew').replaceChildren(...order.map((i) => {
-      const li = el('li', i === this.me ? 'me' : '');
+      const li = el('li', `${i === this.me ? 'me' : ''}${out(i) ? ' out' : ''}`.trim());
       li.style.setProperty('--car', hex(world.drivers[i].color));
       li.append(el('span', '', world.drivers[i].name), el('b', '', formatMoney(earned(world.couriers[i]))));
       return li;
@@ -183,7 +212,7 @@ export class ExpressHud {
   }
 
   private drawMap(world: ExpressWorld) {
-    const g = this.map.getContext('2d')!, { city } = this, car = world.cars[this.me], { order } = world.couriers[this.me];
+    const g = this.map.getContext('2d')!, { city } = this, eye = watched(world, this.me), self = world.mayhem?.players[this.me], car = whereabouts(world, eye), { order } = world.couriers[this.me];
     const line = (points: { x: number; z: number }[]) => {
       g.beginPath();
       for (const p of points) g.lineTo(...this.toMap(p.x, p.z));
@@ -212,9 +241,18 @@ export class ExpressHud {
       line(city.route(car.x, car.z, spot).points);
       g.strokeStyle = hex(TARGET_COLOR); g.lineWidth = 4.5; g.stroke();
       dot(spot.x, spot.z, 7, TARGET_COLOR);
-    } else for (const o of world.offers) dot(city.spots[o.spot].x, city.spots[o.spot].z, 4.5, TIER_COLORS[o.tier]);
+    } else if (!self?.arrested) for (const o of offersFor(world, this.me)) dot(city.spots[o.spot].x, city.spots[o.spot].z, 4.5, TIER_COLORS[o.tier]);
 
-    world.cars.forEach((c, i) => { if (i !== this.me) dot(c.x, c.z, 6, world.drivers[i].color); });
+    world.cars.forEach((_, i) => {
+      if (i === eye || world.mayhem?.players[i].arrested) return;
+      const p = whereabouts(world, i);
+      dot(p.x, p.z, 6, world.drivers[i].color);
+    });
+    if (world.mayhem) {
+      if (world.mayhem.players[eye].out) dot(world.cars[eye].x, world.cars[eye].z, 5, world.drivers[eye].color);
+      const blink = this.calm || world.tick % 30 < 15 ? 0x2a6cff : 0xe0322a;
+      for (const { target, car: c } of world.mayhem.police) if (target >= 0) dot(c.x, c.z, 4.5, blink);
+    }
     const [x, y] = this.toMap(car.x, car.z);
     g.save();
     g.translate(x, y);
@@ -222,7 +260,7 @@ export class ExpressHud {
     g.beginPath();
     for (const [px, py] of [[9, 0], [-6, 6], [-3, 0], [-6, -6]]) g.lineTo(px, py);
     g.closePath();
-    g.fillStyle = hex(world.drivers[this.me].color);
+    g.fillStyle = hex(world.drivers[eye].color);
     g.fill();
     g.lineWidth = 2;
     g.strokeStyle = '#0c111d';
@@ -235,7 +273,7 @@ export class ExpressHud {
     const mine = world.couriers[this.me], total = earned(mine), { deliveries } = mine, together = world.drivers.length > 1, express = deliveries.filter((d) => d.rating === 0).length;
     $('verdict').textContent = together ? rank === 0 ? 'You win!' : `You came ${ordinal(rank)}` : TITLES.find(([from]) => total >= from)![1];
     $('earned').textContent = `${formatMoney(total)} earned, ${deliveries.length} delivered, ${express} of them express`;
-    $('best').textContent = [rank === 0 && !together ? 'Best shift here so far.' : '', mine.tips ? `${formatMoney(mine.tips)} came from tips.` : ''].filter(Boolean).join(' ');
+    $('best').textContent = [rank === 0 && !together ? 'Best shift here so far.' : '', world.mayhem?.players[this.me].arrested ? 'The police got you.' : '', mine.tips ? `${formatMoney(mine.tips)} came from tips.` : ''].filter(Boolean).join(' ');
     $('table').replaceChildren(...top.map((s, i) => {
       const li = el('li', i === rank ? 'me' : '');
       li.style.setProperty('--car', hex(s.color));

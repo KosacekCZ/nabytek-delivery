@@ -7,7 +7,7 @@ import { worn, type Gear } from './cosmetics.ts';
 import { deliveries, el } from './hud.ts';
 import { PEOPLE } from './people.ts';
 
-export type Game = 'race' | 'express';
+export type Game = 'race' | 'express' | 'mayhem';
 export interface Options { game: Game; clock: number; driver: string; map: string; car: string; color: number; laps: number; difficulty: string }
 
 export const COLORS: [name: string, value: number][] = [
@@ -31,7 +31,7 @@ export class OptionsForm {
     this.value = load(tracks);
     const v = this.value;
     root.innerHTML = [
-      group('game', 'Mode', [['race', 'Race', 'Race: beat three rivals to each checkpoint'], ['express', 'Express', 'Express: deliver orders in the open city against the clock']], v.game),
+      group('game', 'Mode', [['race', 'Race', 'Race: beat three rivals to each checkpoint'], ['express', 'Express', 'Express: deliver orders in the open city against the clock'], ['mayhem', 'Mayhem', 'Mayhem: ten minutes of deliveries, sabotage and police']], v.game),
       group('driver', 'Driver', PEOPLE.map((p, i) => [p.id, `<img src="${portraits[i]}" alt="">${p.name}`]), v.driver),
       group('map', 'Map', tracks.map((t) => [t.map.id, `${outline(t)}${streetPlan(cities[tracks.indexOf(t)])}${t.map.name}`, t.map.name]), v.map),
       group('car', 'Vehicle', CAR_SPECS.map((c) => [c.id, c.name]), v.car, '<div id="stats"></div>'),
@@ -79,7 +79,9 @@ export class OptionsForm {
   restore() { this.follow(load(this.tracks)); }
 
   private showStats() {
-    document.body.dataset.game = this.value.game;
+    // Mayhem looks like Express, with more on top.
+    document.body.dataset.game = this.value.game === 'race' ? 'race' : 'express';
+    document.body.toggleAttribute('data-mayhem', this.value.game === 'mayhem');
     const spec = CAR_SPECS.find((c) => c.id === this.value.car)!;
     const space = `<div class="space"><span>Furniture space</span><b role="img" aria-label="${spec.capacity} pieces">${Array.from({ length: MOST_SPACE }, (_, i) => `<i${i < spec.capacity ? ' class="on"' : ''}></i>`).join('')}</b><span>${spec.capacity} pieces</span></div>`;
     this.root.querySelector('#stats')!.innerHTML = space + STATS.map(([label, key, min, max]) => {
@@ -115,7 +117,7 @@ function load(tracks: Track[]): Options {
   const pick = <K extends keyof Options>(key: K, allowed: Options[K][]) =>
     allowed.includes(saved[key] as Options[K]) ? (saved[key] as Options[K]) : DEFAULTS[key];
   return {
-    game: pick('game', ['race', 'express']),
+    game: pick('game', ['race', 'express', 'mayhem']),
     clock: pick('clock', CLOCK_CHOICES),
     driver: pick('driver', PEOPLE.map((p) => p.id)),
     map: pick('map', tracks.map((t) => t.map.id)),

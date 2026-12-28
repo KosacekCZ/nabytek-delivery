@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CATALOG } from '../sim/catalog.ts';
 import { DT } from '../sim/config.ts';
 import type { Field } from '../sim/field.ts';
-import { BARRICADE, isBroken, ITEM, itemAt, ITEMS, OIL, STONE, type ItemState, type Thing } from '../sim/items.ts';
+import { BARRICADE, CONE, CROWD, DOZER, GEYSER, GRAVEL, isBroken, isRare, ITEM, itemAt, ITEMS, OIL, STONE, type ItemState, type Thing } from '../sim/items.ts';
 import { buildLamps, type Placed } from './city.ts';
 import { furniture } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
@@ -63,13 +63,70 @@ const hydrant = () => [
   ]),
 ];
 
+const trafficCone = (s = 1) => merge([
+  box(0.72, 0.07, 0.72, 0, 0.035, 0, 0x23272d), cylinder(0.05, 0.27, 0.95, 0.54, 0xf0602a), cylinder(0.125, 0.175, 0.2, 0.6, 0xfafafa), cylinder(0.075, 0.1, 0.1, 0.84, 0xfafafa),
+]).scale(s, s, s);
+
+/** The triangular sign for men at work, over a striped board and a cone. */
+function roadworkSign() {
+  const triangle = (r: number, z: number, color: number) => tint(new THREE.CylinderGeometry(r, r, 0.05, 3).rotateX(Math.PI / 2).translate(0, 1.55, z), color);
+  return merge([
+    triangle(0.78, 0, 0xd42a2a), triangle(0.56, 0.02, 0xffd428), ball(0.02, 1.72, 0.06, 0.08, 0x15171a), box(0.1, 0.34, 0.04, -0.04, 1.48, 0.06, 0x15171a).rotateZ(0.06), box(0.42, 0.06, 0.04, 0.06, 1.4, 0.06, 0x15171a),
+    ball(0.26, 1.28, 0.05, 0.12, 0x15171a), cylinder(0.05, 0.05, 1, 0.5, 0x8d9299),
+    ...[0, 1, 2, 3, 4].map((i) => box(0.36, 0.3, 0.07, -0.72 + i * 0.36, 0.62, 0.1, i % 2 ? 0xf7f5ee : 0xd42a2a)), box(0.1, 0.65, 0.1, -0.7, 0.32, 0.1, 0x55595f), box(0.1, 0.65, 0.1, 0.7, 0.32, 0.1, 0x55595f),
+  ]);
+}
+
+/** A sofa on a red podium with a percent sign. */
+const saleStand = () => merge([
+  cylinder(0.95, 1, 0.22, 0.11, 0xd42a2a, 24), box(1.3, 0.3, 0.6, 0, 0.45, 0, 0x2f6fb5), box(1.3, 0.5, 0.18, 0, 0.75, -0.24, 0x2f6fb5), ...[1, -1].map((s) => box(0.18, 0.46, 0.62, s * 0.62, 0.55, 0, 0x255a94)),
+  tint(new THREE.CylinderGeometry(0.46, 0.46, 0.08, 24).rotateX(Math.PI / 2).translate(0, 1.5, 0), 0xffd428), box(0.09, 0.62, 0.05, 0, 0, 0, 0xd42a2a).rotateZ(-0.6).translate(0, 1.5, 0.05),
+  ...[1, -1].map((s) => tint(new THREE.TorusGeometry(0.09, 0.035, 6, 14).translate(-s * 0.2, 1.5 + s * 0.16, 0.06), 0xd42a2a)),
+]);
+
+/** A cracked pipe with water shooting out. */
+const burstPipe = () => merge([
+  ...[1, -1].map((s) => tint(new THREE.CylinderGeometry(0.26, 0.26, 0.66, 16).rotateZ(Math.PI / 2 + s * 0.12).translate(s * 0.48, 0.32, 0), 0x3d7f8f)),
+  ...[1, -1].map((s) => tint(new THREE.CylinderGeometry(0.33, 0.33, 0.12, 16).rotateZ(Math.PI / 2).translate(s * 0.82, 0.36, 0), 0x2b5d69)),
+  cylinder(0.34, 0.1, 1.1, 0.98, 0xa9e2ff), ...[0, 1, 2, 3, 4].map((i) => ball(Math.cos(i * 1.257) * 0.42, 1.5 + (i % 2) * 0.16, Math.sin(i * 1.257) * 0.42, 0.13, 0xd8f4ff)),
+]);
+function ball(x: number, y: number, z: number, r: number, color: number) { return tint(new THREE.SphereGeometry(r, 10, 8).translate(x, y, z), color); }
+
+function gravelHeap() {
+  const geo = new THREE.SphereGeometry(1, 26, 10, 0, Math.PI * 2, 0, Math.PI / 2), at = geo.attributes.position, r = ITEM.radius[GRAVEL], colors = [0x8d8a85, 0xa29e97, 0x77746f, 0xb4afa6];
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)], rough = 1 + Math.sin(x * 9 + z * 5) * 0.07 + Math.sin(z * 13 - x * 4) * 0.05, flat = Math.hypot(x, z);
+    at.setXYZ(i, x * r * rough, Math.max(0, (1 - flat) * 1.5 + y * 0.12) * rough, z * r * rough);
+  }
+  geo.computeVertexNormals();
+  return merge([tint(geo, 0x928e88), ...Array.from({ length: 46 }, (_, i) => {
+    const a = i * 2.4, d = Math.sqrt(i / 46) * 0.98, s = 0.1 + (i * 7 % 5) * 0.035;
+    return tint(new THREE.DodecahedronGeometry(s, 0).rotateY(i).translate(Math.cos(a) * d * r, (1 - d) * 1.55 + 0.05, Math.sin(a) * d * r), colors[i % 4]);
+  })]);
+}
+
+function bulldozer() {
+  const yellow = 0xf2b01e, dark = 0x23262b, steel = 0x8d9299, parts = [
+    box(1.5, 0.75, 2.3, 0, 1.05, 0.1, yellow), box(1.2, 0.6, 1.1, 0, 1.6, 0.8, yellow), box(1.25, 1.1, 1.05, 0, 2, -0.5, 0x1b232c), box(1.4, 0.12, 1.25, 0, 2.6, -0.5, yellow),
+    ...[1, -1].flatMap((x) => [-1, 0.02].map((z) => box(0.1, 1.1, 0.1, x * 0.62, 2, z, yellow))),
+    cylinder(0.07, 0.07, 0.7, 2.2, dark).translate(0.38, 0, 1), cylinder(0.14, 0.14, 0.2, 2.76, 0xff8a1e).translate(0, 0, -0.5),
+    box(2.7, 0.95, 0.14, 0, 0.6, 2.05, steel), box(2.7, 0.16, 0.3, 0, 0.14, 2.12, 0x6c7178), box(2.7, 0.14, 0.24, 0, 1.08, 2.1, yellow),
+  ];
+  for (const s of [1, -1]) {
+    parts.push(box(0.5, 0.72, 2.5, s * 0.98, 0.42, -0.1, dark), box(0.14, 0.16, 1.7, s * 0.72, 0.62, 1.3, yellow));
+    for (const z of [-1, -0.35, 0.3, 0.85]) parts.push(tint(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 12).rotateZ(Math.PI / 2).translate(s * 1.25, 0.4, z), steel));
+    for (const z of [-1.35, 1.15]) parts.push(tint(new THREE.CylinderGeometry(0.36, 0.36, 0.5, 14).rotateZ(Math.PI / 2).translate(s * 0.98, 0.42, z), dark));
+  }
+  return merge(parts);
+}
+
 /** One model for each of ITEMS, resting on y = 0, as it looks when it is on offer. */
-const MODELS = [bananaPeel, oilCan, nitroBottle, barricade, stoneFigure];
-const SIZES = [0.95, 0.85, 0.95, 0.42, 0.72];
+const MODELS = [bananaPeel, oilCan, nitroBottle, barricade, stoneFigure, roadworkSign, saleStand, burstPipe];
+const SIZES = [0.95, 0.85, 0.95, 0.42, 0.72, 0.72, 0.75, 0.8];
 
 /** For the pictures on the item slot. */
 export const itemModels = () => MODELS.map((make, i) => {
-  const mesh = new THREE.Mesh(make(), new THREE.MeshLambertMaterial({ vertexColors: true })), size = [1.75, 1.45, 1.25, 0.58, 1][i];
+  const mesh = new THREE.Mesh(make(), new THREE.MeshLambertMaterial({ vertexColors: true })), size = [1.75, 1.45, 1.25, 0.58, 1, 1, 1.05, 1.15][i];
   mesh.scale.setScalar(size);
   mesh.position.y = i === 0 ? 0.35 : i === 3 ? 0.45 : 0;
   return mesh;
@@ -104,11 +161,17 @@ export class ItemsView {
   constructor(private scene: THREE.Scene, private field: Field, private ground: (x: number, z: number) => number, theme: Theme) {
     const matte = () => new THREE.MeshLambertMaterial({ vertexColors: true, color: new THREE.Color().setScalar(theme.night ? 1.7 : 1) });
     MODELS.forEach((make, i) => this.instances(ITEMS[i].id, make(), matte(), MAX));
-    this.instances('puddle', puddle(), new THREE.MeshPhongMaterial({ color: 0x0a0a12, specular: 0x8a7bd0, shininess: 70, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -14 }), ITEM.most, false);
+    this.instances('puddle', puddle(), new THREE.MeshPhongMaterial({ color: 0x0a0a12, specular: 0x8a7bd0, shininess: 70, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -14 }), ITEM.mostInMayhem, false);
+    this.instances('cone', trafficCone(), matte(), ITEM.mostInMayhem);
+    this.instances('gravel', gravelHeap(), matte(), 16);
+    this.instances('dozer', bulldozer(), matte(), 16);
+    this.instances('gold', new THREE.SphereGeometry(1.2, 20, 14), new THREE.MeshLambertMaterial({ color: 0xffd45a, emissive: 0xf0a010, emissiveIntensity: 0.6, transparent: true, opacity: 0.32, depthWrite: false }), MAX, false);
+    this.instances('goldring', new THREE.RingGeometry(1.25, 1.75, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb400, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), MAX, false);
+    this.instances('hole', new THREE.CircleGeometry(1.35, 11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14202a, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }), MAX, false);
     this.instances('ring', new THREE.RingGeometry(1.15, 1.5, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x35d6ff, transparent: true, opacity: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), MAX, false);
     this.instances('bubble', new THREE.SphereGeometry(1.05, 20, 14), new THREE.MeshLambertMaterial({ color: 0x8fe8ff, emissive: 0x35b6e0, emissiveIntensity: 0.5, transparent: true, opacity: 0.24, depthWrite: false }), MAX, false);
-    this.instances('board', new THREE.BoxGeometry(1.1, 0.3, 0.1), new THREE.MeshLambertMaterial(), ITEM.most * BOARDS);
-    this.instances('spray', new THREE.CylinderGeometry(0.62, 0.16, 1, 12, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: theme.night ? 0x8fb4d0 : 0xd8f1ff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }), 32, false);
+    this.instances('board', new THREE.BoxGeometry(1.1, 0.3, 0.1), new THREE.MeshLambertMaterial(), ITEM.mostInMayhem * BOARDS);
+    this.instances('spray', new THREE.CylinderGeometry(0.62, 0.16, 1, 12, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: theme.night ? 0x8fb4d0 : 0xd8f1ff, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }), 64, false);
 
     const [stump, top] = hydrant(), hydrants = field.fixtures.filter((f) => f.kind === 'hydrant').length;
     this.instances('stump', stump, matte(), hydrants);
@@ -135,19 +198,19 @@ export class ItemsView {
   }
 
   /** `emit` throws up a drop of water. */
-  update({ items, tick }: { items: ItemState; tick: number }, alpha: number, time: number, dt: number, at: THREE.Vector3, emit: Emit) {
+  update({ items, tick, mayhem }: { items: ItemState; tick: number; mayhem?: unknown }, alpha: number, time: number, dt: number, at: THREE.Vector3, emit: Emit) {
     const { m, ground } = this, near = (p: { x: number; z: number }) => (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < SHOWN * SHOWN;
     this.counts = {};
     this.field.boxes.forEach((b, i) => {
       const { gen, readyAt } = items.boxes[i];
       if (tick < readyAt || !near(b)) return;
-      const kind = itemAt(i, gen), y = ground(b.x, b.z), bob = this.calm ? 0 : Math.sin(time * 2.4 + i) * 0.1, size = SIZES[kind];
+      const kind = itemAt(i, gen, !!mayhem), y = ground(b.x, b.z), bob = this.calm ? 0 : Math.sin(time * 2.4 + i) * 0.1, size = SIZES[kind];
       m.makeRotationY(time * 1.4 + i).scale(this.axis.setScalar(size)).setPosition(b.x, y + 0.62 + bob, b.z);
       this.put(ITEMS[kind].id, m);
-      this.put('bubble', m.makeTranslation(b.x, y + 1.25 + bob, b.z));
-      this.put('ring', m.makeTranslation(b.x, y + 0.1, b.z));
+      this.put(isRare(kind) ? 'gold' : 'bubble', m.makeTranslation(b.x, y + 1.25 + bob, b.z));
+      this.put(isRare(kind) ? 'goldring' : 'ring', m.makeTranslation(b.x, y + 0.1, b.z));
     });
-    for (const t of items.things) if (near(t)) this.thing(t, tick, alpha);
+    for (const t of items.things) if (near(t)) this.thing(t, tick, alpha, mayhem ? ITEM.mayhem.stoneScale : 1, dt, emit);
     this.fixtures(items, tick, alpha, dt, near, emit);
     for (const [name, mesh] of Object.entries(this.meshes)) {
       mesh.count = this.counts[name] ?? 0;
@@ -169,15 +232,30 @@ export class ItemsView {
     return this.m.makeRotationAxis(this.axis.set(Math.cos(towards), 0, -Math.sin(towards)), angle);
   }
 
-  private thing(t: Thing, tick: number, alpha: number) {
+  private thing(t: Thing, tick: number, alpha: number, stone: number, dt: number, emit: Emit) {
     if (t.kind === STONE) {
       // Drawn a little behind, where it was between the last two ticks.
       const back = (1 - alpha) * DT, x = t.x - t.vx * back, z = t.z - t.vz * back, tip = t.tip - t.roll * back;
-      const centre = (STONE_HEIGHT / 2) * Math.abs(Math.cos(tip)) + STONE_RADIUS * Math.abs(Math.sin(tip));
+      const centre = ((STONE_HEIGHT / 2) * Math.abs(Math.cos(tip)) + STONE_RADIUS * Math.abs(Math.sin(tip))) * stone;
       this.topple(t.lean, tip).setPosition(x, this.ground(x, z) + t.y + centre, z);
-      this.m.multiply(this.n.makeRotationY(t.heading - t.spin * back)).multiply(this.n.makeTranslation(0, -STONE_HEIGHT / 2, 0));
+      this.m.multiply(this.n.makeRotationY(t.heading - t.spin * back)).multiply(this.n.makeScale(stone, stone, stone)).multiply(this.n.makeTranslation(0, -STONE_HEIGHT / 2, 0));
       this.put('stone', this.m);
-    } else if (t.kind !== BARRICADE) this.put(t.kind === OIL ? 'puddle' : ITEMS[t.kind].id, this.rest(t.x, t.z, t.heading, t.kind === OIL ? 0.1 : 0.03));
+    } else if (t.kind === GRAVEL || t.kind === DOZER) {
+      // Rise out of the ground and sink back into it.
+      const age = Math.min(tick + alpha - t.born, t.until - tick - alpha) * DT, up = Math.max(0.02, Math.min(1, age * 3)), shake = t.kind === DOZER && !this.calm ? Math.sin(tick * 0.9) * 0.012 : 0;
+      this.put(t.kind === GRAVEL ? 'gravel' : 'dozer', this.rest(t.x, t.z, t.heading, 0.03 + shake).multiply(this.n.makeScale(1, up, 1)));
+    } else if (t.kind === CONE) {
+      if (t.hp > 0) return void this.put('cone', this.rest(t.x, t.z, t.heading, 0.03));
+      const age = (tick - (t.until - ITEM.barricade.debris) + alpha) * DT, x = t.x + t.vx * 0.7 * Math.min(age, 1.2), z = t.z + t.vz * 0.7 * Math.min(age, 1.2);
+      this.topple(Math.atan2(t.vx, t.vz), Math.min(age, 1.2) * 8).setPosition(x, this.ground(x, z) + Math.max(0.25, 6 * age - 9 * age * age), z);
+      this.put('cone', this.m);
+    } else if (t.kind === GEYSER) {
+      const age = (tick + alpha - t.born) * DT, left = (t.until - tick - alpha) * DT, force = Math.min(1, age * 5, left), y = this.ground(t.x, t.z), wobble = this.calm ? 1 : 1 + Math.sin(age * 27) * 0.08;
+      this.put('hole', this.rest(t.x, t.z, t.heading, 0.09));
+      this.put('spray', this.m.makeScale(1.5 * force + 0.01, 5.5 * force * wobble + 0.01, 1.5 * force + 0.01).setPosition(t.x, y + 0.05, t.z));
+      if (Math.random() < dt * 60 * force) emit(t.x + (Math.random() - 0.5) * 1.6, y + 1 + Math.random() * 4 * force, t.z + (Math.random() - 0.5) * 1.6, 3 * force);
+    } else if (t.kind === CROWD) return; // drawn with the pedestrians
+    else if (t.kind !== BARRICADE) this.put(t.kind === OIL ? 'puddle' : ITEMS[t.kind].id, this.rest(t.x, t.z, t.heading, t.kind === OIL ? 0.1 : 0.03));
     else if (t.hp > 0) this.put('barricade', this.rest(t.x, t.z, t.heading, 0.03));
     else this.debris(t, (tick - (t.until - ITEM.barricade.debris) + alpha) * DT);
   }

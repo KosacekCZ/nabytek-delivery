@@ -1,7 +1,7 @@
 # Nábytek delivery
 
-3D arcade furniture delivery in three cities. Two modes: Race, against three AI vans, and Express, against the clock in
-an open city. Three.js, TypeScript, Vite.
+3D arcade furniture delivery in three cities. Three modes: Race, against three AI vans, Express, against the clock in
+an open city, and Mayhem, the same with sabotage and police. Three.js, TypeScript, Vite.
 
     npm install
     npm run dev      # dev server
@@ -23,9 +23,25 @@ an open city. Three.js, TypeScript, Vite.
 - With an order on board, close calls, drifts and jumps earn tips, more for each one in a row. Hard knocks cut the fee.
 - The shift is 3 or 5 minutes, or open-ended with each delivery adding time.
 
+## Mayhem rules
+
+Ten minutes in the open city, always with four players: the computer drives for whoever is missing, at the pace chosen under Rivals. Most money wins.
+
+- Everyone has offers of their own, which nobody else sees or can take. Every crash and trap costs part of the fee, and at 0 % the order is lost.
+- Three item slots, on the keys 1, 2 and 3 by their place on the keyboard, so + ě š on a Czech one. E uses the first full slot.
+- Enter gets out of the van and back in. On foot, W and S walk, A and D turn, Shift runs. Items work the same. Whoever is run over lies down for two seconds.
+- A barricade takes 95 % of the speed and breaks. The Dekorace is 1.5 times as large and heavier.
+- Rare items, in golden bubbles: Road under construction closes a street with a bulldozer, gravel, cones and barricades. Furniture sale draws a crowd onto the road. Burst water main throws vans up.
+- The third pedestrian brings two police cars. Staying within 7.5 m of one for 1.5 s, nearly standing, is an arrest; on foot, being within 3.6 m. Being 80 m away from all of them for 8 s
+  shakes them off and clears the record.
+- Whoever is arrested keeps their money, watches the others (left and right switch) and gets an item every 8 seconds, which lands in front of the one they watch.
+
+It is Express with `world.mayhem` set. Rules, balance, police and the computer's players are in `src/sim/mayhem.ts`, the odds and strength of items under `mayhem` in
+`src/sim/items.ts`. Drawing: `src/render/mayhemView.ts` (police, signs) and `figure.ts` (drivers on foot).
+
 ## Items and street furniture
 
-In both modes, drive through a bubble to pick up an item and press E (or its button on a phone) to use it. You can hold one at a time.
+In Race and Express, drive through a bubble to pick up an item and press E (or its button on a phone) to use it. You can hold one at a time.
 
 - Banana peel: whoever hits it spins round. Engine oil: a puddle that takes the grip away and stays.
 - Super nitro: 2.5 seconds, faster than the boost and free of it.
@@ -132,7 +148,7 @@ device. Codes are checked before use; keep `parse` and `addRecords` strict when 
 
 "Play with friends" opens a room for up to 4 players, in both modes. The others join with its code or link
 (`?room=CODE`). Whoever opened the room picks the mode, map and rules, and starts. In a race the computer drives the free
-vans. In Express everyone shares the city, the orders and the clock, and the most money wins. The profile's totals count
+vans. In Express everyone shares the city, the orders and the clock, and the most money wins. In Mayhem the computer fills the free places too. The profile's totals count
 these games, but its records count solo games only.
 
 There is no game server. The browsers connect to each other over WebRTC. The free public [PeerJS](https://peerjs.com) service

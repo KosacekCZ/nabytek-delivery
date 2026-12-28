@@ -3,7 +3,7 @@ import { STREET, type City } from '../sim/city.ts';
 import { DT } from '../sim/config.ts';
 import { hash } from '../sim/delivery.ts';
 import type { ExpressWorld } from '../sim/express.ts';
-import { touch } from '../sim/items.ts';
+import { CROWD, ITEM, shopper, touch, type Thing } from '../sim/items.ts';
 import { isDown, PEDESTRIANS, walkerAt, walkers, type Walker } from '../sim/pedestrians.ts';
 import { box, merge, random, tint } from './geo.ts';
 import { ELBOW_L, FOOT_L, HAND_L, HEAD, HIP_L, HIP_R, JOINTS, KNEE_L, Ragdoll, SHOULDER_L, SHOULDER_R, stride, type Surroundings } from './ragdoll.ts';
@@ -13,6 +13,9 @@ const SHOWN = 170;
 const LIES = 9, FADES = 0.5;
 /** Larger than life, though less so than the customers, who have to be found. */
 const LARGER = 1.2;
+
+/** Most people of furniture sales at a time. */
+const SHOPPERS = 90;
 
 const SKIN = [0xf4c9a8, 0xf0bd9c, 0xe3a981, 0xc68a5f, 0x8f5f3f];
 const HAIR = [0x2a201d, 0x4a3426, 0x7a5233, 0xb98a4e, 0xd8c08a, 0x9b9a98, 0xa4452a];
@@ -63,7 +66,7 @@ export class PedestriansView {
   private readonly y = new THREE.Vector3(0, 1, 0);
 
   constructor(scene: THREE.Scene, private city: City) {
-    const most = city.streets.length * PEDESTRIANS.perStreet, material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const most = city.streets.length * PEDESTRIANS.perStreet + SHOPPERS, material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     for (const part of Object.keys(MODELS) as Part[]) {
       const mesh = this.meshes[part] = new THREE.InstancedMesh(MODELS[part](), material, most * PER_PERSON[part]);
       mesh.castShadow = true;
@@ -134,6 +137,7 @@ export class PedestriansView {
       if (grown <= 0) return;
       this.draw(person, grown < 1 ? this.shrink(joints, grown) : joints, person.size * grown);
     });
+    if (world.mayhem) for (const t of world.items.things) if (t.kind === CROWD) this.shoppers(t, world, now, dt, van);
     for (const [part, mesh] of Object.entries(this.meshes) as [Part, THREE.InstancedMesh][]) {
       mesh.count = this.counts[part];
       mesh.instanceMatrix.needsUpdate = true;
@@ -141,11 +145,38 @@ export class PedestriansView {
     }
   }
 
+  /** The people of a furniture sale. Whoever was hit has lost their bit. */
+  private shoppers(t: Thing, world: ExpressWorld, now: number, dt: number, van: THREE.Vector3) {
+    if (Math.hypot(t.x - van.x, t.z - van.z) > SHOWN) return;
+    const share = Math.max(0.01, Math.min(1, ((now - t.born) * DT) / FADES, ((t.until - now) * DT) / FADES));
+    for (let k = 0; k < ITEM.crowd.people; k++) {
+      const person = this.people[(t.id * 37 + k * 11) % this.people.length], key = 1e6 + t.id * 32 + k, up = t.hp >> k & 1;
+      let body = this.fallen.get(key);
+      if (up || !body) {
+        const p = shopper(t, k, now), a = shopper(t, k, now - 6), b = shopper(t, k, now + 6), speed = Math.hypot(b.x - a.x, b.z - a.z) / (12 * DT);
+        this.step(p, Math.atan2(b.x - a.x, b.z - a.z), speed, 0, now + k * 20, person.size);
+        if (up) {
+          this.draw(person, share < 1 ? this.shrink(this.joints, share) : this.joints, person.size * share);
+          continue;
+        }
+        const by = [...world.cars].sort((c, d) => Math.hypot(c.x - p.x, c.z - p.z) - Math.hypot(d.x - p.x, d.z - p.z))[0];
+        this.fallen.set(key, body = new Ragdoll(this.joints, person.size, by.vx * PEDESTRIANS.fling, by.vz * PEDESTRIANS.fling, random(key)));
+      }
+      body.move(dt, this.around);
+      this.draw(person, share < 1 ? this.shrink(body.at, share) : body.at, person.size * share);
+    }
+  }
+
   /** Put a walker's joints at `p` into `joints`, in mid-step. */
   private stand(w: Walker, { size }: Person, tick: number, p: { x: number; z: number }) {
-    const { city, joints } = this, a = walkerAt(city, w, tick, -0.4), b = walkerAt(city, w, tick, 0.4), h = Math.atan2(b.x - a.x, b.z - a.z), sin = Math.sin(h), cos = Math.cos(h);
-    const run = Math.abs(w.pace) > 2 ? 1 : 0, swing = run ? 0.75 : 0.48, step = 4 * 0.52 * Math.sin(swing) * size * (run ? 1.5 : 1);
-    stride(((Math.abs(w.pace) * tick * DT) / step) * Math.PI * 2, swing, run, joints);
+    const { city } = this, a = walkerAt(city, w, tick, -0.4), b = walkerAt(city, w, tick, 0.4);
+    this.step(p, Math.atan2(b.x - a.x, b.z - a.z), Math.abs(w.pace), Math.abs(w.pace) > 2 ? 1 : 0, tick, size);
+  }
+
+  private step(p: { x: number; z: number }, h: number, pace: number, run: number, tick: number, size: number) {
+    const { city, joints } = this, sin = Math.sin(h), cos = Math.cos(h);
+    const swing = run ? 0.75 : 0.48, step = 4 * 0.52 * Math.sin(swing) * size * (run ? 1.5 : 1);
+    stride(((pace * tick * DT) / step) * Math.PI * 2, swing, run, joints);
     const y = city.ground(p.x, p.z) + 0.05;
     for (let k = 0; k < joints.length; k += 3) {
       const x = joints[k] * size, z = joints[k + 2] * size;

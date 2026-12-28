@@ -6,7 +6,7 @@ import { City } from '../src/sim/city.ts';
 import { TRACK } from '../src/sim/config.ts';
 import { createExpress, driveCourier, stepExpress, type ExpressWorld } from '../src/sim/express.ts';
 import { cityField, trackField, type Field } from '../src/sim/field.ts';
-import { BANANA, BARRICADE, isBroken, ITEM, ITEMS, itemAt, NITRO, OIL, STONE } from '../src/sim/items.ts';
+import { BANANA, BARRICADE, isBroken, ITEM, ITEMS, isRare, itemAt, NITRO, OIL, STONE } from '../src/sim/items.ts';
 import { MAPS } from '../src/sim/maps.ts';
 import { Track } from '../src/sim/track.ts';
 import { createWorld, stepWorld, type World } from '../src/sim/world.ts';
@@ -166,7 +166,10 @@ it('places nothing outside the walls or on top of each other', () => {
   }
   const t = new Track(MAPS[2]);
   for (const b of trackField(t).boxes) expect(Math.abs(b.d)).toBeLessThan(TRACK.halfWidth - 1);
-  expect(new Set(Array.from({ length: 200 }, (_, i) => itemAt(i, 0))).size).toBe(ITEMS.length);
+  // The rare ones are for Mayhem only.
+  const seen = (mayhem: boolean) => [...new Set(Array.from({ length: 400 }, (_, i) => itemAt(i, 0, mayhem)))].sort();
+  expect(seen(false)).toEqual(ITEMS.map((_, i) => i).filter((i) => !isRare(i)));
+  expect(seen(true)).toEqual(ITEMS.map((_, i) => i));
 });
 
 it('computer drivers pick items up, use them and fall for some', () => {
@@ -184,7 +187,7 @@ it('computer drivers pick items up, use them and fall for some', () => {
   }
   console.log('three races between computer drivers:', JSON.stringify(count));
   expect(count.item).toBeGreaterThan(15);
-  for (const i of ITEMS) expect(count[`use ${i.id}`], i.id).toBeGreaterThan(0);
+  ITEMS.forEach((item, i) => isRare(i) ? expect(count[`use ${item.id}`]).toBeUndefined() : expect(count[`use ${item.id}`], item.id).toBeGreaterThan(0));
 });
 
 describe('items over a slow connection', () => {

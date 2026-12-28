@@ -1,4 +1,4 @@
-import { angleDiff, clamp, forwardSpeed, maxYawRate, type CarInput } from './car.ts';
+import { angleDiff, clamp, forwardSpeed, maxYawRate, NO_INPUT, type CarInput } from './car.ts';
 import { CAR, CAR_SPECS, DIFFICULTIES, TURBO, type Skill } from './config.ts';
 import { hash, kindAt, slotsAhead, wants } from './delivery.ts';
 import { trackField } from './field.ts';
@@ -17,7 +17,7 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
   const { catchUp, ease, share } = DIFFICULTIES[world.settings.difficulty];
   const v = forwardSpeed(car);
 
-  if (world.raceTick < skill.reaction) return { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false };
+  if (world.raceTick < skill.reaction) return { ...NO_INPUT, throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false };
 
   // Traffic: move to the side with more room around the nearest slower car ahead.
   let dodge = 0, nearest = 8 + v * 0.45, blocked = false;
@@ -94,6 +94,7 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
 
   car.stuckTicks = Math.abs(v) < 2 ? car.stuckTicks + 1 : 0;
   return {
+    ...NO_INPUT,
     throttle: v < limit ? 1 : 0,
     brake: v > limit + 1.5 ? clamp((v - limit) / 6, 0.2, 1) : 0,
     steer,
