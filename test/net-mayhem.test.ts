@@ -17,11 +17,11 @@ it('keeps a game of mayhem the same for everyone over a slow connection', () => 
   };
   const n = network(make, 1, [2, 3], (g, seat) => {
     const w = g.world as ExpressWorld, p = w.mayhem!.players[seat], i = driveCourier(w, city, 0.75, seat), t = w.tick % 900;
-    // Get out for a walk now and then, and use whatever there is.
+    // Get out now and then to walk in a circle, and use whatever there is.
     const enter = t > 700 && t < 704 && !p.out || t > 800 && t < 804 && !!p.out, slot = w.tick % 200 < 4 ? 1 + Math.floor(w.tick / 200) % 3 : 0;
     // Stopped, so that the van can be left.
     const brake = t > 640 && t <= 704 ? 1 : i.brake > 0.3 ? 1 : 0;
-    return { ...i, enter, slot, brake, throttle: p.out ? 0 : brake ? 0 : i.throttle, steer: p.out ? 0 : Math.abs(i.steer) > 0.2 ? Math.sign(i.steer) : 0 };
+    return { ...i, enter, slot, brake, look: p.out ? w.tick / 40 : 0, throttle: p.out ? 1 : brake ? 0 : i.throttle, steer: p.out ? 0 : Math.abs(i.steer) > 0.2 ? Math.sign(i.steer) : 0 };
   });
   n.run(60 * 150);
   const { world } = n.host.game as Extract<Game, { kind: 'express' }>;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CATALOG } from '../sim/catalog.ts';
 import { DT } from '../sim/config.ts';
 import type { Field } from '../sim/field.ts';
-import { BARRICADE, CONE, CROWD, DOZER, GEYSER, GRAVEL, isBroken, isRare, ITEM, itemAt, ITEMS, OIL, STONE, type ItemState, type Thing } from '../sim/items.ts';
+import { BANG, BARRICADE, CONE, CROWD, DOZER, GEYSER, GRAVEL, isBroken, isRare, ITEM, itemAt, ITEMS, OIL, STONE, SUV, WRECK, wreckAt, type ItemState, type Thing } from '../sim/items.ts';
 import { buildLamps, type Placed } from './city.ts';
 import { furniture } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
@@ -120,13 +120,46 @@ function bulldozer() {
   return merge(parts);
 }
 
+const wheel = (x: number, z: number, r = 0.36) => [tint(new THREE.CylinderGeometry(r, r, 0.28, 16).rotateZ(Math.PI / 2).translate(x, r, z), 0x15171a), tint(new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.3, 10).rotateZ(Math.PI / 2).translate(x, r, z), 0x9aa0a8)];
+const wheels = (r: number, ...at: number[]) => at.flatMap((z) => [...wheel(0.84, z, r), ...wheel(-0.84, z, r)]);
+
+/** A big black SUV with its nose pushed in and the bonnet up. */
+const suv = () => merge([
+  box(1.94, 0.72, 3.5, 0, 0.98, -0.45, 0x0d0f12), box(1.9, 0.6, 0.9, 0, 0.9, 1.65, 0x0d0f12), box(1.72, 0.62, 2.7, 0, 1.6, -0.75, 0x1f2a35), box(1.7, 0.12, 2.6, 0, 1.95, -0.8, 0x0d0f12),
+  ...[1, -1].flatMap((s) => [box(0.06, 0.62, 0.12, s * 0.85, 1.6, -0.5, 0x0d0f12), box(0.06, 0.62, 0.12, s * 0.85, 1.6, -1.6, 0x0d0f12), box(0.07, 0.08, 2.3, s * 0.72, 2.05, -0.8, 0xaeb4bb), box(0.1, 0.12, 3.4, s * 1, 0.55, -0.2, 0xaeb4bb), box(0.34, 0.2, 0.08, s * 0.68, 1.12, -2.2, 0xc01818)]),
+  box(1.98, 0.22, 4.2, 0, 0.5, -0.1, 0x24282d), tint(new THREE.BoxGeometry(1.7, 0.07, 1.15).translate(0, 0, 0.5).rotateX(-0.62).translate(0, 1.3, 0.95), 0x171a1f),
+  tint(new THREE.BoxGeometry(1.5, 0.34, 0.12).rotateY(0.16).translate(0.06, 0.92, 2.1), 0x8d9299), box(0.5, 0.35, 0.5, 0.1, 1.12, 1.6, 0x55595f), box(0.34, 0.2, 0.1, -0.72, 1, 2.08, 0xfff6d5), ...wheels(0.44, 1.35, -1.55),
+]);
+
+/** An everyday car, white where the paint goes, with one side stove in. */
+const wreck = () => merge([
+  box(1.7, 0.6, 1.5, 0.06, 0.7, 1.3, 0xffffff).rotateY(0.09), box(1.8, 0.62, 2.7, 0, 0.7, -0.7, 0xffffff), box(1.54, 0.56, 2.1, 0, 1.26, -0.25, 0x1b232c), box(1.48, 0.1, 1.7, 0, 1.57, -0.3, 0xffffff), box(1.8, 0.2, 4.1, 0, 0.42, 0, 0x2a2e33),
+  tint(new THREE.BoxGeometry(0.1, 0.5, 1.2).rotateY(0.32).translate(0.92, 0.74, 0.2), 0x7b8087), tint(new THREE.BoxGeometry(1.5, 0.06, 0.95).translate(0, 0, 0.45).rotateX(-0.5).translate(0, 1.04, 0.9), 0xe4e4e4),
+  tint(new THREE.BoxGeometry(1.6, 0.16, 0.1).rotateZ(0.2).translate(0.1, 0.4, 2.12), 0x55595f), ...[1, -1].map((s) => box(0.36, 0.2, 0.06, s * 0.65, 0.8, -2.06, 0xc01818)), ...wheels(0.34, 1.3, -1.3),
+]);
+const WRECK_COLORS = [0xc8372d, 0x2f6fb5, 0xd9a321];
+
+/** What a crash leaves on the asphalt: glass and bits of bumper. */
+const shards = () => merge(Array.from({ length: 34 }, (_, i) => {
+  const a = i * 2.4, d = Math.sqrt(i / 34) * 5.2, s = 0.1 + (i * 7 % 5) * 0.05;
+  return box(s, 0.03, s * 1.6, 0, 0.03, 0, [0xd8f4ff, 0x9fb7c4, 0x23262b, 0xc01818][i % 4]).rotateY(i * 1.7).translate(Math.cos(a) * d, 0, Math.sin(a) * d);
+}));
+
+/** The black SUV nose to nose with a red car, and a bang between them. */
+const crashSign = () => {
+  const star = (r: number, z: number, color: number) => Array.from({ length: 2 }, (_, i) => tint(new THREE.CylinderGeometry(r, r, 0.05, 3).rotateX(Math.PI / 2).rotateZ(i * Math.PI).translate(0, 1.35, z), color));
+  const car = (geo: THREE.BufferGeometry, s: number) => geo.scale(0.36, 0.42, 0.36).rotateY((s * Math.PI) / 2).translate(-s * 0.72, 0, 0), red = wreck(), paint = red.attributes.color;
+  for (let i = 0; i < paint.count; i++) if (paint.getX(i) > 0.7 && paint.getZ(i) > 0.7) paint.setXYZ(i, 0.58, 0.04, 0.03);
+  return merge([car(suv(), 1), car(red, -1), ...star(0.62, 0.3, 0xf0602a), ...star(0.4, 0.34, 0xffd428)]);
+};
+
 /** One model for each of ITEMS, resting on y = 0, as it looks when it is on offer. */
-const MODELS = [bananaPeel, oilCan, nitroBottle, barricade, stoneFigure, roadworkSign, saleStand, burstPipe];
-const SIZES = [0.95, 0.85, 0.95, 0.42, 0.72, 0.72, 0.75, 0.8];
+const MODELS = [bananaPeel, oilCan, nitroBottle, barricade, stoneFigure, roadworkSign, saleStand, burstPipe, crashSign];
+const SIZES = [0.95, 0.85, 0.95, 0.42, 0.72, 0.72, 0.75, 0.8, 0.78];
 
 /** For the pictures on the item slot. */
 export const itemModels = () => MODELS.map((make, i) => {
-  const mesh = new THREE.Mesh(make(), new THREE.MeshLambertMaterial({ vertexColors: true })), size = [1.75, 1.45, 1.25, 0.58, 1, 1, 1.05, 1.15][i];
+  const mesh = new THREE.Mesh(make(), new THREE.MeshLambertMaterial({ vertexColors: true })), size = [1.75, 1.45, 1.25, 0.58, 1, 1, 1.05, 1.15, 1.02][i];
   mesh.scale.setScalar(size);
   mesh.position.y = i === 0 ? 0.35 : i === 3 ? 0.45 : 0;
   return mesh;
@@ -156,6 +189,7 @@ export class ItemsView {
   private m = new THREE.Matrix4();
   private n = new THREE.Matrix4();
   private axis = new THREE.Vector3();
+  private paint = new THREE.Color();
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(private scene: THREE.Scene, private field: Field, private ground: (x: number, z: number) => number, theme: Theme) {
@@ -165,6 +199,9 @@ export class ItemsView {
     this.instances('cone', trafficCone(), matte(), ITEM.mostInMayhem);
     this.instances('gravel', gravelHeap(), matte(), 16);
     this.instances('dozer', bulldozer(), matte(), 16);
+    this.instances('suv', suv(), matte(), 12);
+    this.instances('wreck', wreck(), matte(), 36);
+    this.instances('shards', shards(), matte(), 12, false);
     this.instances('gold', new THREE.SphereGeometry(1.2, 20, 14), new THREE.MeshLambertMaterial({ color: 0xffd45a, emissive: 0xf0a010, emissiveIntensity: 0.6, transparent: true, opacity: 0.32, depthWrite: false }), MAX, false);
     this.instances('goldring', new THREE.RingGeometry(1.25, 1.75, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb400, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), MAX, false);
     this.instances('hole', new THREE.CircleGeometry(1.35, 11).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x14202a, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }), MAX, false);
@@ -254,10 +291,27 @@ export class ItemsView {
       this.put('hole', this.rest(t.x, t.z, t.heading, 0.09));
       this.put('spray', this.m.makeScale(1.5 * force + 0.01, 5.5 * force * wobble + 0.01, 1.5 * force + 0.01).setPosition(t.x, y + 0.05, t.z));
       if (Math.random() < dt * 60 * force) emit(t.x + (Math.random() - 0.5) * 1.6, y + 1 + Math.random() * 4 * force, t.z + (Math.random() - 0.5) * 1.6, 3 * force);
-    } else if (t.kind === CROWD) return; // drawn with the pedestrians
+    } else if (t.kind === SUV || t.kind === WRECK) this.crashed(t, tick, alpha, dt, emit);
+    else if (t.kind === CROWD) return; // drawn with the pedestrians
     else if (t.kind !== BARRICADE) this.put(t.kind === OIL ? 'puddle' : ITEMS[t.kind].id, this.rest(t.x, t.z, t.heading, t.kind === OIL ? 0.1 : 0.03));
     else if (t.hp > 0) this.put('barricade', this.rest(t.x, t.z, t.heading, 0.03));
     else this.debris(t, (tick - (t.until - ITEM.barricade.debris) + alpha) * DT);
+  }
+
+  private crashed(t: Thing, tick: number, alpha: number, dt: number, emit: Emit) {
+    const age = tick + alpha - t.born, { x, z, heading } = wreckAt(t, tick + alpha), size = Math.max(0.01, Math.min(1, age / 7, (t.until - tick - alpha) / 20)), after = (age - BANG) * DT;
+    // A hop at the bang
+    const hop = after > 0 && after < 0.45 ? Math.sin((after / 0.45) * Math.PI) * 0.55 : 0;
+    const k = this.put(t.kind === SUV ? 'suv' : 'wreck', this.rest(x, z, heading, 0.04 + hop).multiply(this.n.makeScale(size, size, size)));
+    if (t.kind === WRECK) {
+      if (k >= 0) this.meshes.wreck.setColorAt(k, this.paint.setHex(WRECK_COLORS[t.at % 3]));
+      return;
+    }
+    if (after < 0) return;
+    this.put('shards', this.rest(t.x, t.z, t.lean, 0.05).multiply(this.n.makeScale(Math.min(1, after * 6), 1, Math.min(1, after * 6))));
+    // Steam from the radiator, a burst of it at first
+    const y = this.ground(x, z) + 1.4, ahead = 1.7;
+    if (Math.random() < dt * (after < 0.4 ? 70 : 9)) emit(x + Math.sin(heading) * ahead + (Math.random() - 0.5), y, z + Math.cos(heading) * ahead + (Math.random() - 0.5), 2.2);
   }
 
   private debris(t: Thing, age: number) {

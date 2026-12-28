@@ -25,7 +25,7 @@ import { clamp, type CarInput } from './sim/car.ts';
 import { City } from './sim/city.ts';
 import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
 import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
-import { BANANA, NITRO, OIL, type ItemEvent } from './sim/items.ts';
+import { BANANA, BANG, NITRO, OIL, SUV, type ItemEvent } from './sim/items.ts';
 import { MAPS } from './sim/maps.ts';
 import { inVan, MAYHEM, PACES, whereabouts, watched } from './sim/mayhem.ts';
 import { Track } from './sim/track.ts';
@@ -60,7 +60,7 @@ const cities = MAPS.map((m) => new City(m));
 let track = tracks[0];
 let city = cities[0];
 const profile = new PlayerProfile();
-const input = new LocalInput($('pads'));
+const input = new LocalInput($('pads'), $('stage'));
 const sound = new Sound();
 let hud: Hud;
 let expressHud: ExpressHud;
@@ -170,6 +170,7 @@ function newShift({ shared, drivers, seed, night, weather }: Start) {
   city = cities.find((c) => c.map.id === shared.map)!;
   const mayhem = shared.game === 'mayhem' ? PACES[Math.max(0, DIFFICULTIES.findIndex((d) => d.id === shared.difficulty))] : undefined;
   shift = createExpress(city, drivers, mayhem === undefined ? shared.clock : MAYHEM.minutes, seed, weather, mayhem);
+  crashed.clear();
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
   view.load(city, night, weather);
@@ -249,6 +250,8 @@ function hearItem(e: ItemEvent) {
   else sound.hit(12);
 }
 
+/** Crashes that have been heard. */
+const crashed = new Set<number>();
 function tickShift(s: ExpressWorld, control: CarInput) {
   prev = snapshot();
   const wasOver = s.over, before = s.clock;
@@ -270,6 +273,7 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'hurt') sound.oof();
     else if (e.type === 'arrest') sound.arrest();
     else if (e.type === 'escape') sound.fanfare(true);
+    else if (e.type === 'sabotage') sound.sabotage();
     else if (e.type === 'ruined') sound.tone(196, 0.5, 0.3);
     else if (e.type === 'item' || e.type === 'use' || e.type === 'trap' || e.type === 'lamp' || e.type === 'hydrant') hearItem(e);
   }
@@ -277,6 +281,13 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     // The siren of the nearest police car
     const at = whereabouts(s, watched(s, me)), near = Math.min(...s.mayhem.police.filter((p) => p.target >= 0).map(({ car: c }) => Math.hypot(c.x - at.x, c.z - at.z)));
     if (near < 150) sound.siren(s.tick % 52 === 0, 1 - near / 150);
+  }
+  if (s.mayhem && mode === 'race') for (const t of s.items.things) {
+    const age = s.tick - t.born;
+    if (t.kind !== SUV || age < BANG || crashed.has(t.id)) continue;
+    crashed.add(t.id);
+    const at = whereabouts(s, watched(s, me)), near = 1 - Math.hypot(t.x - at.x, t.z - at.z) / 120;
+    if (near > 0 && age < BANG + 30) sound.crash(near);
   }
   expressHud.react(s);
   if (s.clock < 1200 !== before < 1200) sound.music.setHurry(s.clock < 1200);
@@ -366,6 +377,8 @@ function showHud() {
 function frame(elapsed: number, draw = true) {
   // Nobody can stop the clock for the others.
   const live = mode === 'race' || mode === 'results' || (mode === 'paused' && together());
+  const self = shift?.mayhem?.players[me];
+  input.walk(self?.out && mode !== 'menu' && mode !== 'results' ? self.heading : null, elapsed);
   const control = input.read();
   if (live) {
     accumulator += Math.min(elapsed, 0.1);
@@ -379,7 +392,7 @@ function frame(elapsed: number, draw = true) {
   if (!draw || view.renderCrate(Math.min(elapsed, 0.1))) return;
   const shown = play instanceof GuestPlay ? { ...(shift ?? world), ...(shift ? play.shown : { cars: play.shown.cars }) } as World | ExpressWorld : shift ?? world;
   sound.update(shown.cars[me], control.throttle, live && document.visibilityState === 'visible', inVan(shift?.mayhem ?? null, me));
-  view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase');
+  view.render(prev, shown, accumulator / DT, live || mode === 'menu' ? Math.min(elapsed, 0.1) : 0, me, mode === 'menu' ? 'orbit' : 'chase', input.look);
   if (shift && mode !== 'menu') expressHud.point(shown as ExpressWorld, view.yaw, elapsed);
 }
 
@@ -395,6 +408,9 @@ $('quit').onclick = () => { if (room) leaveRoom(); else toMenu(); };
 addEventListener('resize', measureMenu);
 for (const id of ['again', 'restart']) $(id).onclick = () => startRace();
 $('resume').onclick = () => setMode('race');
+/** Escape both frees the mouse and is a key, and which comes first depends on the browser. */
+let freedAt = -1e9;
+input.onRelease = () => { if (mode === 'race') { pause(); freedAt = performance.now(); } };
 const pause = () => { if (mode === 'race') { input.clear(); setMode('paused'); } };
 $('pause').onclick = pause;
 const volume = new VolumePanel(sound);
@@ -403,7 +419,7 @@ for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, () 
 addEventListener('keydown', (e) => {
   if (e.repeat || e.target instanceof HTMLInputElement && !['radio', 'range'].includes(e.target.type)) return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
-    if (mode === 'paused') setMode('race');
+    if (mode === 'paused') { if (performance.now() - freedAt > 300) setMode('race'); }
     else pause();
   } else if (e.code === 'KeyM') volume.toggleMute();
   else if (e.code === 'KeyN') volume.toggleMusic();

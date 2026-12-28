@@ -18,11 +18,41 @@ export class LocalInput {
   private touched = new Map<number, string>();
   /** Of PRESSED, those that went down since the last tick, so that a tap shorter than a frame counts. */
   private tapped = new Set<string>();
+  private on = false;
   /** Off on the menus, where arrow keys and Space belong to the form. */
-  enabled = false;
+  get enabled() { return this.on; }
+  set enabled(on: boolean) {
+    this.on = on;
+    this.grab();
+  }
   touch = matchMedia('(pointer: coarse)').matches;
+  /** Where the camera looks while on foot, as a heading and an angle down. Null in the van. */
+  look: { yaw: number; pitch: number } | null = null;
+  /** Called when the browser gives the mouse back to the player, who pressed Escape. */
+  onRelease = () => {};
 
-  constructor(pads: HTMLElement) {
+  constructor(pads: HTMLElement, private stage: HTMLElement) {
+    const turn = (x: number, y: number, rate: number) => {
+      if (!this.look || !this.on) return;
+      // Some browsers report a huge jump now and then.
+      const step = (v: number) => Math.max(-150, Math.min(150, v)) * rate;
+      this.look.yaw -= step(x);
+      this.look.pitch = Math.max(-0.35, Math.min(1.1, this.look.pitch + step(y) * 0.8));
+    };
+    // It works without the lock too, as a page in a frame may be refused one.
+    addEventListener('mousemove', (e) => { if (!this.touch) turn(e.movementX, e.movementY, 0.0026); });
+    stage.addEventListener('click', () => this.grab());
+    const fingers = new Map<number, { x: number; y: number }>();
+    stage.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+    addEventListener('pointermove', (e) => {
+      const last = fingers.get(e.pointerId);
+      if (!last) return;
+      turn(e.clientX - last.x, e.clientY - last.y, 0.006);
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, (e) => fingers.delete(e.pointerId));
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.on && this.look) this.onRelease(); });
+
     addEventListener('keydown', (e) => {
       const action = actionOf(e);
       if (!action) return;
@@ -65,19 +95,38 @@ export class LocalInput {
     this.tapped.clear();
   }
 
+  /** Take the mouse while someone walks, and give it back otherwise. */
+  private grab() {
+    const want = this.on && !!this.look && !this.touch, locked = document.pointerLockElement === this.stage;
+    if (locked && !want) document.exitPointerLock();
+    // Refused right after Escape: the next click on the picture tries again.
+    else if (want && !locked) void Promise.resolve(this.stage.requestPointerLock?.()).catch(() => {});
+  }
+
+  /** Call every frame with the heading of a player on foot, or null. Buttons on the screen turn the camera, as there is no mouse. */
+  walk(heading: number | null, dt: number) {
+    if ((heading === null) !== (this.look === null)) {
+      this.look = heading === null ? null : { yaw: heading, pitch: 0.22 };
+      this.grab();
+    }
+    if (!this.look) return;
+    const held = [...this.touched.values()];
+    this.look.yaw += ((held.includes('left') ? 1 : 0) - (held.includes('right') ? 1 : 0)) * 2.6 * dt;
+  }
+
   /** Call once a tick has acted on what `read` returned. */
   taken() { this.tapped.clear(); }
 
   read(): CarInput {
     if (!this.enabled) return NO_INPUT;
     const on = (a: string) => this.held.has(a) || this.tapped.has(a) || [...this.touched.values()].includes(a);
-    const brake = on('down');
+    const brake = on('down'), keys = (a: string) => (this.look ? this.held.has(a) : on(a));
     return {
       ...NO_INPUT,
       throttle: on('up') || (this.touch && !brake) ? 1 : 0,
       brake: brake ? 1 : 0,
-      steer: (on('right') ? 1 : 0) - (on('left') ? 1 : 0),
-      drift: on('drift'), boost: on('boost'), reset: on('reset'), use: on('use'), slot: [1, 2, 3].find((n) => on(`slot${n}`)) ?? 0, enter: on('enter'),
+      steer: (keys('right') ? 1 : 0) - (keys('left') ? 1 : 0),
+      drift: on('drift'), boost: on('boost'), reset: on('reset'), use: on('use'), slot: [1, 2, 3].find((n) => on(`slot${n}`)) ?? 0, enter: on('enter'), look: this.look?.yaw ?? 0,
     };
   }
 }

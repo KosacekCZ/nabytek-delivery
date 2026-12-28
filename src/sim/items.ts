@@ -1,5 +1,5 @@
 import { bounce } from './bounce.ts';
-import type { CarInput, CarState } from './car.ts';
+import { angleDiff, collideCars, type Body, type CarInput, type CarState } from './car.ts';
 import { DT, HOP, TICK_RATE } from './config.ts';
 import { hash, type PickupState } from './delivery.ts';
 import type { Field } from './field.ts';
@@ -17,10 +17,13 @@ export const ITEMS = [
   { id: 'roadworks', name: 'Road under construction', weight: 0, mayhem: 4 },
   { id: 'crowd', name: 'Furniture sale', weight: 0, mayhem: 3 },
   { id: 'geyser', name: 'Burst water main', weight: 0, mayhem: 4 },
+  { id: 'crash', name: 'Car crash', weight: 0, mayhem: 4 },
 ] as const;
-export const [BANANA, OIL, NITRO, BARRICADE, STONE, ROADWORKS, CROWD, GEYSER] = ITEMS.map((_, i) => i);
+export const [BANANA, OIL, NITRO, BARRICADE, STONE, ROADWORKS, CROWD, GEYSER, CRASH] = ITEMS.map((_, i) => i);
 /** What a road under construction is made of, besides barricades. Only ever on the road, never in a slot. */
 export const [GRAVEL, DOZER, CONE] = [20, 21, 22];
+/** The black SUV of a car crash, and the cars it runs into. */
+export const [SUV, WRECK] = [23, 24];
 export const isRare = (item: number) => item >= ROADWORKS;
 
 /** Balance. Times are in ticks, distances in metres, speeds in m/s. */
@@ -34,6 +37,7 @@ export const ITEM = {
   life: {
     [BANANA]: 60 * TICK_RATE, [OIL]: 45 * TICK_RATE, [BARRICADE]: 30 * TICK_RATE, [STONE]: 60 * TICK_RATE,
     [CROWD]: 22 * TICK_RATE, [GEYSER]: 25 * TICK_RATE, [GRAVEL]: 35 * TICK_RATE, [DOZER]: 35 * TICK_RATE, [CONE]: 35 * TICK_RATE,
+    [SUV]: 30 * TICK_RATE, [WRECK]: 30 * TICK_RATE,
   } as Record<number, number>,
   /** The oldest goes when there are more. */
   most: 24,
@@ -41,7 +45,7 @@ export const ITEM = {
   nitro: 2.5 * TICK_RATE,
   spin: 54,
   slick: 75,
-  radius: { [BANANA]: 0.4, [OIL]: 1.9, [STONE]: 0.5, [GEYSER]: 1.5, [GRAVEL]: 2.7, [DOZER]: 1.75, [CONE]: 0.3, [CROWD]: 0.35 } as Record<number, number>,
+  radius: { [BANANA]: 0.4, [OIL]: 1.9, [STONE]: 0.5, [GEYSER]: 1.5, [GRAVEL]: 2.7, [DOZER]: 1.75, [CONE]: 0.3, [CROWD]: 0.35, [SUV]: 1.2, [WRECK]: 1.2 } as Record<number, number>,
   barricade: { halfWidth: 2.2, halfDepth: 0.3, breakSpeed: 5, keep: 0.4, patience: 40, debris: 2.5 * TICK_RATE },
   /** Share of a hit that goes into the stone and into the van, and how bouncy it is. */
   stone: { given: 0.95, felt: 0.32, bounce: 0.3, gravity: 22 },
@@ -52,6 +56,8 @@ export const ITEM = {
   cone: { keep: 0.98 },
   /** How fast a burst main throws up whoever drives over it: 12.5 m/s is a bit over 3 m. */
   geyser: 12.5,
+  /** The SUV comes at `speed` from `run` metres away, and everything has stopped `settle` ticks after the bang. */
+  crash: { speed: 27, run: 26, settle: 42 },
   crowd: { people: 9, across: 5.2, along: 8 },
   lamp: { radius: 0.2, keep: 0.8 },
   hydrant: { radius: 0.35, keep: 0.92 },
@@ -102,7 +108,7 @@ export type ItemEvent =
 /** `mayhem` is set in that mode, where slots, people on foot and police cars come in. See mayhem.ts. */
 export interface ItemWorld { tick: number; drivers: Driver[]; cars: CarState[]; over: boolean; items: ItemState; events: unknown[]; mayhem?: Mayhem | null }
 /** Cars of the traffic, which also slip and get hit. */
-export interface Bystander { x: number; z: number; heading: number; vx: number; vz: number; loose: number; spin: number }
+export interface Bystander { x: number; z: number; heading: number; vx: number; vz: number; loose: number; spin: number; impact?: number }
 
 export const createItems = (field: Field): ItemState => ({ boxes: field.boxes.map(() => ({ gen: 0, readyAt: 0 })), things: [], laid: 0, broken: {} });
 
@@ -163,6 +169,7 @@ export function stepItems(world: ItemWorld, inputs: (CarInput | undefined)[], fi
   for (const t of items.things) {
     if (t.kind === STONE) moveStone(t, field, stoneRadius(!!mayhem));
     // Whoever walks in a crowd is hit like any other pedestrian.
+    if (t.kind === SUV || t.kind === WRECK) { meetWreck(world, t, cars, heights, traffic, emit); continue; }
     if (t.kind === CROWD || (t.kind === BARRICADE || t.kind === CONE) && t.hp <= 0) continue;
     cars.forEach((c, id) => {
       if (id === t.by && world.tick - t.born < ITEM.grace) return;
@@ -213,6 +220,7 @@ export function lay(world: ItemWorld, kind: number, by: number, x: number, z: nu
   Object.assign(t, { vx: 0, vz: 0, heading });
   items.things.push(t);
   if (items.things.length > most) items.things.shift();
+  return t;
 }
 
 /** Close a street: a digger on one side, a heap of gravel on the other, barricades at both ends and cones all round. */
@@ -224,6 +232,52 @@ export function layRoadworks(world: ItemWorld, by: number, x: number, z: number,
   for (const end of [-9, 9]) for (const left of [-half * 0.52, half * 0.52]) put(BARRICADE, end, left);
   for (const along of [-6, 0, 6]) for (const left of [-half, half]) put(CONE, along, left);
   for (const along of [-5, 5]) put(CONE, along, 0);
+}
+
+/** Stage a crash: a black SUV comes down the street along `heading` and leaves itself and the cars it hits across the road. */
+export function layCrash(world: ItemWorld, by: number, x: number, z: number, heading: number, half: number, field: Field) {
+  const fx = Math.sin(heading), fz = Math.cos(heading), side = world.items.laid % 2 ? 1 : -1;
+  // `at` is which of the cars it is, and `lean` the way the street goes.
+  const put = (kind: number, along: number, left: number, turn: number, at = 0) => {
+    lay(world, kind, by, x + fx * along + fz * left * side, z + fz * along - fx * left * side, heading + turn * side, field, at).lean = heading;
+  };
+  put(SUV, 0, 0, 1.15);
+  put(WRECK, 1.6, half * 0.72, 1.9);
+  put(WRECK, 0.8, -half * 0.72, -1.3, 1);
+  // A wide avenue takes one more.
+  if (half > 8) put(WRECK, 4.6, half * 0.2, 2.6, 2);
+}
+/** Ticks from staging a crash to the bang. */
+export const BANG = Math.round((ITEM.crash.run / ITEM.crash.speed) * TICK_RATE);
+
+/** Where a car of a crash is. It follows from the tick, so nothing about it has to be sent. */
+export function wreckAt(t: Thing, tick: number): Body {
+  const { speed, settle } = ITEM.crash, age = tick - t.born, left = 1 - Math.max(0, Math.min(1, (age - BANG) / settle)), k = left ** 3, fx = Math.sin(t.lean), fz = Math.cos(t.lean);
+  // The first car was coming the other way, the others stood in the SUV's path.
+  const before = t.kind === WRECK && t.at === 0 ? t.lean + Math.PI : t.lean, coming = t.kind === SUV && age < BANG;
+  const along = t.kind === SUV ? -3.2 * k - Math.max(0, BANG - age) * speed * DT : -2.4 * k;
+  return { x: t.x + fx * along, z: t.z + fz * along, heading: t.heading + angleDiff(before, t.heading) * k, vx: coming ? fx * speed : 0, vz: coming ? fz * speed : 0, impact: 0 };
+}
+
+/** Everyone who runs into a crashed car, or into the way of the SUV. */
+function meetWreck(world: ItemWorld, t: Thing, cars: CarState[], heights: number[], traffic: Bystander[], emit: (e: ItemEvent) => void) {
+  const at = wreckAt(t, world.tick), near = (c: { x: number; z: number }) => (c.x - at.x) ** 2 + (c.z - at.z) ** 2 < 36;
+  cars.forEach((c, id) => {
+    if (!near(c) || heights[id] > 1.5) return;
+    const before = c.impact, body = { ...at };
+    c.impact = 0;
+    collideCars(c, body, 1.5, 0);
+    if (c.impact > 5) emit({ type: 'trap', car: id, item: t.kind, by: t.by });
+    c.impact = Math.max(before, c.impact);
+  });
+  for (const c of traffic) {
+    if (!near(c)) continue;
+    c.impact = 0;
+    collideCars({ ...at }, c as Body, 0, 1.4);
+    if (c.impact <= 1) continue;
+    if (!c.loose) c.spin = (t.id % 2 ? 1 : -1) * Math.min(4, c.impact * 0.13);
+    c.loose = 100;
+  }
 }
 
 /** Where person `k` of a crowd is, relative to nothing but the tick: they wander about in front of the bargains. */

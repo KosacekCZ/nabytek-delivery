@@ -166,6 +166,17 @@ export class Sound {
     this.tone(high ? 960 : 720, 0.42, 0.03 + near * 0.13, 'sawtooth');
   }
 
+  /** Tyres, then metal and glass. `near` is 0 to 1. */
+  crash(near: number) {
+    for (const [f, delay] of [[62, 0], [88, 0.05], [51, 0.13]]) this.tone(f, 0.4, 0.6 * near, 'square', delay);
+    [523, 811, 1370, 2210].forEach((f, i) => this.tone(f, 0.5, 0.16 * near, 'square', 0.03 + i * 0.05));
+  }
+
+  /** A sly little tune: someone fell for it. */
+  sabotage() {
+    [392, 370, 392, 587].forEach((f, i) => this.tone(f, 0.12, 0.26, 'triangle', i * 0.09));
+  }
+
   /** A cell door. */
   arrest() {
     this.clang();

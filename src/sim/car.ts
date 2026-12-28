@@ -15,9 +15,11 @@ export interface CarInput {
   /** In Mayhem: use the item in this slot, from 1 on, and get in or out of the van. Both act once for each press. */
   slot: number;
   enter: boolean;
+  /** On foot: the heading of the camera, which `throttle`, `brake` and `steer` move relative to. */
+  look: number;
 }
 
-export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false, slot: 0, enter: false };
+export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, reset: false, use: false, slot: 0, enter: false, look: 0 };
 
 /** Plain data only, so a snapshot is a JSON copy. Forward is (sin heading, cos heading). */
 export interface CarState {

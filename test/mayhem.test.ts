@@ -3,9 +3,9 @@ import { packInput, unpackInput } from '../src/net/protocol.ts';
 import { NO_INPUT, type CarInput } from '../src/sim/car.ts';
 import { City, STREET } from '../src/sim/city.ts';
 import { TICK_RATE } from '../src/sim/config.ts';
-import { createExpress, offersFor, stepExpress, type ExpressEvent } from '../src/sim/express.ts';
+import { createExpress, earned, offersFor, stepExpress, type ExpressEvent } from '../src/sim/express.ts';
 import { cityField } from '../src/sim/field.ts';
-import { BANANA, BARRICADE, CROWD, DOZER, GEYSER, isRare, ITEM, itemAt, ITEMS, NITRO, ROADWORKS, shopper, STONE } from '../src/sim/items.ts';
+import { BANANA, BANG, BARRICADE, CRASH, CROWD, DOZER, GEYSER, isRare, ITEM, itemAt, ITEMS, NITRO, ROADWORKS, shopper, STONE, SUV, WRECK, wreckAt } from '../src/sim/items.ts';
 import { MAPS } from '../src/sim/maps.ts';
 import { MAYHEM, PACES, policeCars, watched, type Runner } from '../src/sim/mayhem.ts';
 import type { Driver } from '../src/sim/world.ts';
@@ -70,6 +70,79 @@ describe('mayhem', () => {
     expect(p.out).toBe(0);
   });
 
+  it('walks where the camera looks', () => {
+    for (const [keys, turn] of [[{ throttle: 1 }, 0], [{ brake: 1 }, Math.PI], [{ steer: 1 }, -Math.PI / 2], [{ throttle: 1, steer: -1 }, Math.PI / 4]] as const) {
+      const { w, m, step } = game(), p = m.players[0], along = w.cars[0].heading;
+      step(1, [{ enter: true }]);
+      Object.assign(p, { x: w.cars[1].x, z: w.cars[1].z });
+      Object.assign(w.cars[1], w.cars[0]);
+      const from = { x: p.x, z: p.z };
+      // A look along the street, so that no wall is in the way.
+      step(30, [{ ...keys, look: along - turn }]);
+      expect(Math.cos(Math.atan2(p.x - from.x, p.z - from.z) - along)).toBeGreaterThan(0.99);
+      expect(Math.cos(p.heading - along)).toBeGreaterThan(0.99);
+      expect(Math.hypot(p.vx, p.vz)).toBeCloseTo(MAYHEM.foot.walk, 1);
+    }
+  });
+
+  it('starts everyone in a different part of the city', () => {
+    for (const c of cities) for (let seed = 0; seed < 12; seed++) {
+      const w = createExpress(c, [0, 1, 2, 3].map((i) => player('human', i)), 10, seed, 'clear', PACES[1]);
+      w.cars.forEach((a, i) => {
+        w.cars.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(200));
+        w.traffic.forEach((t) => expect(Math.hypot(a.x - t.x, a.z - t.z)).toBeGreaterThan(20));
+      });
+    }
+  });
+
+  it('stages a crash that closes the street', () => {
+    const { w, m, step, place, push } = game(), c = w.cars[1];
+    place(0, 0.7);
+    place(1, 0.95);
+    m.players[0].slots = [CRASH, -1, -1];
+    step(1, [{ slot: 1 }]);
+    const { things } = w.items, suv = things.find((t) => t.kind === SUV)!;
+    expect(things.filter((t) => t.kind === WRECK).length).toBeGreaterThan(1);
+    expect(Math.hypot(wreckAt(suv, suv.born).x - suv.x, wreckAt(suv, suv.born).z - suv.z)).toBeGreaterThan(20);
+    step(BANG + ITEM.crash.settle);
+    expect(wreckAt(suv, w.tick)).toMatchObject({ x: suv.x, z: suv.z, vx: 0, vz: 0 });
+    // Straight at it
+    const back = 14, h = suv.lean;
+    Object.assign(c, { x: suv.x - Math.sin(h) * back, z: suv.z - Math.cos(h) * back, heading: h, y: city.ground(suv.x, suv.z) });
+    push(1, 25);
+    step(90, [{}, { throttle: 1 }]);
+    expect((c.x - suv.x) * Math.sin(h) + (c.z - suv.z) * Math.cos(h)).toBeLessThan(0);
+    expect(w.couriers[0].sabotage).toBe(MAYHEM.sabotage.hit);
+    step(ITEM.life[SUV]);
+    expect(w.items.things).toHaveLength(0);
+  });
+
+  it('pays for sabotage, once per victim in a while, and more for a ruined order', () => {
+    const { w, m, step, place, push, order, seen } = game(), { hit, ruin, spare } = MAYHEM.sabotage;
+    const peel = (by: number) => {
+      const c = place(0, 0.4);
+      w.items.things = [{ id: w.items.laid++, kind: BANANA, by, x: c.x + Math.sin(c.heading) * 3, z: c.z + Math.cos(c.heading) * 3, heading: 0, vx: 0, vz: 0, impact: 0, spin: 0, y: 0, vy: 0, tip: 0, roll: 0, lean: 0, at: 0, born: -99, until: 1e6, hp: 1 }];
+      Object.assign(c, { spin: 0 });
+      push(0, 15);
+      step(30);
+    };
+    peel(0);
+    expect(w.couriers.map((c) => c.sabotage)).toEqual([0, 0]);
+    peel(1);
+    expect(w.couriers.map((c) => c.sabotage)).toEqual([0, hit]);
+    peel(1);
+    expect(w.couriers[1].sabotage).toBe(hit);
+    step(spare);
+    order(0);
+    w.couriers[0].order!.condition = MAYHEM.slip / 2;
+    peel(1);
+    expect(w.couriers[1].sabotage).toBe(hit + ruin);
+    expect(earned(w.couriers[1])).toBe(hit + ruin);
+    expect(w.couriers[0].order).toBeNull();
+    expect(seen.filter((e) => e.type === 'sabotage')).toHaveLength(2);
+    expect(m.players[1].spared).toBe(0);
+  });
+
   it('does not let anyone out at speed', () => {
     const { m, step, push } = game();
     push(0, 25);
@@ -81,7 +154,7 @@ describe('mayhem', () => {
     const { m, step } = game(), p = m.players[0];
     step(1, [{ enter: true }]);
     for (let i = 0; i < 40; i++) {
-      step(30, [{ throttle: 1, boost: true, steer: (i % 3) - 1 }]);
+      step(30, [{ throttle: 1, boost: true, steer: (i % 3) - 1, look: i * 1.3 }]);
       expect(city.distance(p.x, p.z)).toBeLessThan(STREET.wall);
     }
   });
@@ -278,5 +351,6 @@ describe('mayhem', () => {
       const i = { ...NO_INPUT, slot, enter, throttle: 1, steer: -1 };
       expect(unpackInput(packInput(i))).toEqual(i);
     }
+    for (const look of [0.5, 3, 6, -1, 20]) expect(Math.cos(unpackInput(packInput({ ...NO_INPUT, enter: true, look })).look - look)).toBeGreaterThan(0.9998);
   });
 });

@@ -27,17 +27,22 @@ an open city, and Mayhem, the same with sabotage and police. Three.js, TypeScrip
 
 Ten minutes in the open city, always with four players: the computer drives for whoever is missing, at the pace chosen under Rivals. Most money wins.
 
+- Everyone starts in a different part of the city. The map does not show the others, and there are no names over their heads.
 - Everyone has offers of their own, which nobody else sees or can take. Every crash and trap costs part of the fee, and at 0 % the order is lost.
 - Three item slots, on the keys 1, 2 and 3 by their place on the keyboard, so + ě š on a Czech one. E uses the first full slot.
-- Enter gets out of the van and back in. On foot, W and S walk, A and D turn, Shift runs. Items work the same. Whoever is run over lies down for two seconds.
+- Enter gets out of the van and back in. On foot the mouse turns the camera, WASD walks where it looks, and Shift runs. On a phone, drag the picture or use the steering buttons.
+  Items work the same. Whoever is run over lies down for two seconds.
 - A barricade takes 95 % of the speed and breaks. The Dekorace is 1.5 times as large and heavier.
 - Rare items, in golden bubbles: Road under construction closes a street with a bulldozer, gravel, cones and barricades. Furniture sale draws a crowd onto the road. Burst water main throws vans up.
+  Car crash sends a black SUV into two or three cars, which close the road for half a minute.
+- Sabotage pays: 1 500 Kč whenever someone runs into your trap, 4 000 Kč if it finishes off their order. The same victim pays again after 4 seconds.
 - The third pedestrian brings two police cars. Staying within 7.5 m of one for 1.5 s, nearly standing, is an arrest; on foot, being within 3.6 m. Being 80 m away from all of them for 8 s
   shakes them off and clears the record.
 - Whoever is arrested keeps their money, watches the others (left and right switch) and gets an item every 8 seconds, which lands in front of the one they watch.
 
 It is Express with `world.mayhem` set. Rules, balance, police and the computer's players are in `src/sim/mayhem.ts`, the odds and strength of items under `mayhem` in
-`src/sim/items.ts`. Drawing: `src/render/mayhemView.ts` (police, signs) and `figure.ts` (drivers on foot).
+`src/sim/items.ts`. Drawing: `src/render/mayhemView.ts` (police, signs) and `figure.ts` (drivers on foot). Where the cars of a crash are follows from the tick (`wreckAt`), so only their
+resting places are sent.
 
 ## Items and street furniture
 

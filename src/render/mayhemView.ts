@@ -9,7 +9,6 @@ import { onHead } from './driverCar.ts';
 import { Figure } from './figure.ts';
 import { box, merge, random, tint } from './geo.ts';
 import { headlightGlow } from './headlights.ts';
-import { NameTag } from './nameTag.ts';
 import { JOINTS, HIP_L, HIP_R, Ragdoll, stride } from './ragdoll.ts';
 
 /** As large as the passers-by. */
@@ -95,7 +94,6 @@ function haloTexture() {
 /** Players on foot, police cars and the signs over a sale. */
 export class MayhemView {
   private figures: Figure[];
-  private tags: NameTag[];
   private fallen: (Ragdoll | undefined)[] = [];
   private steps: number[] = [];
   private police: PoliceCar[];
@@ -113,20 +111,17 @@ export class MayhemView {
       sale: lettering('VÝPRODEJ −50 %', '#ffffff', '#e0322a', 640, 128),
     };
     this.figures = world.drivers.map((d) => new Figure(d.look, onHead(d)));
-    this.tags = world.drivers.map((d) => new NameTag(d.name, d.color));
     this.places = world.drivers.map(() => new THREE.Vector3());
     this.steps = world.drivers.map(() => 0);
     this.police = world.mayhem.police.map(() => new PoliceCar(this.shared));
-    scene.add(...this.figures.map((f) => f.root), ...this.tags.map((t) => t.sprite), ...this.police.map((p) => p.root));
+    scene.add(...this.figures.map((f) => f.root), ...this.police.map((p) => p.root));
   }
 
-  /** `seen` is the player on the screen, whose name need not be shown. */
-  update(before: Mayhem | null | undefined, world: ExpressWorld & { mayhem: Mayhem }, alpha: number, time: number, dt: number, seen: number, camera: THREE.PerspectiveCamera) {
+  update(before: Mayhem | null | undefined, world: ExpressWorld & { mayhem: Mayhem }, alpha: number, time: number, dt: number) {
     const { mayhem } = world, { city } = this, mix = (a: number, b: number) => a + (b - a) * alpha;
     mayhem.players.forEach((p, i) => {
-      const figure = this.figures[i], tag = this.tags[i], out = !!p.out;
+      const figure = this.figures[i], out = !!p.out;
       figure.root.visible = out;
-      tag.sprite.visible = out && i !== seen;
       if (!out) { this.fallen[i] = undefined; return; }
       const was = before?.players[i], a = was?.out ? was : p, x = mix(a.x, p.x), z = mix(a.z, p.z), h = a.heading + angleDiff(p.heading, a.heading) * alpha, y = city.ground(x, z) + 0.05, { joints } = this;
       this.places[i].set(x, y, z);
@@ -150,8 +145,6 @@ export class MayhemView {
         for (let k = 0; k < j.length; k += 3) { joints[k] = j[k] + dx; joints[k + 1] = j[k + 1]; joints[k + 2] = j[k + 2] + dz; }
         figure.pose(joints, SIZE);
       }
-      tag.sprite.position.set(x, y + 2.7, z);
-      tag.fit(camera);
     });
 
     mayhem.police.forEach(({ target, car }, i) => {
@@ -192,7 +185,6 @@ export class MayhemView {
 
   dispose() {
     this.figures.forEach((f) => f.dispose());
-    this.tags.forEach((t) => { t.sprite.removeFromParent(); t.dispose(); });
     this.police.forEach((p) => p.dispose());
     this.signs.forEach((s) => { s.removeFromParent(); s.material.dispose(); });
     const { body, paint, sign, halo, sale, glow } = this.shared;

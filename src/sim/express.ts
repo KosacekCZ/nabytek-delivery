@@ -3,10 +3,10 @@ import { CATALOG } from './catalog.ts';
 import { City, STREET, type Spot } from './city.ts';
 import { CAR, CAR_SPECS, COUNTDOWN_TICKS, DT, TICK_RATE, type CarSpec } from './config.ts';
 import { cityField } from './field.ts';
-import { BANANA, BARRICADE, createItems, DOZER, GRAVEL, OIL, STONE, stepItems, type ItemEvent, type ItemState } from './items.ts';
+import { BANANA, BARRICADE, createItems, DOZER, GRAVEL, OIL, STONE, stepItems, SUV, WRECK, type ItemEvent, type ItemState } from './items.ts';
 import { hash, kindAt } from './delivery.ts';
 import { bounce } from './bounce.ts';
-import { actMayhem, coastPolice, createMayhem, inVan, MAYHEM, onTheRoad, stepMayhem, type Mayhem, type MayhemEvent } from './mayhem.ts';
+import { actMayhem, coastPolice, createMayhem, inVan, MAYHEM, onTheRoad, sabotage, startStreets, stepMayhem, type Mayhem, type MayhemEvent } from './mayhem.ts';
 import { crossing, hitPedestrians, type PedestrianEvent, type Struck } from './pedestrians.ts';
 import { createTraffic, junctionsInUse, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
 import { claimed, createTrams, hitTrams, rollTrams, stepTrams, TRAM, type Tram } from './trams.ts';
@@ -94,6 +94,8 @@ export interface Courier {
   handling: number;
   deliveries: Delivery[];
   tips: number;
+  /** Earned in Mayhem with traps that others ran into. */
+  sabotage: number;
   combo: number;
   comboEnds: number;
   /** Ticks of the current drift. */
@@ -133,20 +135,25 @@ export const SMASH_TICKS = 25 * TICK_RATE;
 
 /** With `mayhemPace`, how close to the limit the computer's players drive, it is a game of Mayhem. */
 export function createExpress(city: City, drivers: Driver[], clock: number, seed: number, weather: Weather = 'clear', mayhemPace?: number): ExpressWorld {
-  const { start } = city, { lane } = city.streets[start];
+  const { start } = city, { lane } = city.streets[start], apart = mayhemPace === undefined ? null : startStreets(city, drivers.length, seed);
   const world: ExpressWorld = {
     tick: 0, raceTick: -COUNTDOWN_TICKS, settings: { map: city.map.id, clock, seed, weather }, drivers,
-    // Side by side in pairs, all facing the same way.
+    // Side by side in pairs, all facing the same way. In Mayhem each has a street to themselves.
     cars: drivers.map((_, i) => {
+      if (apart) {
+        const street = apart[i], along = city.part(street, 0.5), p = city.at(street, along, -city.streets[street].lane);
+        return { ...spawnState(p.x, p.z, city.heading(street, along)), y: city.ground(p.x, p.z), vy: 0, air: 0 };
+      }
       const along = city.part(start, 0.45) - Math.floor(i / 2) * 9, p = city.at(start, along, i % 2 ? lane : -lane);
       return { ...spawnState(p.x, p.z, city.heading(start, along)), y: city.ground(p.x, p.z), vy: 0, air: 0 };
     }),
-    couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
+    couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, sabotage: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
     traffic: createTraffic(city, seed, start), trams: createTrams(city),
     offers: [], clock: (clock ? clock * 60 : EXPRESS.startTime) * TICK_RATE,
     smashed: {}, struck: {}, issued: 0, mayhem: null, items: createItems(cityField(city)), over: false, events: [],
   };
   if (mayhemPace !== undefined) {
+    world.traffic = world.traffic.filter((t) => world.cars.every((c) => Math.hypot(t.x - c.x, t.z - c.z) > 22));
     world.mayhem = createMayhem(world, mayhemPace);
     drivers.forEach((_, id) => { for (let i = 0; i < MAYHEM.offers; i++) world.offers.push(newOffer(world, id, city, i < EXPRESS.close)); });
   } else while (world.offers.length < offerCount(drivers.length)) world.offers.push(newOffer(world, 0, city, world.offers.length < EXPRESS.close));
@@ -198,7 +205,7 @@ function refreshOffers(world: ExpressWorld, id: number, city: City) {
   }
 }
 
-export const earned = (c: Courier) => c.tips + c.deliveries.reduce((sum, d) => sum + d.fee, 0);
+export const earned = (c: Courier) => c.tips + c.sabotage + c.deliveries.reduce((sum, d) => sum + d.fee, 0);
 
 /** Player ids by earnings, most first. */
 export const ranking = (w: ExpressWorld) => w.couriers.map((_, i) => i).sort((a, b) => earned(w.couriers[b]) - earned(w.couriers[a]));
@@ -212,7 +219,7 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
   world.raceTick++;
   world.events = [];
   // Traffic queues at whatever stands in the road, and at people crossing it.
-  const blocks = world.items.things.filter((t) => t.kind === STONE || t.kind === DOZER || t.kind === GRAVEL || t.kind === BARRICADE && t.hp > 0), mayhem = world as ExpressWorld & { mayhem: Mayhem };
+  const blocks = world.items.things.filter((t) => t.kind === STONE || t.kind === DOZER || t.kind === GRAVEL || t.kind === SUV || t.kind === WRECK || t.kind === BARRICADE && t.hp > 0), mayhem = world as ExpressWorld & { mayhem: Mayhem };
   const known = moveTraffic === stepTraffic, walking = known ? crossing(city, world.settings.seed, world.struck, world.tick) : [];
   if (known && world.mayhem) walking.push(...onTheRoad(mayhem));
   const { trams } = world, line = city.tram, rung: number[] = [];
@@ -243,8 +250,11 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
     else coastPolice(world.mayhem, city);
   }
   for (const e of [...world.events]) {
-    if (e.type !== 'trap' || !inVan(world.mayhem, e.car)) continue;
-    if (world.mayhem) knock(world, e.car, e.item === BANANA || e.item === OIL ? MAYHEM.slip : MAYHEM.smash);
+    if (e.type !== 'trap') continue;
+    if (world.mayhem) {
+      if (inVan(world.mayhem, e.car)) knock(world, e.car, e.item === BANANA || e.item === OIL ? MAYHEM.slip : MAYHEM.smash);
+      if (known) sabotage(mayhem, e.by, e.car, e.item);
+    }
     else if (e.item === STONE || e.item === BARRICADE) knock(world, e.car);
   }
 

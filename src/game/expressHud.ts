@@ -2,7 +2,7 @@ import { angleDiff, forwardSpeed } from '../sim/car.ts';
 import { CATALOG } from '../sim/catalog.ts';
 import type { City } from '../sim/city.ts';
 import { TICK_RATE } from '../sim/config.ts';
-import { ITEMS, ROADWORKS } from '../sim/items.ts';
+import { CRASH, ITEMS, ROADWORKS, SUV } from '../sim/items.ts';
 import { MAYHEM, watched, whereabouts } from '../sim/mayhem.ts';
 import { destination, earned, offersFor, ranking, RATINGS, type ExpressWorld, type Stunt } from '../sim/express.ts';
 import { TARGET_COLOR, TIER_COLORS } from '../render/expressView.ts';
@@ -78,12 +78,14 @@ export class ExpressHud {
   react(world: ExpressWorld) {
     for (const e of world.events) {
       if (e.car !== this.me) {
-        if (e.type === 'trap' && e.by === this.me) this.feed(`${world.drivers[e.car].name} hit your trap`, (ITEMS[e.item] ?? ITEMS[ROADWORKS]).name);
-        else if (e.type === 'arrest') this.feed(`${world.drivers[e.car].name} got arrested`, '');
+        if (e.type === 'arrest') this.feed(`${world.drivers[e.car].name} got arrested`, '');
         else if (e.type === 'deliver') this.feed(`${world.drivers[e.car].name} delivered`, `+${formatMoney(e.delivery.fee)}`);
         continue;
       }
-      if (e.type === 'tip') this.feed(`${STUNTS[e.stunt]} +${formatMoney(e.value)}`, e.combo > 1 ? `×${e.combo}` : '');
+      if (e.type === 'sabotage') {
+        const { name } = ITEMS[e.item] ?? ITEMS[e.item >= SUV ? CRASH : ROADWORKS];
+        this.feed(e.ruin ? `${world.drivers[e.victim].name} lost an order` : `${world.drivers[e.victim].name}: ${name}`, `+${formatMoney(e.value)}`);
+      } else if (e.type === 'tip') this.feed(`${STUNTS[e.stunt]} +${formatMoney(e.value)}`, e.combo > 1 ? `×${e.combo}` : '');
       else if (e.type === 'knock') this.feed('Damaged the furniture', `−${Math.round(e.loss * 100)}%`, 'bad');
       else if (e.type === 'strike') {
         if (e.count < MAYHEM.strikes) this.feed(`Pedestrian ${e.count} of ${MAYHEM.strikes}`, 'Careful', 'bad');
@@ -166,7 +168,7 @@ export class ExpressHud {
     }
 
     if (self) this.showHeat(world);
-    if (self?.out && !order) { text('who', 'On foot'); text('condition', 'Enter gets you back into your van. The arrow points to it.'); }
+    if (self?.out && !order) { text('who', 'On foot'); text('condition', 'Enter gets you back into your van, where the arrow points'); }
     text('speed', String(Math.round(Math.abs(forwardSpeed({ ...car, ...whereabouts(world, eye) })) * 4.4)));
     $('fill').style.width = `${car.boost * 100}%`;
     $('boost').classList.toggle('hot', car.boosting);
@@ -243,11 +245,8 @@ export class ExpressHud {
       dot(spot.x, spot.z, 7, TARGET_COLOR);
     } else if (!self?.arrested) for (const o of offersFor(world, this.me)) dot(city.spots[o.spot].x, city.spots[o.spot].z, 4.5, TIER_COLORS[o.tier]);
 
-    world.cars.forEach((_, i) => {
-      if (i === eye || world.mayhem?.players[i].arrested) return;
-      const p = whereabouts(world, i);
-      dot(p.x, p.z, 6, world.drivers[i].color);
-    });
+    // In Mayhem nobody knows where the others are.
+    if (!world.mayhem) world.cars.forEach((p, i) => { if (i !== eye) dot(p.x, p.z, 6, world.drivers[i].color); });
     if (world.mayhem) {
       if (world.mayhem.players[eye].out) dot(world.cars[eye].x, world.cars[eye].z, 5, world.drivers[eye].color);
       const blink = this.calm || world.tick % 30 < 15 ? 0x2a6cff : 0xe0322a;
@@ -273,7 +272,7 @@ export class ExpressHud {
     const mine = world.couriers[this.me], total = earned(mine), { deliveries } = mine, together = world.drivers.length > 1, express = deliveries.filter((d) => d.rating === 0).length;
     $('verdict').textContent = together ? rank === 0 ? 'You win!' : `You came ${ordinal(rank)}` : TITLES.find(([from]) => total >= from)![1];
     $('earned').textContent = `${formatMoney(total)} earned, ${deliveries.length} delivered, ${express} of them express`;
-    $('best').textContent = [rank === 0 && !together ? 'Best shift here so far.' : '', world.mayhem?.players[this.me].arrested ? 'The police got you.' : '', mine.tips ? `${formatMoney(mine.tips)} came from tips.` : ''].filter(Boolean).join(' ');
+    $('best').textContent = [rank === 0 && !together ? 'Best shift here so far.' : '', world.mayhem?.players[this.me].arrested ? 'The police got you.' : '', mine.tips ? `${formatMoney(mine.tips)} came from tips.` : '', mine.sabotage ? `${formatMoney(mine.sabotage)} came from sabotage.` : ''].filter(Boolean).join(' ');
     $('table').replaceChildren(...top.map((s, i) => {
       const li = el('li', i === rank ? 'me' : '');
       li.style.setProperty('--car', hex(s.color));

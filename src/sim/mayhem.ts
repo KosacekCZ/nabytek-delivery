@@ -5,7 +5,8 @@ import { hash } from './delivery.ts';
 import { dropOrder, driveCourier, headFor, knock, moveVan, putOnRoad, type ExpressCar, type ExpressWorld } from './express.ts';
 import { cityField } from './field.ts';
 import {
-  BANANA, BARRICADE, CONE, CROWD, DOZER, GEYSER, GRAVEL, ITEM, itemAt, lay, layRoadworks, NITRO, OIL, ROADWORKS, shopper, STONE, stoneRadius, touch, touchBoard,
+  BANANA, BARRICADE, CONE, CRASH, CROWD, DOZER, GEYSER, GRAVEL, ITEM, itemAt, lay, layCrash, layRoadworks, NITRO, OIL, ROADWORKS, shopper, STONE, stoneRadius,
+  SUV, touch, touchBoard, WRECK, wreckAt,
   type ItemWorld, type Taker,
 } from './items.ts';
 import { PEDESTRIANS } from './pedestrians.ts';
@@ -24,6 +25,8 @@ export const MAYHEM = {
   patience: 1.6, pay: 0.6,
   /** Share of the fee lost to a crash, to sliding on something, and to running into a barricade and the like. Nothing left means no order. */
   knock: 0.12, slip: 0.08, smash: 0.2,
+  /** Pay for each hit with a trap, more if it was the end of the order on board, and ticks until the same victim is worth anything again. */
+  sabotage: { hit: 1500, ruin: 4000, spare: 4 * TICK_RATE },
   /** Pedestrians hit before the police come. */
   strikes: 3,
   police: {
@@ -37,7 +40,7 @@ export const MAYHEM = {
     knockSpeed: 12,
   },
   foot: {
-    walk: 5.5, run: 8.5, rush: 14, back: 2.5, turn: 3.3, radius: 0.35,
+    walk: 7.15, run: 11, rush: 18, turn: 14, radius: 0.35,
     /** How close to the van one has to be to get in, and how slow it must be to get out. */
     enter: 2.4, leave: 8,
     /** Slowest hit that knocks someone down, and for how long. */
@@ -64,6 +67,8 @@ export interface Runner extends Body {
   arrested: number;
   /** For whoever is arrested: the player they watch, and ticks until they get another item. */
   watch: number; supply: number;
+  /** Tick from which hitting them with a trap pays again. */
+  spared: number;
 }
 /** A police car, off the map while `target` is -1. */
 export interface Police { target: number; car: ExpressCar }
@@ -78,6 +83,8 @@ export type MayhemEvent = { car: number } & (
   | { type: 'hurt' }
   /** The furniture on board is beyond saving. */
   | { type: 'ruined'; who: number }
+  /** `car` is the player whose trap it was. */
+  | { type: 'sabotage'; victim: number; item: number; value: number; ruin: boolean }
 );
 
 type MayhemWorld = ExpressWorld & { mayhem: Mayhem };
@@ -88,10 +95,36 @@ export function createMayhem(world: Pick<ExpressWorld, 'cars'>, pace: number): M
     pace,
     players: world.cars.map((c) => ({
       x: c.x, z: c.z, heading: c.heading, vx: 0, vz: 0, impact: 0, slots: Array(slots).fill(-1), keys: 0, out: 0, down: 0, rush: 0,
-      strikes: 0, wanted: 0, caught: 0, hidden: 0, arrested: 0, watch: -1, supply: MAYHEM.supply / 2,
+      strikes: 0, wanted: 0, caught: 0, hidden: 0, arrested: 0, watch: -1, supply: MAYHEM.supply / 2, spared: 0,
     })),
     police: Array.from({ length: players * police.each }, () => ({ target: -1, car: { ...spawnState(0, 0, 0), y: 0, vy: 0, air: 0 } })),
   };
+}
+
+/** A street for each player, as far from the others' as the city allows. */
+export function startStreets(city: City, players: number, seed: number) {
+  const middle = (i: number) => city.at(i, city.part(i, 0.5), 0), ramps = new Set(city.ramps.map((r) => city.nearest(r.x, r.z).street));
+  const free = city.streets.map((_, i) => i).filter((i) => city.part(i, 1) - city.part(i, 0) > 40 && !ramps.has(i) && !city.tram?.streets.has(i));
+  const chosen = [free[Math.floor(hash(seed, 0, 93) * free.length)]];
+  while (chosen.length < players) {
+    const room = (i: number) => {
+      const p = middle(i);
+      return Math.min(...chosen.map((c) => { const q = middle(c); return Math.hypot(p.x - q.x, p.z - q.z); })) * (0.75 + 0.25 * hash(seed, i, 94));
+    };
+    chosen.push(free.reduce((a, b) => (room(b) > room(a) ? b : a)));
+  }
+  return chosen;
+}
+
+/** Pay player `by` for a trap that player `id` ran into. */
+export function sabotage(world: MayhemWorld, by: number, id: number, item: number) {
+  const victim = world.mayhem.players[id], { hit, ruin, spare } = MAYHEM.sabotage, order = world.couriers[id].order, ruined = !!order && order.condition <= 0;
+  // Things knocked about by a police car are nobody's.
+  if (by === id || !world.mayhem.players[by] || victim.arrested || world.tick < victim.spared && !ruined) return;
+  victim.spared = world.tick + spare;
+  const value = ruined ? ruin : hit;
+  world.couriers[by].sabotage += value;
+  world.events.push({ type: 'sabotage', car: by, victim: id, item, value, ruin: ruined });
 }
 
 export const policeCars = (m: Mayhem) => m.police.filter((p) => p.target >= 0).map((p) => p.car);
@@ -170,7 +203,7 @@ function resupply(world: MayhemWorld, id: number) {
 }
 
 /** How far behind someone each thing is put down, if not the usual distance. */
-const BEHIND: Record<string, number> = { roadworks: 17, crowd: 15, geyser: 7 };
+const BEHIND: Record<string, number> = { roadworks: 17, crowd: 15, geyser: 7, crash: 19 };
 
 function useSlot(world: MayhemWorld, id: number, slot: number, city: City) {
   const p = world.mayhem.players[id], c = world.cars[id], item = p.slots[slot] ?? -1;
@@ -184,7 +217,7 @@ function useSlot(world: MayhemWorld, id: number, slot: number, city: City) {
     x = prey.x + Math.sin(heading) * ahead;
     z = prey.z + Math.cos(heading) * ahead;
   } else {
-    const at = p.out ? p : c, back = item === ROADWORKS ? BEHIND.roadworks : item === CROWD ? BEHIND.crowd : p.out ? 2.2 : item === GEYSER ? BEHIND.geyser : ITEM.behind + (item === STONE ? 0.4 : 0);
+    const at = p.out ? p : c, back = item === ROADWORKS ? BEHIND.roadworks : item === CROWD ? BEHIND.crowd : item === CRASH ? BEHIND.crash : p.out ? 2.2 : item === GEYSER ? BEHIND.geyser : ITEM.behind + (item === STONE ? 0.4 : 0);
     ({ heading } = at);
     x = at.x - Math.sin(heading) * back;
     z = at.z - Math.cos(heading) * back;
@@ -196,7 +229,7 @@ function useSlot(world: MayhemWorld, id: number, slot: number, city: City) {
     else c.turbo = ITEM.nitro;
     return;
   }
-  if (item !== ROADWORKS && item !== CROWD) return lay(world, item, id, x, z, heading, field);
+  if (item !== ROADWORKS && item !== CROWD && item !== CRASH) return void lay(world, item, id, x, z, heading, field);
   // These fill the road from side to side, clear of junctions unless that would bring them down on whoever uses them.
   const near = city.nearest(x, z), { length, trim, road, wall } = city.streets[near.street], me = whereabouts(world, id);
   let half = STREET_HALF;
@@ -204,10 +237,13 @@ function useSlot(world: MayhemWorld, id: number, slot: number, city: City) {
     const along = Math.max(trim[0] + 10, Math.min(length - trim[1] - 10, near.along)), clear = city.at(near.street, along, 0);
     const place = Math.hypot(clear.x - me.x, clear.z - me.z) > 13 ? along : near.along;
     ({ x, z } = city.at(near.street, place, 0));
-    heading = city.heading(near.street, place);
+    const street = city.heading(near.street, place);
+    heading = Math.cos(street - heading) < 0 ? street + Math.PI : street;
     half = road;
   }
   if (item === ROADWORKS) layRoadworks(world, id, x, z, heading, half, field);
+  // The SUV comes from behind whoever stages it, but towards the player it is meant for after an arrest.
+  else if (item === CRASH) layCrash(world, id, x, z, heading + (p.arrested ? Math.PI : 0), half, field);
   else lay(world, CROWD, id, x, z, heading, field);
 }
 const STREET_HALF = 7;
@@ -234,11 +270,13 @@ function walk(world: MayhemWorld, id: number, input: CarInput, city: City) {
     p.vx *= 0.97;
     p.vz *= 0.97;
   } else {
-    p.heading -= input.steer * foot.turn * DT;
     const onGravel = things.some((t) => t.kind === GRAVEL && Math.hypot(t.x - p.x, t.z - p.z) < ITEM.radius[GRAVEL]);
-    const pace = (input.throttle ? (p.rush ? foot.rush : input.boost ? foot.run : foot.walk) : input.brake ? -foot.back : 0) * (onGravel ? 0.5 : 1), k = Math.min(1, 12 * DT);
-    p.vx += (Math.sin(p.heading) * pace - p.vx) * k;
-    p.vz += (Math.cos(p.heading) * pace - p.vz) * k;
+    // Any direction as seen by the camera, and they turn to face it.
+    const ahead = (input.throttle ? 1 : 0) - (input.brake ? 1 : 0), side = Math.sign(input.steer), going = ahead || side, way = input.look - Math.atan2(side, ahead);
+    const pace = going ? (p.rush ? foot.rush : input.boost ? foot.run : foot.walk) * (onGravel ? 0.5 : 1) : 0, k = Math.min(1, 12 * DT);
+    if (going) p.heading += Math.max(-foot.turn * DT, Math.min(foot.turn * DT, angleDiff(way, p.heading)));
+    p.vx += (Math.sin(way) * pace - p.vx) * k;
+    p.vz += (Math.cos(way) * pace - p.vz) * k;
   }
   p.x += p.vx * DT;
   p.z += p.vz * DT;
@@ -255,6 +293,13 @@ function walk(world: MayhemWorld, id: number, input: CarInput, city: City) {
     if (Math.abs(c.x - p.x) > 4 || Math.abs(c.z - p.z) > 4 || 'y' in c && (c as ExpressCar).y - city.ground(c.x, c.z) > PEDESTRIANS.height) continue;
     const hit = touch(c, p.x, p.z, foot.radius);
     if (hit) bump(c, hit.nx, hit.nz, hit.deep);
+  }
+  for (const t of things) {
+    if (t.kind !== SUV && t.kind !== WRECK) continue;
+    const c = wreckAt(t, world.tick), hit = touch(c, p.x, p.z, foot.radius);
+    if (!hit) continue;
+    bump(c, hit.nx, hit.nz, hit.deep);
+    if (p.down) world.events.push({ type: 'trap', car: id, item: t.kind, by: t.by });
   }
   if (city.tram && hitTrams(p, world.trams, city.tram) > foot.hurt) knockDown(world, id, p.vx, p.vz);
   for (const t of things) {
@@ -320,6 +365,7 @@ function hitCrowds(world: MayhemWorld, city: City) {
         c.vx *= PEDESTRIANS.keep;
         c.vz *= PEDESTRIANS.keep;
         world.events.push({ type: 'pedestrian', car: id });
+        sabotage(world, t.by, id, CROWD);
       }
     });
   }

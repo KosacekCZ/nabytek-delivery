@@ -61,6 +61,8 @@ export class View {
   private animateScenery!: (t: number) => void;
   /** The heading the camera looks along. */
   yaw = 0;
+  /** How far behind someone on foot the camera is. */
+  private back = 5;
   private shake = 0;
   private time = 0;
   private slowFrames = 0;
@@ -252,8 +254,8 @@ export class View {
     this.mayhem = 'mayhem' in world && world.mayhem ? new MayhemView(this.scene, this.level as City, world as ExpressWorld & { mayhem: Mayhem }, this.theme.night) : undefined;
   }
 
-  /** `alpha` blends from the previous tick to the current one; `dt` is 0 while paused. */
-  render(before: Before, world: World | ExpressWorld, alpha: number, dt: number, focus: number, mode: 'orbit' | 'chase') {
+  /** `look` is where a player on foot turned the camera. `alpha` blends from the previous tick to the current one; `dt` is 0 while paused. */
+  render(before: Before, world: World | ExpressWorld, alpha: number, dt: number, focus: number, mode: 'orbit' | 'chase', look: { yaw: number; pitch: number } | null = null) {
     this.time += dt;
     this.animateScenery(this.time);
     world.cars.forEach((car, i) => this.placeCar(i, before.cars[i], car, alpha, dt));
@@ -263,7 +265,7 @@ export class View {
     world.cars.forEach((car, i) => this.models[i].carry(car.load));
     const mayhem = 'mayhem' in world ? world.mayhem : null, eye = mayhem ? watched(world as ExpressWorld, focus) : focus, onFoot = !!mayhem?.players[eye].out;
     if (mayhem) {
-      this.mayhem!.update(before.mayhem, world as ExpressWorld & { mayhem: Mayhem }, alpha, this.time, dt, eye, this.camera);
+      this.mayhem!.update(before.mayhem, world as ExpressWorld & { mayhem: Mayhem }, alpha, this.time, dt);
       this.models.forEach((m, i) => { if (!inVan(mayhem, i)) m.driver.root.visible = false; else if (mode === 'chase') m.driver.root.visible = true; });
     }
     const target = onFoot ? this.mayhem!.places[eye] : this.models[eye].root.position;
@@ -273,11 +275,12 @@ export class View {
     this.smoke.update(dt);
 
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
+    else if (onFoot && eye === focus && look) this.follow(target, look, whereabouts(world as ExpressWorld, eye), dt);
     else if (onFoot) this.chase({ ...world.cars[eye], ...whereabouts(world as ExpressWorld, eye), hop: 0, turbo: 0, boosting: false }, target, dt, 1.5, 5.2);
     else this.chase(world.cars[eye], target, dt, this.models[eye].height);
 
     this.models.forEach((m, i) => {
-      m.tag.sprite.visible = mode === 'chase' && (!this.express || i !== eye || onFoot);
+      m.tag.sprite.visible = mode === 'chase' && !mayhem && (!this.express || i !== eye);
       m.tag.fit(this.camera);
     });
 
@@ -367,6 +370,26 @@ export class View {
       this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt));
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /** Behind someone on foot, wherever they look, and no further back than the houses allow. */
+  private follow(target: THREE.Vector3, { yaw, pitch }: { yaw: number; pitch: number }, { vx, vz }: { vx: number; vz: number }, dt: number) {
+    if (this.camera.view?.enabled) this.camera.clearViewOffset();
+    this.yaw = yaw;
+    const fx = Math.sin(yaw) * Math.cos(pitch), fz = Math.cos(yaw) * Math.cos(pitch), top = target.y + 2.1, field = cityField(this.level as City), free = (d: number) => {
+      const at = { x: target.x - fx * d, z: target.z - fz * d, heading: 0, vx: 0, vz: 0, impact: 0 }, { x, z } = at;
+      field.confine(at as never, 0.3);
+      return Math.hypot(at.x - x, at.z - z) < 0.01;
+    };
+    let back = 0.8;
+    while (back < 5.4 && free(back + 0.4)) back += 0.4;
+    this.back += (back - this.back) * (back < this.back ? 1 : 1 - Math.exp(-6 * dt));
+    const x = target.x - fx * this.back, z = target.z - fz * this.back;
+    this.camera.position.set(x, Math.max(top + Math.sin(pitch) * this.back, this.level.height(x, z) + 0.4), z);
+    this.camera.lookAt(target.x + fx * 4, top - Math.sin(pitch) * 4, target.z + fz * 4);
+    const fov = (this.camera.aspect < 1 ? 70 : 62) + (this.calm ? 0 : Math.min(8, Math.hypot(vx, vz) * 0.4));
+    this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt));
+    this.camera.updateProjectionMatrix();
   }
 
   /** Title-screen shot: circle the player's car, centred in the space the options leave free. */
