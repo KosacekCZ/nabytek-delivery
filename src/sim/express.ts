@@ -6,6 +6,7 @@ import { cityField } from './field.ts';
 import { BARRICADE, createItems, STONE, stepItems, type ItemEvent, type ItemState } from './items.ts';
 import { hash, kindAt } from './delivery.ts';
 import { bounce } from './bounce.ts';
+import { crossing, hitPedestrians, type PedestrianEvent, type Struck } from './pedestrians.ts';
 import { createTraffic, keepInside, stepTraffic, type TrafficCar } from './traffic.ts';
 import { WEATHER, type Weather } from './weather.ts';
 import type { Driver } from './world.ts';
@@ -71,7 +72,7 @@ export type ExpressEvent = { car: number } & (
   | { type: 'knock' }
   | { type: 'land'; seconds: number }
   | { type: 'smash' }
-) | ItemEvent;
+) | ItemEvent | PedestrianEvent;
 
 export interface ExpressCar extends CarState {
   /** Height of the wheels, and climb rate. */
@@ -110,6 +111,8 @@ export interface ExpressWorld {
   clock: number;
   /** Tick each prop was last knocked over, and by what velocity. */
   smashed: Record<number, { tick: number; vx: number; vz: number }>;
+  /** Pedestrians who were knocked over. Where the others are follows from the tick. */
+  struck: Struck;
   issued: number;
   items: ItemState;
   over: boolean;
@@ -130,7 +133,7 @@ export function createExpress(city: City, drivers: Driver[], clock: number, seed
     couriers: drivers.map(() => ({ order: null, handling: 0, deliveries: [], tips: 0, combo: 0, comboEnds: 0, drift: 0, lastHit: -999, lastKnock: -999 })),
     traffic: createTraffic(city, seed, start),
     offers: [], clock: (clock ? clock * 60 : EXPRESS.startTime) * TICK_RATE,
-    smashed: {}, issued: 0, items: createItems(cityField(city)), over: false, events: [],
+    smashed: {}, struck: {}, issued: 0, items: createItems(cityField(city)), over: false, events: [],
   };
   while (world.offers.length < offerCount(drivers.length)) world.offers.push(newOffer(world, 0, city, world.offers.length < EXPRESS.close));
   return world;
@@ -187,9 +190,10 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
   world.tick++;
   world.raceTick++;
   world.events = [];
-  // Traffic queues at whatever stands in the road.
+  // Traffic queues at whatever stands in the road, and at people crossing it.
   const blocks = world.items.things.filter((t) => t.kind === STONE || t.kind === BARRICADE && t.hp > 0);
-  moveTraffic(world.traffic, city, [...world.cars, ...blocks], world.settings.seed, world.settings.weather);
+  const known = moveTraffic === stepTraffic, walking = known ? crossing(city, world.settings.seed, world.struck, world.tick) : [];
+  moveTraffic(world.traffic, city, [...world.cars, ...blocks, ...walking], world.settings.seed, world.settings.weather);
   if (world.raceTick <= 0) return;
 
   world.couriers.forEach((me, id) => {
@@ -200,7 +204,8 @@ export function stepExpress(world: ExpressWorld, inputs: (CarInput | undefined)[
     else drive(world, id, stop ? { ...NO_INPUT, brake: forwardSpeed(car) > 1 ? 0.6 : 0 } : inputs[id] ?? NO_INPUT, city);
   });
   hitVans(world);
-  stepItems(world, inputs, cityField(city), moveTraffic === stepTraffic ? world.traffic : []);
+  stepItems(world, inputs, cityField(city), known ? world.traffic : []);
+  hitPedestrians(world, city, known ? world.traffic : [], world.items.things);
   if (world.over) return;
   for (const e of [...world.events]) if (e.type === 'trap' && (e.item === STONE || e.item === BARRICADE)) knock(world, e.car);
 

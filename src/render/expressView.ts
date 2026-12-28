@@ -8,6 +8,7 @@ import { Character } from './character.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
 import { headlightGlow } from './headlights.ts';
+import { PedestriansView } from './pedestrians.ts';
 
 /** Short, medium and long orders, on the road and on the map. */
 export const TIER_COLORS = [0xf2622e, 0x2f8cff, 0xa04be0];
@@ -106,6 +107,7 @@ export class ExpressView {
   private lights: THREE.InstancedMesh[][] = [];
   private offers: Marker[] = [];
   private target?: Marker;
+  private pedestrians: PedestriansView;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -132,10 +134,12 @@ export class ExpressView {
       });
     });
     this.props = PROP_MODELS.map((make) => instances(make(), city.props.length, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    this.pedestrians = new PedestriansView(scene, city);
   }
 
   /** Start a shift. `looks` are the customers, in the order that orders number them. */
   reset(looks: string[], players: number) {
+    this.pedestrians.reset();
     for (const m of [...this.offers, this.target]) m?.root.removeFromParent();
     const people = looks.map((l) => new Character(l, false).root), r = EXPRESS.zone;
     const shapes = {
@@ -160,6 +164,7 @@ export class ExpressView {
 
     this.placeTraffic(before, world.traffic, alpha);
     this.placeProps(world, alpha);
+    this.pedestrians.update(world, alpha, time, van);
   }
 
   private placeTraffic(before: TrafficCar[], now: TrafficCar[], alpha: number) {

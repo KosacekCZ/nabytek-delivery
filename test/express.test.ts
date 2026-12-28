@@ -22,7 +22,8 @@ describe.each(cities.map((c) => [c.map.name, c] as const))('%s streets', (_, cit
     Object.assign(w.cars[0], { x: x + 9, z }); // Parked in a park, out of the way.
     for (let i = 0; i < 60 * 120; i++) stepExpress(w, [NO_INPUT], city);
     const before = structuredClone(w.traffic);
-    for (let i = 0; i < 60 * 20; i++) stepExpress(w, [NO_INPUT], city);
+    // Long enough for any queue to clear: a car can well wait 20 seconds at a busy junction.
+    for (let i = 0; i < 60 * 60; i++) stepExpress(w, [NO_INPUT], city);
     const stuck = w.traffic.filter((t, i) => Math.hypot(t.x - before[i].x, t.z - before[i].z) < 1);
     expect(stuck.length).toBeLessThan(4);
   });

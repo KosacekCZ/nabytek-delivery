@@ -258,6 +258,7 @@ function tickShift(s: ExpressWorld, control: CarInput) {
     else if (e.type === 'tip') sound.tip(e.combo);
     else if (e.type === 'land') sound.hit(7);
     else if (e.type === 'smash') sound.hit(5);
+    else if (e.type === 'pedestrian') sound.oof();
     else if (e.type === 'item' || e.type === 'use' || e.type === 'trap' || e.type === 'lamp' || e.type === 'hydrant') hearItem(e);
   }
   expressHud.react(s);

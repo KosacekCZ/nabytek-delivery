@@ -182,7 +182,7 @@ function use(world: ItemWorld, id: number, field: Field, emit: (e: ItemEvent) =>
 interface Hit { nx: number; nz: number; deep: number }
 
 /** Whether a round thing touches a car, which is a capsule. The normal points from the car to the thing. */
-function touch(c: { x: number; z: number; heading: number }, x: number, z: number, r: number): Hit | null {
+export function touch(c: { x: number; z: number; heading: number }, x: number, z: number, r: number): Hit | null {
   const fx = Math.sin(c.heading), fz = Math.cos(c.heading), dx = x - c.x, dz = z - c.z;
   const along = Math.max(-1.1, Math.min(1.1, dx * fx + dz * fz)), ex = dx - fx * along, ez = dz - fz * along, d = Math.hypot(ex, ez), deep = r + 1.05 - d;
   if (deep <= 0) return null;

@@ -11,7 +11,7 @@ import type { Weather } from '../sim/weather.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 9;
+export const VERSION = 10;
 export const MAX_PLAYERS = 4;
 
 /** Snapshots and inputs travel as bytes, everything else as JSON. See codec.ts. */
@@ -76,6 +76,8 @@ export interface Snap {
   clock?: number;
   issued?: number;
   smashed?: ExpressWorld['smashed'];
+  /** Pedestrians knocked over since the last message. */
+  struck?: ExpressWorld['struck'];
   /** What traffic does other than going straight on: the car, then its changes. */
   traffic?: number[];
 }
@@ -155,6 +157,8 @@ export class Encoder {
     if (kind === 'express') {
       const smashed = Object.entries(world.smashed).filter(([, s]) => s.tick > this.brokenUpTo);
       if (smashed.length) snap.smashed = Object.fromEntries(smashed);
+      const struck = Object.entries(world.struck).filter(([, s]) => s.tick > this.brokenUpTo);
+      if (struck.length) snap.struck = Object.fromEntries(struck);
     }
     this.brokenUpTo = world.tick;
     if (kind === 'race') {
@@ -217,6 +221,7 @@ export function apply({ kind, world }: Game, s: Snap) {
   if (s.clock !== undefined) world.clock = s.clock;
   if (s.issued !== undefined) world.issued = s.issued;
   Object.assign(world.smashed, s.smashed);
+  Object.assign(world.struck, s.struck);
   coast(world.traffic, ticks);
   const v = s.traffic ?? [];
   for (let n = 0, i = 0; n < v.length; n += TRAFFIC_FIELDS) changeTo(world.traffic[i += v[n]], v.slice(n + 1, n + TRAFFIC_FIELDS));

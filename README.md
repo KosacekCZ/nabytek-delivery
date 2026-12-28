@@ -34,6 +34,17 @@ In both modes, drive through a bubble to pick up an item and press E (or its but
 
 Everything is put down behind the van. In a race the computer drivers use items too. In Express, traffic slips on them and queues behind barricades.
 
+## Pedestrians
+
+In Express, people walk and jog on the pavements and use the zebra crossings, where traffic stops for them. Whoever is hit by a van, by
+a car that was knocked off its lane or by a flying stone figure goes limp and flies off, and is back on their feet 20 seconds later.
+It costs the van a little speed, and neither earns nor costs money.
+
+- `src/sim/pedestrians.ts`: how many there are, where they walk and what knocks them over. Their place depends only on the seed and the tick, so
+  only hits are sent to other players.
+- `src/render/ragdoll.ts`: the walk and the falling body, as joints. It is only for show and may differ between computers.
+- `src/render/pedestrians.ts`: looks and drawing.
+
 ## Weather
 
 Half of all races and shifts are dry, a quarter have rain and a quarter have snow, whatever the time of day. In both modes, rain and

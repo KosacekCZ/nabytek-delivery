@@ -26,7 +26,8 @@ export interface TrafficCar extends Body {
   ahead: boolean[];
 }
 
-export const TRAFFIC = { cars: 84, colors: 7, cruise: 12.5, gap: 8.5 };
+/** `line` is how far before the end of its lane a car waits, to leave the zebra crossing free. */
+export const TRAFFIC = { cars: 84, colors: 7, cruise: 12.5, gap: 8.5, line: 3.8 };
 
 const endNode = (city: City, street: number, reverse: boolean) => (reverse ? city.streets[street].a : city.streets[street].b);
 const laneLength = (city: City, street: number) => { const { length, trim } = city.streets[street]; return length - trim[0] - trim[1]; };
@@ -128,7 +129,7 @@ export function stepTraffic(cars: TrafficCar[], city: City, players: { x: number
       gap = room(c, c.street, c.reverse, c.s);
       const node = endNode(city, c.street, c.reverse), left = lane - c.s;
       const back = city.streets[c.next].b === node, o = city.roundAt[node];
-      if (left < 14 && ((o ? !mayEnter(c, o) : busy.has(node) || (first.get(node) ?? c) !== c) || room(c, c.next, back, -1) < TRAFFIC.gap + 2)) gap = Math.min(gap, left + TRAFFIC.gap);
+      if (left < 14 && ((o ? !mayEnter(c, o) : busy.has(node) || (first.get(node) ?? c) !== c) || room(c, c.next, back, -1) < TRAFFIC.gap + 2)) gap = Math.min(gap, left + TRAFFIC.gap - (left > 2 ? TRAFFIC.line : 0));
     }
     for (const player of players) {
       const dx = player.x - c.x, dz = player.z - c.z, along = dx * fx + dz * fz;

@@ -149,6 +149,13 @@ export class Sound {
     [410, 623, 1130].forEach((f) => this.tone(f, 0.5, 0.16, 'square'));
   }
 
+  /** A thud and a cartoon yelp, for a pedestrian. */
+  oof() {
+    const pitch = 0.8 + Math.random() * 0.7;
+    this.hit(9);
+    this.sweep(620 * pitch, 210 * pitch, 0.42, 0.24, 'sawtooth');
+  }
+
   splash() {
     this.sweep(240, 900, 0.5, 0.35);
     this.clang();
