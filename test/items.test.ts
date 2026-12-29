@@ -167,7 +167,7 @@ it('places nothing outside the walls or on top of each other', () => {
   const t = new Track(MAPS[2]);
   for (const b of trackField(t).boxes) expect(Math.abs(b.d)).toBeLessThan(TRACK.halfWidth - 1);
   // The rare ones are for Mayhem only.
-  const seen = (mayhem: boolean) => [...new Set(Array.from({ length: 400 }, (_, i) => itemAt(i, 0, mayhem)))].sort();
+  const seen = (mayhem: boolean) => [...new Set(Array.from({ length: 400 }, (_, i) => itemAt(i, 0, mayhem ? 'mayhem' : 'weight')))].sort();
   expect(seen(false)).toEqual(ITEMS.map((_, i) => i).filter((i) => !isRare(i)));
   expect(seen(true)).toEqual(ITEMS.map((_, i) => i));
 });

@@ -180,7 +180,7 @@ describe('mayhem', () => {
     const at = cityField(city).boxes[0];
     Object.assign(w.cars[0], { x: at.x, z: at.z, y: city.ground(at.x, at.z) });
     step(2);
-    expect(p.slots[1]).toBe(itemAt(0, 0, true));
+    expect(p.slots[1]).toBe(itemAt(0, 0, 'mayhem'));
     w.items.boxes[0].readyAt = 0;
     step(2);
     expect(w.items.boxes[0].gen).toBe(1);
@@ -339,7 +339,7 @@ describe('mayhem', () => {
   });
 
   it('keeps the rare items to itself', () => {
-    const drawn = (mayhem: boolean) => Array.from({ length: 3000 }, (_, i) => itemAt(i, 1, mayhem));
+    const drawn = (mayhem: boolean) => Array.from({ length: 3000 }, (_, i) => itemAt(i, 1, mayhem ? 'mayhem' : 'weight'));
     expect(drawn(false).some(isRare)).toBe(false);
     const share = drawn(true).filter(isRare).length / 3000;
     expect(share).toBeGreaterThan(0.1);

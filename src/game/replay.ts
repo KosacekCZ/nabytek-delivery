@@ -40,6 +40,8 @@ export function momentOf(world: World | ExpressWorld, e: ExpressEvent | World['e
     case 'pedestrian': return moment(e.type, 30, `${who} hit a pedestrian`);
     case 'land': return e.seconds > 0.9 ? moment(e.type, 25 + Math.min(25, e.seconds * 10), `${who} flew for ${e.seconds.toFixed(1)} seconds`) : null;
     case 'sale': return e.value > 0 ? moment(e.type, ('sales' in world && world.over ? 48 : 12) + Math.min(20, e.value / 4000), 'sales' in world && world.over ? `${who} sold the last load` : `${who} sold it all at stop ${(world.cars[e.car] as { passed: number }).passed % CHECKPOINTS || CHECKPOINTS}`) : null;
+    case 'finish': return e.place ? null : moment(e.type, 55, `${who} won the race`);
+    case 'burst': return e.tier > 2 ? moment(e.type, 26, `${who} held a long drift`) : null;
     case 'deliver': return moment(e.type, 10 + Math.min(20, e.delivery.fee / 1000), `${who} delivered for ${e.delivery.fee.toLocaleString('cs')} Kč`);
     default: return null;
   }

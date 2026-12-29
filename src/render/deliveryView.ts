@@ -65,7 +65,7 @@ export class DeliveryView {
     let ring = 0;
     this.places.forEach((p, i) => {
       const state = world.pickups[i];
-      if (world.raceTick < state.readyAt && state.readyAt > 0) return;
+      if (!state || world.raceTick < state.readyAt && state.readyAt > 0) return;
       if ((p.x - car.x) ** 2 + (p.z - car.z) ** 2 > SHOWN * SHOWN) return;
       const kind = kindAt(i, state.gen);
       if (counts[kind] >= MAX || ring >= MAX * 3) return;
@@ -82,7 +82,8 @@ export class DeliveryView {
 
     // Curtain at the player's next checkpoint: gold while it can be won, grey once someone has sold there.
     const next = car.passed, left = next < CHECKPOINTS * world.settings.laps;
-    this.curtain.visible = left && !world.over;
+    // Without deliveries only the start line matters.
+    this.curtain.visible = left && !world.over && (!world.settings.drift || (next + 1) % CHECKPOINTS === 0);
     if (left) {
       const p = this.track.pose(((next + 1) / CHECKPOINTS) * this.track.length);
       this.curtain.position.set(p.x, this.track.height(p.x, p.z), p.z);

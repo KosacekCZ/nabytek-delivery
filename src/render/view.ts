@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COSMETICS, worn, type Cosmetic } from '../game/cosmetics.ts';
 import { angleDiff, forwardSpeed, type CarState } from '../sim/car.ts';
 import { cityField, trackField } from '../sim/field.ts';
+import { tierOf } from '../sim/drift.ts';
 import { ITEM } from '../sim/items.ts';
 import { BLACKOUT, isOn, STORM } from '../sim/cityEvents.ts';
 import { OVERBOARD } from '../sim/overboard.ts';
@@ -22,7 +23,7 @@ import { Character } from './character.ts';
 import { DeliveryView } from './deliveryView.ts';
 import { furniture, furnitureMaterial } from './furniture.ts';
 import { SkidMarks, Smoke } from './effects.ts';
-import { buildEnvironment, CLOUDS } from './environment.ts';
+import { buildEnvironment, CLOUDS, SIGNS } from './environment.ts';
 import { ExpressView } from './expressView.ts';
 import { itemModels, ItemsView, PUFF } from './itemsView.ts';
 import { buildOpenCity } from './openCity.ts';
@@ -34,6 +35,8 @@ import { crateModel, Unboxing, wheelModel } from './unboxing.ts';
 const SMOKE = 0xeef1f4, HEADLIGHTS = 170;
 /** Share of the light left in a blackout, and how near the fog of a snowstorm is. */
 const DIM = 0.22, WHITEOUT: [number, number] = [18, 120];
+/** Sparks of a drift by how much it is charged. */
+const SPARKS = [0x6fd6ff, 0xffa02e, 0xd96bff].map((c) => new THREE.Color(c));
 const rear = new THREE.Vector3(), across = new THREE.Vector3();
 
 /** What the last tick started from, for blending between ticks. */
@@ -287,6 +290,10 @@ export class View {
     this.skids.clear();
     this.pitch = {};
     this.delivery?.reset();
+    if (this.delivery) {
+      const { drift } = (world as World).settings;
+      this.scene.traverse((o) => { if (o.name === SIGNS.race || o.name === SIGNS.drift) o.visible = (o.name === SIGNS.drift) === drift; });
+    }
     this.express?.reset(customers, world.drivers.length);
     this.mayhem?.dispose();
     this.rides?.dispose();
@@ -321,7 +328,7 @@ export class View {
     this.smoke.update(dt);
 
     if (mode === 'orbit') this.showcase(world.cars[focus], target);
-    else if (this.crane !== null) this.film(target, this.crane, dt);
+    else if (this.crane !== null) this.film(target, this.crane, dt, world.cars[eye].index);
     else if (onFoot && eye === focus && look) this.follow(target, look, whereabouts(world as ExpressWorld, eye), dt);
     else if (onFoot) this.chase({ ...world.cars[eye], ...whereabouts(world as ExpressWorld, eye), hop: 0, turbo: 0, boosting: false }, target, dt, 1.5, 5.2);
     else if (seat) this.chase(seat.body, target, dt, seat.height, seat.near);
@@ -477,14 +484,15 @@ export class View {
     this.lastSpeed[key] = v;
     const grip = Math.min(1, Math.abs(v) / 20);
     if ('animate' in m) this.trails[Number(key)]?.update(rear.set(x - fx * 1.6, y, z - fz * 1.6), across.set(-fz, 0, fx), Math.hypot(b.vx, b.vz), dt);
-    if ('animate' in m) m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting, b.turbo > 0);
+    if ('animate' in m) m.animate(dt, v, b.steer, -b.steer * 0.055 * grip, Math.max(-0.035, Math.min(0.035, -accel * 0.0012)), accel < -14, b.boosting || b.burst > 0, b.turbo > 0);
 
-    const flying = b.hop > 0 || air && (b as ExpressCar).air > 0, sliding = !flying && (Math.abs(b.slip) > 5 || b.spin > 0) && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6, { weather } = this.theme;
+    const flying = b.hop > 0 || air && (b as ExpressCar).air > 0, sliding = !flying && (Math.abs(b.slip) > 5 || b.spin > 0) && Math.abs(v) > 8, dusty = b.offroad && Math.abs(v) > 6, { weather } = this.theme, tier = b.slide ? tierOf(b.charge) : 0;
     for (const side of [0.9, -0.9]) {
       const wx = x - fx * 1.3 + fz * side, wz = z - fz * 1.3 - fx * side, wy = ground(wx, wz);
       // Every wheel leaves a rut in snow.
       if ((sliding || weather === 'snow' && !flying && Math.abs(v) > 1) && !b.offroad) this.skids.mark(`${key}${side}`, new THREE.Vector3(wx, wy, wz), fz, -fx);
       else this.skids.lift(`${key}${side}`);
+      if (tier && Math.random() < dt * 40) this.smoke.emit(wx, wy + 0.2, wz, SPARKS[tier - 1], 0.9, 1);
       if ((sliding || dusty) && Math.random() < dt * 28) this.smoke.emit(wx, wy + 0.25, wz, dusty ? this.dust : this.smokeColor, dusty ? 0.5 : 0.35);
       else if (weather !== 'clear' && !flying && v > 14 && Math.random() < dt * v * 0.3) this.smoke.emit(wx, wy + 0.15, wz, weather === 'rain' ? this.water : this.dust, weather === 'rain' ? 0.2 : 0.26);
     }
@@ -495,7 +503,7 @@ export class View {
     const speed = Math.hypot(car.vx, car.vz), v = forwardSpeed(car);
     // Trail between nose and travel direction, so a drift shows the side of the car.
     const travel = v > 6 ? Math.atan2(car.vx, car.vz) : car.heading;
-    const aim = car.heading + angleDiff(travel, car.heading) * 0.55;
+    const aim = car.heading + angleDiff(travel, car.heading) * (car.slide ? 0.75 : 0.55);
     this.yaw += angleDiff(aim, this.yaw) * (1 - Math.exp(-7 * dt));
     const portrait = this.camera.aspect < 1;
     const back = (portrait ? near + 2.2 : near) + speed * 0.018, up = (portrait ? 3 : 1.9) + roof;
@@ -509,7 +517,7 @@ export class View {
       this.camera.position.y += (Math.random() - 0.5) * this.shake;
     }
     this.camera.lookAt(target.x + fx * 7, target.y + 0.35 + roof * 0.6, target.z + fz * 7);
-    const fov = (portrait ? 68 : 60) + (this.calm ? 0 : Math.min(speed, 64) * 0.2 + (car.turbo ? 12 : car.boosting ? 5 : 0));
+    const fov = (portrait ? 68 : 60) + (this.calm ? 0 : Math.min(speed, 64) * 0.2 + (car.turbo ? 12 : car.boosting ? 5 : car.burst ? 7 : 0));
     if (Math.abs(fov - this.camera.fov) > 0.01) {
       this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-5 * dt));
       this.camera.updateProjectionMatrix();
@@ -538,10 +546,10 @@ export class View {
     this.camera.updateProjectionMatrix();
   }
 
-  /** From the side, for a replay, as far off as the houses allow and in the part of the window that is free. */
-  private film(target: THREE.Vector3, turn: number, dt: number) {
+  /** From the side, for a replay, as far off as the houses allow and in the part of the window that is free. `index` is where on a track that is. */
+  private film(target: THREE.Vector3, turn: number, dt: number, index: number) {
     const field = this.level instanceof City ? cityField(this.level) : trackField(this.level), free = (way: number, d: number) => {
-      const at = { x: target.x + Math.sin(way) * d, z: target.z + Math.cos(way) * d, heading: 0, vx: 0, vz: 0, impact: 0 }, { x, z } = at;
+      const at = { x: target.x + Math.sin(way) * d, z: target.z + Math.cos(way) * d, heading: 0, vx: 0, vz: 0, impact: 0, at: index }, { x, z } = at;
       field.confine(at as never, 0.5);
       return Math.hypot(at.x - x, at.z - z) < 0.01;
     };

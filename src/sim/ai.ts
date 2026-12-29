@@ -1,8 +1,9 @@
 import { angleDiff, clamp, forwardSpeed, maxYawRate, NO_INPUT, type CarInput } from './car.ts';
 import { CAR, CAR_SPECS, DIFFICULTIES, TURBO, type Skill } from './config.ts';
+import { lockFor } from './drift.ts';
 import { hash, kindAt, slotsAhead, wants } from './delivery.ts';
 import { trackField } from './field.ts';
-import { BANANA, BARRICADE, ITEM, NITRO, OIL } from './items.ts';
+import { BANANA, BARRICADE, BOMB, ITEM, NITRO, OIL } from './items.ts';
 import { CATALOG } from './catalog.ts';
 import { WEATHER } from './weather.ts';
 import type { World } from './world.ts';
@@ -36,7 +37,7 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
   });
   // Things on the road, if this driver notices them in time.
   for (const t of world.items.things) {
-    if (t.kind === BARRICADE && t.hp <= 0 || hash(t.id, id, 9) > skill.greed) continue;
+    if ((t.kind === BARRICADE || t.kind === BOMB) && t.hp <= 0 || hash(t.id, id, 9) > skill.greed) continue;
     const p = track.project(t.x, t.z, t.at), gap = track.delta(p.s, car.s);
     if (gap < -2 || gap > Math.max(nearest, 14 + v * 0.8)) continue;
     const clear = (t.kind === BARRICADE ? ITEM.barricade.halfWidth : ITEM.radius[t.kind]) + CAR.halfWidth + 0.6, line = track.lineOffsetAt(p.s);
@@ -74,10 +75,11 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
     if (Math.abs(gap) < Math.abs(gapToHuman)) gapToHuman = gap;
   });
   const lag = Number.isFinite(gapToHuman) ? clamp(gapToHuman / 50, -1, 1) : 0;
-  const band = lag * (lag > 0 ? catchUp : ease);
+  // Without stops to unload, rivals that catch up as hard would never be shaken off.
+  const band = lag * (lag > 0 ? catchUp * (world.settings.drift ? 0.3 : 1) : ease);
   // Push harder after winning fewer checkpoints than an even split, and ease off after winning more.
   const owed = car.passed / world.cars.length - car.wins;
-  const push = clamp(owed * share, -0.2, 0.2);
+  const push = world.settings.drift ? 0 : clamp(owed * share, -0.2, 0.2);
   const pace = Math.min(1.02, skill.speed + band + push * 0.3);
   const grip = CAR.latGrip * carGrip * Math.min(0.95, skill.grip * (1 + band) + push);
   let limit = CAR.boostTopSpeed * spec.topSpeed;
@@ -93,16 +95,39 @@ export function driveAi(world: World, id: number, track: Track, skill: Skill): C
   if (blocked) limit = Math.min(limit, v - 1);
 
   car.stuckTicks = Math.abs(v) < 2 ? car.stuckTicks + 1 : 0;
+  const slide = world.settings.drift ? slideNow(world, id, track, skill, Math.atan2(dx, dz), Math.hypot(dx, dz), carGrip) : null;
   return {
     ...NO_INPUT,
     throttle: v < limit ? 1 : 0,
     brake: v > limit + 1.5 ? clamp((v - limit) / 6, 0.2, 1) : 0,
-    steer,
-    drift: false,
+    steer: slide ?? steer,
+    drift: slide !== null,
     boost,
     reset: car.stuckTicks > 120,
     use: itemNow(world, id, track, skill, straight && band > -0.03 && !blocked),
   };
+}
+
+/** The wheel for drifting through the bend ahead towards a point `far` metres off, or null to drive on normally. */
+function slideNow(world: World, id: number, track: Track, skill: Skill, bearing: number, far: number, grip: number): number | null {
+  const car = world.cars[id], v = Math.hypot(car.vx, car.vz), n = track.samples.length;
+  if (v < 15 || car.spin || car.oil || track.onRound(car.s, 14)) return null;
+  // How sharply the line bends from here on, positive to the left, and whether it keeps to one side.
+  const bend = (from: number, to: number) => {
+    let sum = 0, count = 0;
+    for (let i = Math.floor(from / track.step); i <= to / track.step; i++, count++) sum += track.racingLine.curvature[(car.index + i) % n] * Math.sign(track.at(car.index + i).k);
+    return sum / count;
+  };
+  const yaw = (v * 2 * Math.sin(angleDiff(bearing, Math.atan2(car.vx, car.vz)))) / far, limit = maxYawRate(v, false, grip);
+  if (car.slide) {
+    const lock = lockFor(car, yaw, v, grip);
+    return lock < -1.15 || -bend(0, v * 0.35) * car.slide * v < limit * 0.12 ? null : clamp(lock, -1, 1) * car.slide;
+  }
+  // Weaker drivers slide through fewer of the bends.
+  if (hash(Math.floor(car.s / 90), id, 31) > skill.greed) return null;
+  const near = bend(2, v * 0.5), later = bend(v * 0.5, v), side = -Math.sign(near);
+  if (Math.abs(near) * v < limit * 0.42 || later * -side * v < limit * 0.3 || yaw * -side < limit * 0.3) return null;
+  return side;
 }
 
 /** Whether this is the moment for the item on board: open road for a nitro, someone close behind for the rest. */
@@ -123,7 +148,7 @@ function itemNow(world: World, id: number, track: Track, skill: Skill, clear: bo
 function furnitureAhead(world: World, id: number, track: Track, skill: Skill, look: number): number | null {
   const car = world.cars[id], n = track.samples.length;
   let best = 0, d: number | null = null;
-  for (const i of slotsAhead(track, car.s + 3, look + 31)) {
+  if (!world.settings.drift) for (const i of slotsAhead(track, car.s + 3, look + 31)) {
     const slot = track.slots[i], gap = track.delta(slot.s, car.s), p = world.pickups[i];
     if (world.raceTick < p.readyAt || hash(i, id, p.gen) > skill.greed) continue;
     const kind = kindAt(i, p.gen);

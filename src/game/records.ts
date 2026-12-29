@@ -39,27 +39,41 @@ export function bestEarnings(map: string, laps: number): number | null {
   return Math.max(isMoney(money) ? money : 0, isMoney(old) ? atSalePrice(old) : 0) || null;
 }
 
+const timeKey = (map: string, laps: number) => `coral-circuit.drift.${map}.${laps}`;
+/** In milliseconds. Nobody is faster than ten seconds a lap or slower than an hour. */
+const isTime = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 1e4 && (v as number) < 36e5;
+/** Fastest time in the Drift mode on this map and lap count, in this browser. */
+export function bestTime(map: string, laps: number): number | null {
+  const time = read(timeKey(map, laps));
+  return isTime(time) ? time : null;
+}
+export const saveTime = (map: string, laps: number, time: number) => write(timeKey(map, laps), time);
+
 export const saveEarnings = (map: string, laps: number, money: number) => write(raceKey(map, laps), money);
 
 /** `races` was the name while furniture sold for its full price, and is still read from older codes. */
-export interface Records { sales: [map: string, laps: number, money: number][]; shifts: [map: string, clock: number, top: Shift[]][] }
+export interface Records { sales: [map: string, laps: number, money: number][]; shifts: [map: string, clock: number, top: Shift[]][]; times: [map: string, laps: number, ms: number][] }
 
 /** Every record in this browser, for moving to another one. */
 export function allRecords(): Records {
   return {
     sales: MAPS.flatMap(({ id }) => LAP_CHOICES.map((laps) => [id, laps, bestEarnings(id, laps) ?? 0] as Records['sales'][number])).filter(([, , money]) => money),
     shifts: MAPS.flatMap(({ id }) => CLOCK_CHOICES.map((clock) => [id, clock, asShifts(read(shiftKey(id, clock)))] as Records['shifts'][number])).filter(([, , top]) => top.length),
+    times: MAPS.flatMap(({ id }) => LAP_CHOICES.map((laps) => [id, laps, bestTime(id, laps) ?? 0] as Records['times'][number])).filter(([, , ms]) => ms),
   };
 }
 
 /** Merge records from elsewhere, keeping the better ones. Ignores anything malformed. */
 export function addRecords(from: unknown) {
-  const { sales, races, shifts } = (from ?? {}) as Partial<Record<keyof Records | 'races', unknown>>;
+  const { sales, races, shifts, times } = (from ?? {}) as Partial<Record<keyof Records | 'races', unknown>>;
   const known = (map: unknown, n: unknown, choices: number[]) => MAPS.some((m) => m.id === map) && choices.includes(n as number);
   for (const [list, worth] of [[sales, (m: number) => m], [races, atSalePrice]] as const) for (const row of Array.isArray(list) ? list : []) {
     if (!Array.isArray(row) || !known(row[0], row[1], LAP_CHOICES) || !isMoney(row[2])) continue;
     const money = worth(row[2]);
     if (money > (bestEarnings(row[0], row[1]) ?? 0)) saveEarnings(row[0], row[1], money);
+  }
+  for (const row of Array.isArray(times) ? times : []) {
+    if (Array.isArray(row) && known(row[0], row[1], LAP_CHOICES) && isTime(row[2]) && row[2] < (bestTime(row[0], row[1]) ?? Infinity)) saveTime(row[0], row[1], row[2]);
   }
   for (const row of Array.isArray(shifts) ? shifts : []) {
     if (!Array.isArray(row) || !known(row[0], row[1], CLOCK_CHOICES)) continue;

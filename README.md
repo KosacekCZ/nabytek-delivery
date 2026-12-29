@@ -1,6 +1,6 @@
 # Nábytek delivery
 
-3D arcade furniture delivery in three cities. Three modes: Race, against three AI vans, Express, against the clock in
+3D arcade furniture delivery in three cities and Dolní Břežany. Four modes: Race, against three AI vans, Drift, a plain race without deliveries, Express, against the clock in
 an open city, and Mayhem, the same with sabotage and police. Three.js, TypeScript, Vite.
 
     npm install
@@ -15,6 +15,16 @@ an open city, and Mayhem, the same with sabotage and police. Three.js, TypeScrip
   everything on board. The others keep their load for the next checkpoint.
 - Roundabouts can be passed on either side. The island in the middle is solid.
 - Most money wins. The race ends when the last checkpoint is sold.
+
+## Drift rules
+
+- No furniture: the first van over the line after the last lap wins. The race ends once every player is home, or 45 seconds after the first van. Prizes go by place, for each lap (`RACE` in `src/sim/drift.ts`).
+- Hold Space in a bend to drift. The van keeps to that side until the key is let go: steering into the bend tightens the line, steering against it widens it.
+- Letting go pays out a burst of speed. There are three steps, shown by the colour of the sparks and the bar. A hard knock loses the charge.
+- Items as in Race, plus burst water mains and propane bottles, without those that block the track: barricades, stone figures and roadworks.
+- The fastest time for each map and number of laps is kept in the browser.
+
+It is Race with `settings.drift` set. Handling, burst, finish and prizes are in `src/sim/drift.ts`, what turns up in the boxes under `drift` in `src/sim/items.ts`, how the computer drifts in `slideNow` in `src/sim/ai.ts`, the display in `src/game/driftHud.ts`.
 
 ## Express rules
 

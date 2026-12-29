@@ -119,12 +119,12 @@ function show() {
     return button;
   }));
   const order = b.players.map((p, i) => ({ ...p, i }));
-  if (b.stage !== 'room') order.sort((x, y) => y.money - x.money);
+  if (b.stage !== 'room') order.sort((x, y) => x.rank - y.rank);
   const stake = chip || (mine?.money ?? 0), can = live && b.open && !!mine && stake > 0 && stake <= mine.money;
   put('players', [order, can, stake, b.stage], () => order.map((p) => {
     const li = el('li'), who = el('span', '', p.name);
     li.style.setProperty('--car', `#${p.color.toString(16).padStart(6, '0')}`);
-    if (b.stage !== 'room') who.append(el('small', '', [money(p.money), p.out ? 'under arrest' : '', p.price && !p.out ? `bounty ${money(p.price)}` : ''].filter(Boolean).join(', ')));
+    if (b.stage !== 'room') who.append(el('small', '', [p.label || money(p.money), p.out ? 'under arrest' : '', p.price && !p.out ? `bounty ${money(p.price)}` : ''].filter(Boolean).join(', ')));
     li.append(who);
     if (b.open) {
       const button = el('button', 'bet', `Bet ${p.odds.toFixed(1)}×`) as HTMLButtonElement;

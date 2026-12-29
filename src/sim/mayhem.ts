@@ -280,7 +280,7 @@ function resupply(world: MayhemWorld, id: number) {
   const p = world.mayhem.players[id], empty = p.slots.indexOf(-1);
   p.supply = MAYHEM.supply;
   if (empty < 0) return;
-  const item = itemAt(id * 31 + world.settings.seed, world.tick, true);
+  const item = itemAt(id * 31 + world.settings.seed, world.tick, 'mayhem');
   p.slots[empty] = item === NITRO ? BARRICADE : item;
   world.events.push({ type: 'item', car: id, item: p.slots[empty] });
 }

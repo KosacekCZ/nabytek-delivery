@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CATALOG } from '../sim/catalog.ts';
 import { DT } from '../sim/config.ts';
 import type { Field } from '../sim/field.ts';
-import { BANG, BARRICADE, BLAST, BOMB, BURNT, CONE, CROWD, DOZER, GEYSER, GRAVEL, isBroken, isRare, ITEM, itemAt, ITEMS, OIL, STONE, SUV, WRECK, wreckAt, type ItemState, type Thing } from '../sim/items.ts';
+import { BANG, BARRICADE, BLAST, BOMB, BURNT, CONE, CROWD, DOZER, GEYSER, GRAVEL, isBroken, isRare, ITEM, itemAt, ITEMS, oddsIn, OIL, STONE, SUV, WRECK, wreckAt, type ItemState, type Thing } from '../sim/items.ts';
 import { buildLamps, type Placed } from './city.ts';
 import { furniture } from './furniture.ts';
 import { box, merge, tint } from './geo.ts';
@@ -247,13 +247,13 @@ export class ItemsView {
   }
 
   /** `emit` throws up a drop of water, or another PUFF. */
-  update({ items, tick, mayhem }: { items: ItemState; tick: number; mayhem?: unknown }, alpha: number, time: number, dt: number, at: THREE.Vector3, emit: Emit) {
-    const { m, ground } = this, near = (p: { x: number; z: number }) => (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < SHOWN * SHOWN;
+  update(world: { items: ItemState; tick: number; mayhem?: unknown; settings?: { map: string; drift?: boolean } }, alpha: number, time: number, dt: number, at: THREE.Vector3, emit: Emit) {
+    const { items, tick, mayhem } = world, odds = oddsIn(world), { m, ground } = this, near = (p: { x: number; z: number }) => (p.x - at.x) ** 2 + (p.z - at.z) ** 2 < SHOWN * SHOWN;
     this.counts = {};
     this.field.boxes.forEach((b, i) => {
       const { gen, readyAt } = items.boxes[i];
       if (tick < readyAt || !near(b)) return;
-      const kind = itemAt(i, gen, !!mayhem), y = ground(b.x, b.z), bob = this.calm ? 0 : Math.sin(time * 2.4 + i) * 0.1, size = SIZES[kind];
+      const kind = itemAt(i, gen, odds), y = ground(b.x, b.z), bob = this.calm ? 0 : Math.sin(time * 2.4 + i) * 0.1, size = SIZES[kind];
       m.makeRotationY(time * 1.4 + i).scale(this.axis.setScalar(size)).setPosition(b.x, y + 0.62 + bob, b.z);
       this.put(ITEMS[kind].id, m);
       this.put(isRare(kind) ? 'gold' : 'bubble', m.makeTranslation(b.x, y + 1.25 + bob, b.z));

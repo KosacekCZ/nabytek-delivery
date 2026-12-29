@@ -3,6 +3,7 @@ import { CATALOG } from '../sim/catalog.ts';
 import { CAR_SPECS, CHECKPOINTS, PICKUP, TICK_RATE } from '../sim/config.ts';
 import { loadValue, salePrice } from '../sim/delivery.ts';
 import type { Track } from '../sim/track.ts';
+import { driftResults, showDrift } from './driftHud.ts';
 import { roadOrder, standings, type World } from '../sim/world.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -92,12 +93,14 @@ export class Hud {
     const car = world.cars[me], order = standings(world), place = order.indexOf(me);
     text('place', String(place + 1));
     text('suffix', SUFFIX[place]);
-    this.countMoney(car.money);
-    this.once('board', order.map((i) => `${i}:${world.cars[i].money}`).join(), () => this.drawBoard(world, order, me));
-
-    this.updateTarget(world, me, track);
-    this.updateLoad(world, me);
-    this.updateMessages(world, me);
+    if (world.settings.drift) showDrift(world, me, track, this.once.bind(this));
+    else {
+      this.countMoney(car.money);
+      this.once('board', order.map((i) => `${i}:${world.cars[i].money}`).join(), () => this.drawBoard(world, order, me));
+      this.updateTarget(world, me, track);
+      this.updateLoad(world, me);
+      this.updateMessages(world, me);
+    }
 
     text('speed', String(Math.round(Math.abs(forwardSpeed(car)) * 4.4)));
     $('fill').style.width = `${car.boost * 100}%`;
@@ -120,6 +123,7 @@ export class Hud {
     this.messageEnds = this.noteEnds = this.boostNoteEnds = this.wrongTicks = 0;
     this.built.clear();
     $('message').hidden = true;
+    text('boostnote', 'Boost');
   }
 
   /** Rebuild a part of the page only when what it shows has changed. */
@@ -275,8 +279,9 @@ export class Hud {
     pop($('count'));
   }
 
-  /** `best` is the player's highest earnings on this map and lap count; `record` says it was set just now. */
+  /** `best` is the player's highest earnings on this map and lap count, or fastest time in the Drift mode; `record` says it was set just now. */
   results(world: World, me: number, best: number | null, record: boolean) {
+    if (world.settings.drift) return this.once('results', `${best}/${record}/${world.cars.map((c) => c.finished)}`, () => driftResults(world, me, best, record));
     this.once('results', `${world.sales.length}/${best}/${record}`, () => this.drawResults(world, me, best, record));
   }
 

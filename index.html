@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Nábytek delivery</title>
-<meta name="claude:search" content="A 3D arcade furniture delivery game played in the browser. Race three computer-driven vans through Czech cities, or play Express and deliver orders across an open city against the clock, or Mayhem, where everyone sabotages everyone and the police join in. In a race, load beds, tables and chairs on the way, and be first to each checkpoint to sell everything on board. The most money wins. Pick the driver, map, vehicle, colour, number of laps and rival difficulty, then drive with the keyboard or touch.">
+<meta name="claude:search" content="A 3D arcade furniture delivery game played in the browser. Race three computer-driven vans through Czech cities, or play Express and deliver orders across an open city against the clock, or Mayhem, where everyone sabotages everyone and the police join in. In a race, load beds, tables and chairs on the way, and be first to each checkpoint to sell everything on board. The most money wins. Drift is a plain race without deliveries, where long drifts pay out bursts of speed. Pick the driver, map, vehicle, colour, number of laps and rival difficulty, then drive with the keyboard or touch.">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,6 +27,7 @@
   <div id="dash">
     <p><b id="speed">0</b> km/h</p>
     <div id="hull" data-for="mayhem" role="img" aria-label="State of the vehicle"><i></i></div>
+    <div id="slide" data-for="drift"><small id="slidenote">Drift</small><div><i id="slidefill"></i></div></div>
     <div id="boost"><div id="fill"></div></div>
     <small id="boostnote">Boost</small>
   </div>
@@ -86,6 +87,7 @@
   <div id="player"></div>
   <div class="scroll">
     <p class="rules" data-for="race">First to each Dovážka sells their load. Most money wins.</p>
+    <p class="rules" data-for="drift">No deliveries, first over the line wins. Hold Drift through a bend and let go for a burst of speed.</p>
     <p class="rules" data-for="express plain">Load an order, follow the arrow, beat the clock.</p>
     <p class="rules" data-for="mayhem">10 minutes. Carry your orders to the door, and ruin or steal everyone else's. Any vehicle is yours to take. Hit 3 pedestrians and the police come.</p>
     <div class="extras"><button type="button" id="friends">Play with friends</button><button type="button" id="opengarage">Garage <b id="balance"></b></button></div>

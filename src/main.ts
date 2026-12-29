@@ -1,7 +1,7 @@
 import './style.css';
 import { Sound } from './game/audio.ts';
 import { ExpressHud } from './game/expressHud.ts';
-import { $, formatMoney, Hud } from './game/hud.ts';
+import { $, formatMoney, Hud, ordinal } from './game/hud.ts';
 import { LocalInput } from './game/input.ts';
 import { COLORS, OptionsForm } from './game/options.ts';
 import { PEOPLE } from './game/people.ts';
@@ -12,7 +12,7 @@ import { Recorder } from './game/replay.ts';
 import { ReplayView } from './game/replayView.ts';
 import { ProfileView } from './game/profileView.ts';
 import { RoomPanel } from './game/roomPanel.ts';
-import { bestEarnings, saveEarnings, saveShift } from './game/records.ts';
+import { bestEarnings, bestTime, saveEarnings, saveShift, saveTime } from './game/records.ts';
 import { BigScreen } from './game/bigScreen.ts';
 import { BountyPanel } from './game/bountyPanel.ts';
 import { ItemSlot, Pockets } from './game/itemSlot.ts';
@@ -32,6 +32,7 @@ import { City, hasCity } from './sim/city.ts';
 import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
 import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
 import { BANANA, BANG, BOMB, BURNT, NITRO, OIL, SUV, type ItemEvent } from './sim/items.ts';
+import { tierOf } from './sim/drift.ts';
 import { MAPS } from './sim/maps.ts';
 import { RIDE } from './sim/vehicles.ts';
 import { inVan, MAYHEM, PACES, whereabouts, watched } from './sim/mayhem.ts';
@@ -181,7 +182,7 @@ function newGame(start = plan([myProfile(form.shownCar)], false, 'clear')) {
   recorder = new Recorder();
   me = start.you;
   sound.weather = start.weather;
-  if (start.shared.game === 'race') newWorld(start);
+  if (start.shared.game === 'race' || start.shared.game === 'drift') newWorld(start);
   else newShift(start);
 }
 
@@ -202,13 +203,14 @@ function newShift({ shared, drivers, seed, night, weather }: Start) {
   $('count').textContent = '';
 }
 
-function newWorld({ shared: { map, laps, difficulty }, drivers, night, weather }: Start) {
+function newWorld({ shared: { game, map, laps, difficulty }, drivers, night, weather }: Start) {
   shift = null;
   track = tracks.find((t) => t.map.id === map)!;
-  world = createWorld(track, drivers.map((d, i) => (i === me ? { ...d, name: `${d.name} (you)` } : d)), laps, DIFFICULTIES.findIndex((d) => d.id === difficulty), weather);
+  world = createWorld(track, drivers.map((d, i) => (i === me ? { ...d, name: `${d.name} (you)` } : d)), laps, DIFFICULTIES.findIndex((d) => d.id === difficulty), weather, game === 'drift');
+  tier = 0;
   prev = snapshot();
   accumulator = resultsAt = clearTextAt = 0;
-  best = room ? null : bestEarnings(map, laps);
+  best = room ? null : (game === 'drift' ? bestTime : bestEarnings)(map, laps);
   record = false;
   view.load(track, night, weather);
   view.reset(world, me);
@@ -283,6 +285,8 @@ function hearItem(e: ItemEvent) {
   else if (e.type === 'lamp') sound.clang();
   else if (e.type === 'hydrant') sound.splash();
   else if (e.item === BANANA || e.item === OIL) sound.slip();
+  // In the open city explosions are heard from afar, see tickShift.
+  else if (e.item === BOMB && !shift) sound.explosion(1);
   else sound.hit(12);
 }
 
@@ -387,12 +391,17 @@ function tick(control: CarInput) {
   countdown(world.raceTick);
   const car = world.cars[me];
   if (car.impact > 3 && mode === 'race') sound.hit(car.impact);
+  const reached = car.slide ? tierOf(car.charge) : 0;
+  if (reached > tier && mode === 'race') sound.tone(440 + reached * 150, 0.14, 0.2);
+  tier = reached;
   for (const e of world.events) {
     if (e.car !== me) continue;
     if (e.type === 'pickup') sound.pickup(car.load.length);
     else if (e.type === 'sale') sound.sale(e.value > 0);
     else if (e.type === 'late') sound.tone(196, 0.35, 0.25);
-    else hearItem(e);
+    else if (e.type === 'burst') sound.letGo(e.tier);
+    else if (e.type === 'finish') home(e.place);
+    else if (e.type !== 'gate') hearItem(e);
   }
   if (world.over && !wasOver) finishRace();
   else if (car.passed > before && car.passed % CHECKPOINTS === 0) startLap(car.passed / CHECKPOINTS + 1);
@@ -407,6 +416,16 @@ function tick(control: CarInput) {
   }
 }
 
+/** How far the player's drift was charged at the last tick, to hear it go up. */
+let tier = 0;
+
+/** This player is at the finish in the Drift mode, where the others may still be driving. */
+function home(place: number) {
+  hud.announce(ordinal(place));
+  sound.fanfare(place === 0);
+  clearTextAt = world.tick + 130;
+}
+
 function startLap(lap: number) {
   if (lap > world.settings.laps) return;
   hud.announce(lap === world.settings.laps ? 'Final lap' : `Lap ${lap}`);
@@ -414,10 +433,20 @@ function startLap(lap: number) {
   clearTextAt = world.tick + 80;
 }
 
-/** The last checkpoint has been sold, by anyone. */
+/** The last checkpoint has been sold, by anyone, or in the Drift mode everyone is home. */
 function finishRace() {
-  const { money: earned, sold } = world.cars[me];
+  const { money: earned, sold, finished } = world.cars[me];
   profile.add({ races: 1, wins: standings(world)[0] === me ? 1 : 0, pieces: sold, money: earned });
+  resultsAt = world.tick + 130;
+  if (world.settings.drift) {
+    if (!finished) hud.announce('Time!');
+    else if (!together() && finished < (best ?? Infinity)) {
+      best = finished;
+      record = true;
+      saveTime(track.map.id, world.settings.laps, finished);
+    }
+    return;
+  }
   if (!together() && earned > (best ?? 0)) {
     best = earned;
     record = true;
@@ -426,7 +455,6 @@ function finishRace() {
   hud.announce('Sold out!');
   sound.fanfare(standings(world)[0] === me);
   clearTextAt = 0;
-  resultsAt = world.tick + 130;
 }
 
 /** Ids in the room of everyone who was there when the game began, in the order of the last places in `drivers`. */

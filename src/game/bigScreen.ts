@@ -144,12 +144,12 @@ export class BigScreen {
     $('big').dataset.stage = stage;
     $('bigclock').textContent = stage === 'live' && b.clock >= 0 ? clock(b.clock) : '';
     $('bigtitle').textContent = stage === 'room' ? 'Bet on your colleagues and vote on what happens to them' : stage === 'over' ? 'Final result' : b.finale ? 'Final minute: double fees' : b.event >= 0 ? CITY_EVENTS[b.event].name : b.mode;
-    const order = b.players.map((p, i) => ({ ...p, i })).sort((x, y) => (stage === 'room' ? 0 : y.money - x.money));
+    const order = b.players.map((p, i) => ({ ...p, i })).sort((x, y) => x.rank - y.rank);
     this.put('bigboard', JSON.stringify([stage, focus, order]), () => order.map((p) => {
       const li = el('li', stage === 'live' && p.i === focus ? 'on' : ''), name = el('span', '', p.name);
       li.style.setProperty('--car', hex(p.color));
       if (stage !== 'room') name.append(el('small', '', [p.out ? 'Under arrest' : '', p.price && !p.out ? `Bounty ${formatMoney(p.price)}` : '', stage === 'live' && b.open ? `Bet pays ${p.odds.toFixed(1)}×` : '', p.bets ? `${p.bets} ${p.bets === 1 ? 'fan' : 'fans'}` : ''].filter(Boolean).join(' · ')));
-      li.append(name, el('b', '', stage === 'room' ? '' : formatMoney(p.money)));
+      li.append(name, el('b', '', stage === 'room' ? '' : p.label || formatMoney(p.money)));
       return li;
     }));
     this.put('bigrich', JSON.stringify([b.viewers, b.rich]), () => [el('h3', '', b.viewers ? `Audience: ${b.viewers} watching` : 'Scan the code to join in'), ...(b.rich.length ? [(() => {

@@ -1,4 +1,5 @@
 import { CAR, DT, HOP, OIL_GRIP, PICKUP, TURBO, type CarSpec } from './config.ts';
+import { dropSlide, holdSlide, SLIDE, slideOn } from './drift.ts';
 import type { Track } from './track.ts';
 import type { RoadFeel } from './weather.ts';
 
@@ -61,6 +62,10 @@ export interface CarState {
   turbo: number; spin: number; oil: number;
   /** Height above the road in a race and climb rate, after a hydrant. The open city has its own way to fly. */
   hop: number; hopV: number;
+  /** In the Drift mode: the side a drift turns to, as in `steer`, or 0; its charge, the ticks left of the burst after it, and centimetres drifted. */
+  slide: number; charge: number; burst: number; slid: number;
+  /** In the Drift mode: the time at the finish in milliseconds, or 0. */
+  finished: number;
 }
 
 /** What a collision needs to know. */
@@ -72,7 +77,7 @@ export function spawnState(x: number, z: number, heading: number): CarState {
     x, z, heading, vx: 0, vz: 0, steer: 0, boost: 0.35,
     boosting: false, drifting: false, offroad: false, slip: 0, impact: 0, index: 0, s: 0, d: 0,
     progress: 0, passed: 0, load: [], unloading: 0, money: 0, sold: 0, wins: 0, stuckTicks: 0, resetCooldown: 0, dodge: 0,
-    item: -1, held: 0, turbo: 0, spin: 0, oil: 0, hop: 0, hopV: 0,
+    item: -1, held: 0, turbo: 0, spin: 0, oil: 0, hop: 0, hopV: 0, slide: 0, charge: 0, burst: 0, slid: 0, finished: 0,
   };
 }
 
@@ -91,8 +96,9 @@ export function maxYawRate(speed: number, drift: boolean, grip: number) {
   return Math.min(CAR.maxYaw, v / CAR.minRadius, (CAR.latGrip * grip) / Math.max(v, 1)) * (drift ? CAR.driftYaw : 1);
 }
 
-/** `surface` is the share of normal grip that the road gives, before the weather. `reset` puts the car back on the road. */
-export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: number, feel: RoadFeel, reset: () => void) {
+/** `surface` is the share of normal grip that the road gives, before the weather. `reset` puts the car back on the road. `sport` is the handling of the Drift mode. */
+export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: number, feel: RoadFeel, reset: () => void, sport = false) {
+  if (c.impact > SLIDE.knock) dropSlide(c);
   c.impact = 0;
   if (c.resetCooldown > 0) c.resetCooldown--;
   if (input.reset && c.resetCooldown === 0) reset();
@@ -107,23 +113,32 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
 
   const grip = spec.grip * surface * feel.grip;
 
-  let fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+  const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
   let vf = c.vx * fx + c.vz * fz;
   let vl = c.vx * fz - c.vz * fx;
 
   c.steer += (clamp(input.steer, -1, 1) - c.steer) * Math.min(1, CAR.steerRate * DT);
-  c.drifting = input.drift && vf > 12 && Math.abs(c.steer) > 0.15;
+  if (sport) holdSlide(c, input, vf, !flying && !c.spin);
+  c.drifting = sport ? c.slide !== 0 : input.drift && vf > 12 && Math.abs(c.steer) > 0.15;
+  let travel = c.heading;
+  if (c.slide) {
+    // The engine and the brakes work along the way it goes.
+    travel = Math.atan2(c.vx, c.vz);
+    vf = Math.hypot(vf, vl);
+    vl = 0;
+  }
 
-  const turbo = c.turbo > 0;
+  const turbo = c.turbo > 0, burst = c.burst > 0;
   if (turbo) c.turbo--;
-  c.boosting = !turbo && input.boost && c.boost > 0 && vf > 3;
+  if (burst) c.burst--;
+  c.boosting = !turbo && !burst && input.boost && c.boost > 0 && vf > 3;
   if (c.boosting) c.boost = Math.max(0, c.boost - CAR.boostDrain * DT);
   else c.boost += CAR.boostRegen * DT;
-  if (c.drifting && Math.abs(vl) > 3) c.boost += CAR.driftCharge * spec.charge * DT;
+  if (c.slide || c.drifting && Math.abs(vl) > 3) c.boost += CAR.driftCharge * spec.charge * DT;
   c.boost = Math.min(1, c.boost);
 
-  const top = (turbo ? TURBO.topSpeed : c.boosting ? CAR.boostTopSpeed : CAR.topSpeed) * spec.topSpeed;
-  const power = CAR.accel * spec.accel * feel.accel + (turbo ? TURBO.accel : c.boosting ? CAR.boostAccel : 0);
+  const top = (turbo ? TURBO.topSpeed : burst ? SLIDE.topSpeed : c.boosting ? CAR.boostTopSpeed : CAR.topSpeed) * spec.topSpeed;
+  const power = CAR.accel * spec.accel * feel.accel + (turbo ? TURBO.accel : burst ? SLIDE.accel : c.boosting ? CAR.boostAccel : 0);
   const ratio = Math.max(0, vf) / top;
   vf += clamp(input.throttle, 0, 1) * power * (1 - ratio * ratio) * DT;
   if (input.brake > 0) {
@@ -139,21 +154,8 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
     if (vf > PICKUP.unloadSpeed) vf = Math.max(PICKUP.unloadSpeed, vf - CAR.brake * DT);
   }
 
-  // Steering right lowers the heading (y-up, right-handed axes).
-  c.heading -= c.steer * maxYawRate(vf, c.drifting, grip) * Math.sign(vf) * DT;
-
-  // Rotate the body under its velocity, then scrub off the sideways part.
-  const wx = fx * vf + fz * vl, wz = fz * vf - fx * vl;
-  fx = Math.sin(c.heading); fz = Math.cos(c.heading);
-  vf = wx * fx + wz * fz;
-  vl = wx * fz - wz * fx;
-  const before = vl * vl;
-  vl *= Math.exp(-(c.drifting ? CAR.driftGripRate * feel.drift : CAR.gripRate * feel.slide) * surface * DT);
-  if (c.drifting) vf = Math.sqrt(vf * vf + CAR.driftKeep * (before - vl * vl));
-  c.slip = vl;
-
-  c.vx = fx * vf + fz * vl;
-  c.vz = fz * vf - fx * vl;
+  if (c.slide) slideOn(c, travel, vf, grip);
+  else turn(c, vf, vl, grip, surface, feel, sport);
   c.x += c.vx * DT;
   c.z += c.vz * DT;
 
@@ -163,6 +165,26 @@ export function stepCar(c: CarState, input: CarInput, spec: CarSpec, surface: nu
   if (c.hop > 0) return;
   c.hop = c.hopV = 0;
   c.impact = 7;
+}
+
+/** Steer, with the tyres scrubbing off what goes sideways. */
+function turn(c: CarState, vf: number, vl: number, grip: number, surface: number, feel: RoadFeel, sport: boolean) {
+  let fx = Math.sin(c.heading), fz = Math.cos(c.heading);
+  // Steering right lowers the heading (y-up, right-handed axes).
+  c.heading -= c.steer * maxYawRate(vf, c.drifting, grip) * Math.sign(vf) * DT;
+
+  // Rotate the body under its velocity, then scrub off the sideways part.
+  const wx = fx * vf + fz * vl, wz = fz * vf - fx * vl;
+  fx = Math.sin(c.heading); fz = Math.cos(c.heading);
+  vf = wx * fx + wz * fz;
+  vl = wx * fz - wz * fx;
+  const before = vl * vl, caught = sport && vf > 0 && Math.abs(vl) > 4;
+  vl *= Math.exp(-(c.drifting ? CAR.driftGripRate * feel.drift : (caught ? SLIDE.catch : CAR.gripRate) * feel.slide) * surface * DT);
+  if (c.drifting || caught) vf = Math.sqrt(vf * vf + (caught ? SLIDE.keep : CAR.driftKeep) * (before - vl * vl));
+  c.slip = vl;
+
+  c.vx = fx * vf + fz * vl;
+  c.vz = fz * vf - fx * vl;
 }
 
 /** Update track position and progress, and keep the car inside the barriers. */
@@ -197,7 +219,7 @@ export function constrainToTrack(c: CarState, track: Track) {
 
 export function resetToTrack(c: CarState, track: Track) {
   const [lo, hi] = track.range(c.s, 3, c.d > 0), d = clamp(c.d, lo, hi), p = track.pose(c.s, d);
-  Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90, spin: 0, hop: 0, hopV: 0 });
+  Object.assign(c, { x: p.x, z: p.z, heading: p.heading, vx: 0, vz: 0, steer: 0, slip: 0, d, stuckTicks: 0, resetCooldown: 90, spin: 0, hop: 0, hopV: 0, slide: 0, charge: 0, burst: 0 });
 }
 
 /** The two circles of a car, and of something as thin as an e-scooter: their size, and how far they are from the middle. */

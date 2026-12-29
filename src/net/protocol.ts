@@ -15,7 +15,7 @@ import type { Signal } from './voice.ts';
 import { stepWorld, type Driver, type World } from '../sim/world.ts';
 
 /** Raise this whenever the messages or the simulation change, so old and new pages do not play together. */
-export const VERSION = 16;
+export const VERSION = 17;
 export const MAX_PLAYERS = 4;
 /** How many can watch beside them, on phones and on big screens. */
 export const MAX_PHONES = 40, MAX_SCREENS = 3;
@@ -26,7 +26,7 @@ export type Bytes = Uint8Array<ArrayBuffer>;
 /** What a player brings to a room. */
 export interface Profile { name: string; look: string; color: number; model: number; gear?: Gear }
 /** What the host decides for everyone. */
-export interface Shared { game: 'race' | 'express' | 'mayhem'; map: string; laps: number; clock: number; difficulty: string }
+export interface Shared { game: 'race' | 'drift' | 'express' | 'mayhem'; map: string; laps: number; clock: number; difficulty: string }
 
 /** Everything needed to set up the same game on every computer. `you` is the receiver's place in `drivers`. */
 export interface Start { shared: Shared; drivers: Driver[]; you: number; seed: number; night: boolean; weather: Weather }

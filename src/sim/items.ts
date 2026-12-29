@@ -7,19 +7,21 @@ import { policeCars, takers, type Mayhem } from './mayhem.ts';
 import { RIDE } from './vehicles.ts';
 import type { Driver } from './world.ts';
 
-/** What can be picked up. A car's `item` indexes this list; -1 is an empty hand. `weight` is how often it turns up, and `mayhem` the same in that mode. */
+/**
+ * What can be picked up. A car's `item` indexes this list; -1 is an empty hand. `weight` is how often it turns up, `mayhem` the same in that mode, and `drift` in
+ * Drift, which leaves out whatever blocks the track. */
 export const ITEMS = [
-  { id: 'banana', name: 'Banana peel', weight: 10, mayhem: 10 },
-  { id: 'oil', name: 'Engine oil', weight: 9, mayhem: 9 },
-  { id: 'nitro', name: 'Super nitro', weight: 11, mayhem: 8 },
-  { id: 'barricade', name: 'Barricade', weight: 8, mayhem: 10 },
-  { id: 'stone', name: 'Dekorace', weight: 9, mayhem: 10 },
+  { id: 'banana', name: 'Banana peel', weight: 10, mayhem: 10, drift: 10 },
+  { id: 'oil', name: 'Engine oil', weight: 9, mayhem: 9, drift: 9 },
+  { id: 'nitro', name: 'Super nitro', weight: 11, mayhem: 8, drift: 11 },
+  { id: 'barricade', name: 'Barricade', weight: 8, mayhem: 10, drift: 0 },
+  { id: 'stone', name: 'Dekorace', weight: 9, mayhem: 10, drift: 0 },
   // The rare ones, which change a whole stretch of road
-  { id: 'roadworks', name: 'Road under construction', weight: 0, mayhem: 4 },
-  { id: 'crowd', name: 'Furniture sale', weight: 0, mayhem: 3 },
-  { id: 'geyser', name: 'Burst water main', weight: 0, mayhem: 4 },
-  { id: 'crash', name: 'Car crash', weight: 0, mayhem: 4 },
-  { id: 'bomb', name: 'Propane bottle', weight: 0, mayhem: 5 },
+  { id: 'roadworks', name: 'Road under construction', weight: 0, mayhem: 4, drift: 0 },
+  { id: 'crowd', name: 'Furniture sale', weight: 0, mayhem: 3, drift: 0 },
+  { id: 'geyser', name: 'Burst water main', weight: 0, mayhem: 4, drift: 5 },
+  { id: 'crash', name: 'Car crash', weight: 0, mayhem: 4, drift: 0 },
+  { id: 'bomb', name: 'Propane bottle', weight: 0, mayhem: 5, drift: 6 },
 ] as const;
 export const [BANANA, OIL, NITRO, BARRICADE, STONE, ROADWORKS, CROWD, GEYSER, CRASH, BOMB] = ITEMS.map((_, i) => i);
 /** What a road under construction is made of, besides barricades. Only ever on the road, never in a slot. */
@@ -113,15 +115,17 @@ export type ItemEvent =
   | { type: 'hydrant'; car: number };
 
 /** `mayhem` is set in that mode, where slots, people on foot and police cars come in. See mayhem.ts. */
-export interface ItemWorld { tick: number; drivers: Driver[]; cars: CarState[]; over: boolean; items: ItemState; events: unknown[]; mayhem?: Mayhem | null }
+export interface ItemWorld { tick: number; drivers: Driver[]; cars: CarState[]; over: boolean; items: ItemState; events: unknown[]; mayhem?: Mayhem | null; settings?: { map: string; drift?: boolean } }
 /** Cars of the traffic, which also slip and get hit. */
 export interface Bystander { x: number; z: number; heading: number; vx: number; vz: number; loose: number; spin: number; impact?: number }
 
 export const createItems = (field: Field): ItemState => ({ boxes: field.boxes.map(() => ({ gen: 0, readyAt: 0 })), things: [], laid: 0, broken: {} });
 
+export type Odds = 'weight' | 'mayhem' | 'drift';
+export const oddsIn = ({ mayhem, settings }: { mayhem?: unknown; settings?: { map: string; drift?: boolean } }): Odds => (mayhem ? 'mayhem' : settings?.drift ? 'drift' : 'weight');
+
 /** Which item a box currently holds. */
-export function itemAt(box: number, gen: number, mayhem = false) {
-  const odds = mayhem ? 'mayhem' : 'weight';
+export function itemAt(box: number, gen: number, odds: Odds = 'weight') {
   let r = hash(box, gen, 77) * ITEMS.reduce((sum, i) => sum + i[odds], 0);
   for (let i = 0; i < ITEMS.length; i++) if ((r -= ITEMS[i][odds]) < 0) return i;
   return 0;
@@ -166,7 +170,7 @@ export function stepItems(world: ItemWorld, inputs: (CarInput | undefined)[], fi
       if (q < best && h.free && h.height < 2) { best = q; taker = id; }
     });
     if (taker < 0) return;
-    const item = itemAt(i, box.gen++, !!mayhem);
+    const item = itemAt(i, box.gen++, oddsIn(world));
     hands[taker].take(item);
     box.readyAt = world.tick + ITEM.respawn;
     emit({ type: 'item', car: taker, item });

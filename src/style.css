@@ -279,6 +279,14 @@ h3 { font-size: 14px; font-weight: 500; margin-bottom: 6px; }
 #plan { font-size: 14px; color: var(--muted); }
 #voiceline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; font-size: 14px; color: var(--muted); } #voiceline[hidden] { display: none; }
 
+/* Drift: Race without furniture. It has data-game=race too. */
+body:not([data-drift]) [data-for=drift], [data-drift] :is([data-for=race], #cargo, .space) { display: none !important; }
+#slide { margin-top: 8px; } #slide > div { height: 14px; margin-top: 3px; border-radius: 7px; background: var(--glass); padding: 3px; }
+#slidefill { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--white); }
+#slide[data-tier="1"] #slidefill { background: #6fd6ff; } #slide[data-tier="2"] #slidefill { background: #ffa02e; } #slide[data-tier="3"] #slidefill { background: #d96bff; }
+[data-drift] #item { bottom: 206px; }
+@media (max-height: 520px) { #slidenote { display: none; } #slide { margin-top: 4px; } }
+
 /* Mayhem: Express with sabotage. It has data-game=express too. */
 body:not([data-mayhem]) [data-for=mayhem], [data-mayhem] :is([data-for~=plain], #item, #pads > [data-pad=use]) { display: none !important; }
 [data-mayhem] .difficulty { grid-column: 1 / -1; }

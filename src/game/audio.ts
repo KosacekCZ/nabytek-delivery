@@ -104,7 +104,7 @@ export class Sound {
     this.tyres.gain.setTargetAtTime(slide * { clear: 0.28, rain: 0.16, snow: 0.05 }[this.weather], t, 0.05);
     this.rain.gain.setTargetAtTime(active && this.weather === 'rain' ? 0.1 + v * 0.0012 : 0, t, 0.3);
     this.wind.gain.setTargetAtTime(active && this.weather === 'snow' ? 0.2 + Math.sin(t * 0.7) * 0.08 + v * 0.002 : 0, t, 0.3);
-    this.rush.gain.setTargetAtTime(active ? (car.turbo ? 0.9 : car.boosting ? 0.5 : 0) + (car.offroad ? Math.min(v / 60, 0.35) : 0) + v * 0.0015 : 0, t, 0.08);
+    this.rush.gain.setTargetAtTime(active ? (car.turbo ? 0.9 : car.burst ? 0.7 : car.boosting ? 0.5 : 0) + (car.offroad ? Math.min(v / 60, 0.35) : 0) + v * 0.0015 : 0, t, 0.08);
   }
 
   tone(freq: number, length: number, volume = 0.3, type: OscillatorType = 'triangle', delay = 0) {
@@ -141,6 +141,11 @@ export class Sound {
 
   nitro() {
     this.sweep(180, 1400, 0.7, 0.3, 'sawtooth');
+  }
+
+  /** The burst after a drift, 1 to 3. */
+  letGo(tier: number) {
+    this.sweep(160 + tier * 40, 500 + tier * 300, 0.25 + tier * 0.12, 0.2 + tier * 0.03, 'sawtooth');
   }
 
   slip() {

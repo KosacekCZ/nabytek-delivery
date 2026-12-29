@@ -1,6 +1,7 @@
 import { priceOn } from '../sim/bounty.ts';
 import { CITY_EVENTS, eventAt, FINALE, untilEvent, upcoming } from '../sim/cityEvents.ts';
 import { CHECKPOINTS, TICK_RATE } from '../sim/config.ts';
+import { formatTime } from '../sim/drift.ts';
 import { earned, ranking, type ExpressWorld } from '../sim/express.ts';
 import type { Mayhem } from '../sim/mayhem.ts';
 import { standings } from '../sim/world.ts';
@@ -30,7 +31,9 @@ export interface Board {
   stage: 'room' | 'live' | 'over';
   mode: string;
   map: string;
-  players: { name: string; color: number; money: number; out: boolean; price: number; odds: number; bets: number }[];
+  players: { name: string; color: number; money: number; out: boolean; price: number; odds: number; bets: number;
+    /** Place among the players from 0 on, and in the Drift mode what to show in place of money. */
+    rank: number; label: string }[];
   /** Seconds left, or -1 if the game does not end by the clock. */
   clock: number;
   event: number;
@@ -48,13 +51,29 @@ export type FromPhone = { t: 'vote'; kind: number } | { t: 'bet'; on: number; va
 
 interface Viewer { name: string; money: number; bets: Bet[]; vote: number; won: number | null; here: boolean }
 
-const MODES = { race: 'Race', express: 'Express', mayhem: 'Mayhem' };
+const MODES = { race: 'Race', drift: 'Drift', express: 'Express', mayhem: 'Mayhem' };
 
+const rankOf = ({ kind, world }: Game) => (kind === 'race' ? standings(world) : ranking(world));
 const moneyOf = ({ kind, world }: Game) => (kind === 'race' ? world.cars.map((c) => c.money) : world.couriers.map(earned));
+const isDrift = (g: Game): g is Extract<Game, { kind: 'race' }> => g.kind === 'race' && g.world.settings.drift;
+/** What the odds go by. Without money, a metre of road counts for as much as this many koruna. */
+const METRE = 60;
+function leads(g: Game) {
+  if (!isDrift(g)) return moneyOf(g);
+  const most = Math.max(...g.world.cars.map((c) => c.progress));
+  return g.world.cars.map((c) => (c.progress - most) * METRE);
+}
+function labels(g: Game): string[] {
+  if (!isDrift(g)) return g.world.drivers.map(() => '');
+  const { cars } = g.world, most = Math.max(...cars.map((c) => c.progress));
+  return cars.map((c) => (c.finished ? formatTime(c.finished) : c.progress === most ? 'Leads' : `−${Math.round(most - c.progress)} m`));
+}
 
 /** How much of the game is over, 0 to 1. */
-export function progress({ kind, world }: Game): number {
+export function progress(game: Game): number {
+  const { kind, world } = game;
   if (world.over) return 1;
+  if (isDrift(game)) return Math.min(1, Math.max(0, ...game.world.cars.map((c) => c.progress)) / (game.world.settings.laps * game.level.length));
   if (kind === 'race') return world.sales.length / (world.settings.laps * CHECKPOINTS);
   const { clock } = world.settings;
   return Math.min(1, clock ? 1 - world.clock / (clock * 60 * TICK_RATE) : (Math.max(0, world.raceTick) / (AUDIENCE.openEnded * TICK_RATE)) * AUDIENCE.closes);
@@ -137,7 +156,7 @@ export class Audience {
 
   private settle(game: Game) {
     this.options = [];
-    const winner = game.kind === 'race' ? standings(game.world)[0] : ranking(game.world)[0];
+    const winner = rankOf(game)[0];
     for (const v of this.viewers.values()) {
       if (!v.bets.length) continue;
       v.won = Math.round(v.bets.reduce((sum, b) => sum + (b.on === winner ? b.value * b.odds : 0), 0));
@@ -157,7 +176,7 @@ export class Audience {
     if (same) same.value += m.value;
     else v.bets.push({ on: m.on, value: m.value, odds: now });
   }
-  private odds() { return odds(moneyOf(this.game!), progress(this.game!)); }
+  private odds() { return odds(leads(this.game!), progress(this.game!)); }
 
   board(room: { players: { name: string; color: number }[]; map: string }): Board {
     const { game } = this, world = this.mayhem(), here = [...this.viewers.values()].filter((v) => v.here);
@@ -165,12 +184,12 @@ export class Audience {
       t: 'board' as const, map: room.map, viewers: here.length,
       rich: [...this.viewers.values()].filter((v) => v.here || v.money !== AUDIENCE.purse).map((v) => ({ name: v.name, money: v.money + v.bets.reduce((s, b) => s + b.value, 0) })).sort((a, b) => b.money - a.money).slice(0, 5),
     };
-    if (!game) return { ...base, stage: 'room', mode: '', players: room.players.map(({ name, color }) => ({ name, color, money: 0, out: false, price: 0, odds: 0, bets: 0 })), clock: -1, event: -1, finale: false, open: false, ballot: null };
-    const money = moneyOf(game), pays = this.odds(), express = game.kind === 'express' ? game.world : null;
+    if (!game) return { ...base, stage: 'room', mode: '', players: room.players.map(({ name, color }) => ({ name, color, money: 0, out: false, price: 0, odds: 0, bets: 0, rank: 0, label: '' })), clock: -1, event: -1, finale: false, open: false, ballot: null };
+    const money = moneyOf(game), order = rankOf(game), label = labels(game), pays = this.odds(), express = game.kind === 'express' ? game.world : null;
     return {
       ...base, stage: game.world.over ? 'over' : 'live', mode: this.mode, open: this.open,
       players: game.world.drivers.map(({ name, color }, i) => ({
-        name, color, money: money[i], out: !!express?.mayhem?.players[i].arrested, price: world ? priceOn(world, i) : 0, odds: pays[i], bets: [...this.viewers.values()].filter((v) => v.bets.some((b) => b.on === i)).length,
+        name, color, rank: order.indexOf(i), label: label[i], money: money[i], out: !!express?.mayhem?.players[i].arrested, price: world ? priceOn(world, i) : 0, odds: pays[i], bets: [...this.viewers.values()].filter((v) => v.bets.some((b) => b.on === i)).length,
       })),
       clock: express ? Math.ceil(express.clock / TICK_RATE) : -1, event: world ? world.mayhem.event.kind : -1, finale: !!world && world.clock <= FINALE,
       ballot: world && this.options.length ? { options: this.options, counts: this.counts(), seconds: Math.ceil(untilEvent(world.clock) / TICK_RATE) - AUDIENCE.ends } : null,

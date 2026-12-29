@@ -380,6 +380,9 @@ export function anchor(track: Road, s: number, d: number) {
   return g;
 }
 
+/** Names of the signs over the checkpoints, in Race and in Drift. */
+export const SIGNS = { race: 'racesigns', drift: 'driftsigns' };
+
 function buildTrackside(site: Site, track: Track) {
   const { scene, theme, posters } = site;
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), [main, accent, third] = theme.wall;
@@ -397,8 +400,11 @@ function buildTrackside(site: Site, track: Track) {
       box(0.7, 9, 0.7, 12.2, 3.5, 0, main), box(0.7, 9, 0.7, -12.2, 3.5, 0, main),
       box(25.2, 2.4, 0.6, 0, 8.2, 0, beam), box(25.6, 0.3, 0.9, 0, 9.5, 0, main),
     ]));
-    for (const side of [1, -1]) {
-      const sign = banner(finish ? `${track.map.name.toUpperCase()}  ·  DOVÁŽKA ${CHECKPOINTS}` : `DOVÁŽKA ${i}`, css(beam), '#fff6df', 20, 2, theme.night);
+    const texts = { [SIGNS.race]: finish ? `${track.map.name.toUpperCase()}  ·  DOVÁŽKA ${CHECKPOINTS}` : `DOVÁŽKA ${i}`, [SIGNS.drift]: finish ? `${track.map.name.toUpperCase()}  ·  CÍL` : `SEKTOR ${i}` };
+    for (const [name, text] of Object.entries(texts)) for (const side of [1, -1]) {
+      const sign = banner(text, css(beam), '#fff6df', 20, 2, theme.night);
+      sign.name = name;
+      sign.visible = name === SIGNS.race;
       sign.position.set(0, 8.2, -0.32 * side);
       if (side > 0) sign.rotation.y = Math.PI;
       arch.add(sign);

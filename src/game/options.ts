@@ -8,7 +8,7 @@ import { deliveries, el, formatMoney } from './hud.ts';
 import type { Locker } from './locker.ts';
 import { PEOPLE } from './people.ts';
 
-export type Game = 'race' | 'express' | 'mayhem';
+export type Game = 'race' | 'drift' | 'express' | 'mayhem';
 export interface Options { game: Game; clock: number; driver: string; map: string; car: string; color: number; laps: number; difficulty: string }
 
 export const COLORS: [name: string, value: number][] = [
@@ -35,7 +35,7 @@ export class OptionsForm {
     this.value = load(tracks, locker);
     const v = this.value;
     root.innerHTML = [
-      group('game', 'Mode', [['race', 'Race', 'Race: beat three rivals to each checkpoint'], ['express', 'Express', 'Express: deliver orders in the open city against the clock'], ['mayhem', 'Mayhem', 'Mayhem: ten minutes of deliveries, sabotage and police']], v.game),
+      group('game', 'Mode', [['race', 'Race', 'Race: beat three rivals to each checkpoint'], ['drift', 'Drift', 'Drift: a race without deliveries, won by drifting'], ['express', 'Express', 'Express: deliver orders in the open city against the clock'], ['mayhem', 'Mayhem', 'Mayhem: ten minutes of deliveries, sabotage and police']], v.game),
       group('driver', 'Driver', PEOPLE.map((p, i) => [p.id, `<img src="${portraits[i]}" alt="">${p.name}`]), v.driver),
       group('map', 'Map', tracks.map((t) => [t.map.id, `${outline(t)}${cities.filter((c) => c.map.id === t.map.id).map(streetPlan).join('')}${t.map.name}`, t.map.name]), v.map, '<small class="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</small>'),
       group('car', 'Vehicle', CAR_SPECS.map((c) => [c.id, `${c.name}<small></small>`]), v.car, '<div id="stats"></div><div id="unlock" hidden><p></p><button type="button"></button></div>'),
@@ -151,8 +151,9 @@ export class OptionsForm {
 
   private showStats() {
     this.fitMap();
-    // Mayhem looks like Express, with more on top.
-    document.body.dataset.game = this.value.game === 'race' ? 'race' : 'express';
+    // Drift looks like Race and Mayhem like Express, each with changes.
+    document.body.dataset.game = ['race', 'drift'].includes(this.value.game) ? 'race' : 'express';
+    document.body.toggleAttribute('data-drift', this.value.game === 'drift');
     document.body.toggleAttribute('data-mayhem', this.value.game === 'mayhem');
     const spec = CAR_SPECS.find((c) => c.id === this.shownCar)!;
     const space = `<div class="space"><span>Furniture space</span><b role="img" aria-label="${spec.capacity} pieces">${Array.from({ length: MOST_SPACE }, (_, i) => `<i${i < spec.capacity ? ' class="on"' : ''}></i>`).join('')}</b><span>${spec.capacity} pieces</span></div>`;
@@ -189,7 +190,7 @@ function load(tracks: Track[], locker: Locker): Options {
   const pick = <K extends keyof Options>(key: K, allowed: Options[K][]) =>
     allowed.includes(saved[key] as Options[K]) ? (saved[key] as Options[K]) : DEFAULTS[key];
   return {
-    game: pick('game', ['race', 'express', 'mayhem']),
+    game: pick('game', ['race', 'drift', 'express', 'mayhem']),
     clock: pick('clock', CLOCK_CHOICES),
     driver: pick('driver', PEOPLE.map((p) => p.id)),
     map: pick('map', tracks.map((t) => t.map.id)),
