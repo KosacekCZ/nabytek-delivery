@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { packInput, unpackInput } from '../src/net/protocol.ts';
 import { ARSENAL, secretAt, secretRide } from '../src/sim/arsenal.ts';
 import { NO_INPUT, type CarInput } from '../src/sim/car.ts';
-import { City, STREET } from '../src/sim/city.ts';
+import { City, hasCity, STREET } from '../src/sim/city.ts';
 import { TICK_RATE } from '../src/sim/config.ts';
 import { createExpress, offersFor, stepExpress, type ExpressEvent, type Order } from '../src/sim/express.ts';
 import { PUNCH } from '../src/sim/fists.ts';
@@ -13,7 +13,7 @@ import { walkerAt, walkers } from '../src/sim/pedestrians.ts';
 import { hullOf, park, RIDE, standing } from '../src/sim/vehicles.ts';
 import type { Driver } from '../src/sim/world.ts';
 
-const cities = MAPS.map((m) => new City(m)), city = cities[0];
+const cities = MAPS.filter(hasCity).map((m) => new City(m)), city = cities[0];
 const human = (i: number): Driver => ({ kind: 'human', name: `P${i}`, look: '', color: 0, model: 0, skill: 0 });
 
 /** Two people on foot on a straight street, a step apart. Player 0 faces player 1. */

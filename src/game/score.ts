@@ -26,7 +26,7 @@ const POLKA_1 = 'D5:2 B4:1 D5:1 G5:4 F#5:2 G5:2 B5:4 | A5:2 G5:2 D5:4 B4:4 -:4 |
 const BRNO_HOOK = 'A5:3 G5:3 A5:2 C6:4 A5:4 | B5:3 A5:3 G5:2 D5:4 G5:4 | G5:3 E5:3 G5:2 B5:4 G5:4 | A5:6 E5:2 C5:4 E5:4 | F5:3 G5:3 A5:2 C6:6 A5:2 | B5:3 C6:3 D6:2 B5:4 G5:4 | C6:3 B5:3 G5:2 E5:4 G5:4 | G#5:4 B5:4 E6:4 D6:4';
 const NIGHT = 'D5:6 F5:6 E5:4 | D5:4 A4:12 | Bb4:6 D5:6 F5:4 | E5:4 C5:12 | D5:6 F5:6 A5:4 | G5:4 F5:4 D5:8 | Bb5:6 A5:6 G5:4 | A5:8 C#5:4 E5:4';
 
-export const TUNES = {
+const CITY_TUNES = {
   /** Options screen: lounge bossa for a quiet furniture showroom. */
   menu: {
     title: 'Showroom', bpm: 104, bass: 'round',
@@ -118,6 +118,9 @@ export const TUNES = {
     ],
   },
 } satisfies Record<string, Tune>;
+/** Dolní Břežany borrows the tune for fast corners. */
+export const TUNES = { ...CITY_TUNES, brezany: CITY_TUNES.brno };
+
 export type TuneId = keyof typeof TUNES;
 
 const LETTERS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };

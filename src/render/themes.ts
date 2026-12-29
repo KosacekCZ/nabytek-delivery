@@ -70,12 +70,26 @@ const DAY: Record<string, Omit<Theme, 'weather'>> = {
       pitched: 0.5, floors: [3, 6], window: 'brick',
     },
   },
+  // Small town in summer: gardens, cream plaster and red tiles
+  brezany: {
+    sky: { top: 0x2f86d6, horizon: 0xd8eef5 },
+    sun: { color: 0xfff1d6, intensity: 2.8, dir: [0.55, 0.72, 0.42] },
+    hemi: { sky: 0xdcefff, ground: 0xa9b58a, intensity: 2.0 },
+    fog: [220, 850], cloud: 0xffffff,
+    ground: [0x86ac58, 0x94b765, 0x779c4d], park: 0x5f9a42,
+    road: '#5b5e64', kerb: [0xf7f5ee, 0xd42a2a], wall: [0xf7f5ee, 0xe2571f, 0x1d5fc4], dust: 0xb9ad8a, lit: false, night: false,
+    buildings: {
+      walls: [0xf6ead0, 0xf3dca0, 0xf7f3ea, 0xeec79a, 0xf1d3b8, 0xe4e6d4, 0xf0d98c], roofs: [0xc4512f, 0xb54428, 0xa8432c, 0xc9643f, 0x7a4a3c, 0x5d5f63],
+      pitched: 0.9, floors: [1, 2], window: 'framed',
+    },
+  },
 };
 
 /** What changes after dark. Each city keeps a tint of its own in the sky. */
 const NIGHT: Record<string, Pick<Theme, 'sky' | 'cloud' | 'fog'>> = {
   praha: { sky: { top: 0x050a20, horizon: 0x2c4478 }, cloud: 0x2b3a63, fog: [170, 720] },
   brno: { sky: { top: 0x04111d, horizon: 0x1f5668 }, cloud: 0x24475a, fog: [180, 760] },
+  brezany: { sky: { top: 0x060c1e, horizon: 0x2b4a63 }, cloud: 0x2a3c55, fog: [170, 740] },
   ostrava: { sky: { top: 0x0a0a18, horizon: 0x57383f }, cloud: 0x4a3140, fog: [160, 700] },
 };
 

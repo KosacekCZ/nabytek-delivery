@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { driveAi } from '../src/sim/ai.ts';
 import { angleDiff, forwardSpeed } from '../src/sim/car.ts';
-import { City, STREET } from '../src/sim/city.ts';
+import { City, hasCity, STREET } from '../src/sim/city.ts';
 import { CAR, CHECKPOINTS, DIFFICULTIES, TRACK } from '../src/sim/config.ts';
 import { MAPS } from '../src/sim/maps.ts';
 import { Track } from '../src/sim/track.ts';
 import { createTraffic, stepTraffic } from '../src/sim/traffic.ts';
 import { createWorld, stepWorld, type Driver } from '../src/sim/world.ts';
 
-const cities = MAPS.map((m) => new City(m)), tracks = MAPS.map((m) => new Track(m));
+const cities = MAPS.filter(hasCity).map((m) => new City(m)), tracks = MAPS.map((m) => new Track(m));
 
 describe.each(cities.map((c) => [c.map.name, c] as const))('%s street plan', (_, city) => {
   it('meets at open angles, with room for lanes on every street', () => {

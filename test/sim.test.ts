@@ -44,8 +44,9 @@ describe.each(tracks.map((t, i) => [t.map.name, t, BEFORE[i]] as const))('%s', (
       if (n - j + i >= 70) apart = Math.min(apart, Math.hypot(samples[i].x - samples[j].x, samples[i].z - samples[j].z));
     }
     console.log(name, 'length', t.length.toFixed(0), `x${(t.length / before).toFixed(2)}`, 'tightest', tightest.toFixed(1), 'apart', apart.toFixed(0), 'slots', t.slots.length);
-    expect(t.length / before).toBeGreaterThan(2.85);
-    expect(t.length / before).toBeLessThan(3.15);
+    // Dolní Břežany is new and has no original. It should take about as long as the others.
+    expect(t.length / (before ?? 1372)).toBeGreaterThan(2.85);
+    expect(t.length / (before ?? 1372)).toBeLessThan(3.15);
     expect(tightest).toBeGreaterThan(TRACK.wall + 7);
     expect(apart).toBeGreaterThan(62);
   });

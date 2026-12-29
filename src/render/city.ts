@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { TRACK } from '../sim/config.ts';
 import { anchor, dry, parkiness, type Site } from './environment.ts';
+import { buildTown } from './brezany.ts';
 import { box, merge, random, tint } from './geo.ts';
 import { buildSights, overlap, trackSights } from './sightLots.ts';
 import type { Theme } from './themes.ts';
 
-const FLOOR = 3.3, BAY = 3.2, TILE = 4, CHUNK = 170;
+export const FLOOR = 3.3, BAY = 3.2, TILE = 4, CHUNK = 170;
 /** Nothing solid may stand closer to the centreline than this. */
 const CLEAR = TRACK.wall + 5;
 
@@ -97,6 +98,25 @@ export class Chunks {
     Chunks.add(this.walls, m, [geo]);
   }
 
+  /** Walls with windows round any outline, whose corners run so that the outside is on their right. */
+  outline(m: THREE.Matrix4, corners: [x: number, z: number][], floors: number, color: number) {
+    const pos: number[] = [], nor: number[] = [], uv: number[] = [], top = floors * FLOOR, foot = -1.5;
+    corners.forEach(([ax, az], i) => {
+      const [bx, bz] = corners[(i + 1) % corners.length], l = Math.hypot(bx - ax, bz - az), bays = l < 2 ? 0.02 : Math.max(1, Math.round(l / BAY)) / TILE;
+      for (const [x, y, z, u] of [[ax, foot, az, 0], [bx, top, bz, bays], [bx, foot, bz, bays], [ax, foot, az, 0], [ax, top, az, 0], [bx, top, bz, bays]]) {
+        pos.push(x, y, z);
+        nor.push((bz - az) / l, 0, (ax - bx) / l);
+        uv.push(u, y / FLOOR / TILE);
+      }
+    });
+    const geo = new THREE.BufferGeometry(), c = new THREE.Color(color);
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(corners.flatMap(() => Array.from({ length: 6 }, () => c.toArray()).flat()), 3));
+    Chunks.add(this.walls, m, [geo]);
+  }
+
   build(scene: THREE.Scene, theme: Theme) {
     const [map, lit] = facadeTextures(theme.buildings.window);
     const wall = new THREE.MeshLambertMaterial({ map, vertexColors: true });
@@ -115,7 +135,7 @@ export class Chunks {
 }
 
 /** Pitched roof with its ridge along x. */
-function gable(w: number, d: number, h: number, y: number, color: number) {
+export function gable(w: number, d: number, h: number, y: number, color: number) {
   const o = 0.45, x = w / 2 + 0.05, z = d / 2 + o, shape = new THREE.Shape([new THREE.Vector2(-z, 0), new THREE.Vector2(z, 0), new THREE.Vector2(0, h)]);
   return tint(new THREE.ExtrudeGeometry(shape, { depth: x * 2, bevelEnabled: false }).translate(0, 0, -x).rotateY(Math.PI / 2).translate(0, y, 0), color);
 }
@@ -161,6 +181,7 @@ export function houseBuilder({ track, theme, posters }: Site, chunks: Chunks, r:
 }
 
 export function buildCity(site: Site) {
+  if (site.town) return buildTown(site, site.town);
   const { scene, track, theme, distance } = site, r = random(track.map.id.length * 31 + 5), chunks = new Chunks();
   const [low, high] = theme.buildings.floors, house = houseBuilder(site, chunks, r);
 

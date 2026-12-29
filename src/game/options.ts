@@ -31,13 +31,13 @@ export class OptionsForm {
   /** A locked van being looked at. */
   private viewing: string | null = null;
 
-  constructor(private root: HTMLElement, private tracks: Track[], cities: City[], portraits: string[], private locker: Locker, private onChange: (changed: string) => void) {
+  constructor(private root: HTMLElement, private tracks: Track[], private cities: City[], portraits: string[], private locker: Locker, private onChange: (changed: string) => void) {
     this.value = load(tracks, locker);
     const v = this.value;
     root.innerHTML = [
       group('game', 'Mode', [['race', 'Race', 'Race: beat three rivals to each checkpoint'], ['express', 'Express', 'Express: deliver orders in the open city against the clock'], ['mayhem', 'Mayhem', 'Mayhem: ten minutes of deliveries, sabotage and police']], v.game),
       group('driver', 'Driver', PEOPLE.map((p, i) => [p.id, `<img src="${portraits[i]}" alt="">${p.name}`]), v.driver),
-      group('map', 'Map', tracks.map((t) => [t.map.id, `${outline(t)}${streetPlan(cities[tracks.indexOf(t)])}${t.map.name}`, t.map.name]), v.map),
+      group('map', 'Map', tracks.map((t) => [t.map.id, `${outline(t)}${cities.filter((c) => c.map.id === t.map.id).map(streetPlan).join('')}${t.map.name}`, t.map.name]), v.map, '<small class="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</small>'),
       group('car', 'Vehicle', CAR_SPECS.map((c) => [c.id, `${c.name}<small></small>`]), v.car, '<div id="stats"></div><div id="unlock" hidden><p></p><button type="button"></button></div>'),
       group('color', 'Colour', COLORS.map(([name, c]) => [String(c), `<i style="background:#${c.toString(16).padStart(6, '0')}"></i>`, name]), String(v.color)),
       group('laps', 'Laps', LAP_CHOICES.map((n) => [String(n), String(n), `${n === 1 ? '1 lap' : `${n} laps`}, ${deliveries(n * CHECKPOINTS)}`]), String(v.laps)),
@@ -137,7 +137,20 @@ export class OptionsForm {
   /** Back to this player's own choices. */
   restore() { this.follow(load(this.tracks, this.locker)); }
 
+  /** Express and Mayhem need an open city, which not every map has. */
+  private fitMap() {
+    const open = this.value.game === 'express' || this.value.game === 'mayhem', fits = (id: string) => !open || this.cities.some((c) => c.map.id === id);
+    if (!fits(this.value.map)) this.value = { ...this.value, map: this.cities[0].map.id };
+    this.root.querySelector<HTMLElement>('.credit')!.hidden = this.value.map !== 'brezany';
+    for (const input of this.root.querySelectorAll<HTMLInputElement>('input[name=map]')) {
+      input.checked = input.value === this.value.map;
+      input.disabled = !fits(input.value);
+      input.parentElement!.style.display = input.disabled ? 'none' : '';
+    }
+  }
+
   private showStats() {
+    this.fitMap();
     // Mayhem looks like Express, with more on top.
     document.body.dataset.game = this.value.game === 'race' ? 'race' : 'express';
     document.body.toggleAttribute('data-mayhem', this.value.game === 'mayhem');

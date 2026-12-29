@@ -3,6 +3,7 @@ import { CAR, CHECKPOINTS, TRACK } from '../sim/config.ts';
 import type { River } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { buildCity } from './city.ts';
+import { Town } from './brezany.ts';
 import { box, cobbleTexture, merge, Quads, random, tint } from './geo.ts';
 import { Posters } from './posters.ts';
 import { buildIslands } from './roundabout.ts';
@@ -16,7 +17,7 @@ export type Surface = (x: number, z: number) => number;
 export type Ground = (x: number, z: number, dist: number) => THREE.Color;
 /** A road that scenery is placed along: a race track, or the outer streets of the open city. */
 export type Road = Pick<Track, 'map' | 'length' | 'pose' | 'height'>;
-export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds; river?: River; posters: Posters }
+export interface Site { scene: THREE.Scene; track: Road; theme: Theme; distance: Distance; surface: Surface; ground: Ground; bounds: Bounds; river?: River; town?: Town; posters: Posters }
 export interface Bounds { x0: number; x1: number; z0: number; z1: number; cx: number; cz: number }
 
 /** Name of the mesh, for switching it off. */
@@ -29,7 +30,7 @@ const smooth = (a: number, b: number, v: number) => {
 };
 
 /** Whether a place is at least `margin` metres from the river. */
-export const dry = ({ river }: Site, x: number, z: number, margin: number) => !river || river.bank(x, z) > margin;
+export const dry = ({ river, town }: Site, x: number, z: number, margin: number) => (!river || river.bank(x, z) > margin) && (!town || town.bank(x, z) > margin);
 
 /** 0..1, where 1 is the middle of a park. Parks keep off the streets. */
 export const parkiness = (x: number, z: number, dist: number) =>
@@ -62,9 +63,9 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, theme: Theme,
     }
     return best;
   };
-  const { river } = track.map, sides = sideStreets(track);
-  const surface: Surface = (x, z) => track.height(x, z) + (river ? riverBed(river.bank(x, z)) : 0);
-  const site: Site = { scene, track, theme, distance, surface, ground: groundColor(theme), bounds, river, posters: new Posters() };
+  const { river } = track.map, town = track.map.id === 'brezany' ? new Town(track.map, distance) : undefined, sides = town ? [] : sideStreets(track);
+  const surface: Surface = (x, z) => track.height(x, z) + (river ? riverBed(river.bank(x, z)) : 0) + (town ? town.bed(x, z) : 0);
+  const site: Site = { scene, track, theme, distance, surface, ground: town ? town.ground(theme) : groundColor(theme), bounds, river, town, posters: new Posters() };
 
   scene.fog = new THREE.Fog(theme.sky.horizon, ...theme.fog);
   buildSky(site);
@@ -150,9 +151,9 @@ export function buildSky({ scene, theme }: Site) {
   scene.add(clouds);
 }
 
-export function buildTerrain({ scene, theme, distance, surface, ground, bounds: b, river }: Site) {
+export function buildTerrain({ scene, theme, distance, surface, ground, bounds: b, river, town }: Site) {
   const margin = 168, w = b.x1 - b.x0 + margin * 2, d = b.z1 - b.z0 + margin * 2;
-  const geo = new THREE.PlaneGeometry(w, d, Math.round(w / (river ? 6 : 8)), Math.round(d / (river ? 6 : 8))).rotateX(-Math.PI / 2).translate(b.cx, 0, b.cz);
+  const geo = new THREE.PlaneGeometry(w, d, Math.round(w / (river || town ? 6 : 8)), Math.round(d / (river || town ? 6 : 8))).rotateX(-Math.PI / 2).translate(b.cx, 0, b.cz);
   const pos = geo.attributes.position, colors = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), dist = distance(x, z), y = surface(x, z);

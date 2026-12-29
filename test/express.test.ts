@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT } from '../src/sim/car.ts';
-import { City, RAMP, STREET } from '../src/sim/city.ts';
+import { City, hasCity, RAMP, STREET } from '../src/sim/city.ts';
 import { CAR_SPECS } from '../src/sim/config.ts';
 import { createExpress, driveCourier, EXPRESS, RATINGS, stepExpress } from '../src/sim/express.ts';
 import { MAPS } from '../src/sim/maps.ts';
 
-const cities = MAPS.map((m) => new City(m));
+const cities = MAPS.filter(hasCity).map((m) => new City(m));
 const van = (model = 0) => ({ kind: 'human' as const, name: 'p', look: '', color: 0, model, skill: 0 });
 
 describe.each(cities.map((c) => [c.map.name, c] as const))('%s streets', (_, city) => {

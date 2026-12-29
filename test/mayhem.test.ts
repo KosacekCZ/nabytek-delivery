@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { packInput, unpackInput } from '../src/net/protocol.ts';
 import { NO_INPUT, type CarInput } from '../src/sim/car.ts';
-import { City, STREET } from '../src/sim/city.ts';
+import { City, hasCity, STREET } from '../src/sim/city.ts';
 import { TICK_RATE } from '../src/sim/config.ts';
 import { createExpress, earned, offersFor, stepExpress, type ExpressEvent } from '../src/sim/express.ts';
 import { cityField } from '../src/sim/field.ts';
@@ -10,7 +10,7 @@ import { MAPS } from '../src/sim/maps.ts';
 import { MAYHEM, PACES, policeCars, watched, type Runner } from '../src/sim/mayhem.ts';
 import type { Driver } from '../src/sim/world.ts';
 
-const cities = MAPS.map((m) => new City(m)), city = cities[0];
+const cities = MAPS.filter(hasCity).map((m) => new City(m)), city = cities[0];
 const player = (kind: Driver['kind'], i: number): Driver => ({ kind, name: `P${i}`, look: '', color: 0, model: 0, skill: 0 });
 
 /** A quiet game of people, on a straight street of its own. */

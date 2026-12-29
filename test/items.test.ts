@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Game } from '../src/net/protocol.ts';
 import { driveAi } from '../src/sim/ai.ts';
 import { NO_INPUT, type CarInput, type CarState } from '../src/sim/car.ts';
-import { City } from '../src/sim/city.ts';
+import { City, hasCity } from '../src/sim/city.ts';
 import { TRACK } from '../src/sim/config.ts';
 import { createExpress, driveCourier, stepExpress, type ExpressWorld } from '../src/sim/express.ts';
 import { cityField, trackField, type Field } from '../src/sim/field.ts';
@@ -158,7 +158,7 @@ describe.each(Object.entries(rigs))('items in %s', (_, rig) => {
 });
 
 it('places nothing outside the walls or on top of each other', () => {
-  for (const m of MAPS) for (const field of [trackField(new Track(m)), cityField(new City(m))]) {
+  for (const m of MAPS) for (const field of [trackField(new Track(m)), ...(hasCity(m) ? [cityField(new City(m))] : [])]) {
     const all = [...field.boxes, ...field.fixtures];
     expect(field.boxes.length).toBeGreaterThan(20);
     expect(field.fixtures.filter((f) => f.kind === 'hydrant').length).toBeGreaterThan(15);

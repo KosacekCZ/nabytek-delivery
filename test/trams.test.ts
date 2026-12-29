@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { angleDiff, NO_INPUT } from '../src/sim/car.ts';
-import { City } from '../src/sim/city.ts';
+import { City, hasCity } from '../src/sim/city.ts';
 import { createExpress, stepExpress } from '../src/sim/express.ts';
 import { BARRICADE } from '../src/sim/items.ts';
 import { MAPS } from '../src/sim/maps.ts';
@@ -9,7 +9,7 @@ import { TRAM, TRAM_KINDS, tramLength } from '../src/sim/trams.ts';
 import type { Game } from '../src/net/protocol.ts';
 import { human, network } from './network.ts';
 
-const cities = MAPS.map((m) => new City(m)), praha = cities[0], line = praha.tram!;
+const cities = MAPS.filter(hasCity).map((m) => new City(m)), praha = cities[0], line = praha.tram!;
 const shift = (seed = 3) => {
   const w = createExpress(praha, [human(0)], 5, seed), { x, z } = praha.open[1].center;
   w.raceTick = 1;

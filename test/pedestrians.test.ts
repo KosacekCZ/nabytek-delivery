@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_INPUT } from '../src/sim/car.ts';
-import { City, STREET } from '../src/sim/city.ts';
+import { City, hasCity, STREET } from '../src/sim/city.ts';
 import { createExpress, stepExpress } from '../src/sim/express.ts';
 import { MAPS } from '../src/sim/maps.ts';
 import { crossing, isDown, PEDESTRIANS, walkerAt, walkers } from '../src/sim/pedestrians.ts';
@@ -8,7 +8,7 @@ import type { Game } from '../src/net/protocol.ts';
 import { HEAD, HIP_L, JOINTS, KNEE_L, Ragdoll, stride } from '../src/render/ragdoll.ts';
 import { human, network } from './network.ts';
 
-const cities = MAPS.map((m) => new City(m));
+const cities = MAPS.filter(hasCity).map((m) => new City(m));
 const SEED = 5;
 
 describe.each(cities.map((c) => [c.map.name, c] as const))('%s pedestrians', (_, city) => {

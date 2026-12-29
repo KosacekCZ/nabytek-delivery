@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { City, PROP, STREET } from '../src/sim/city.ts';
+import { City, hasCity, PROP, STREET } from '../src/sim/city.ts';
 import { cityField } from '../src/sim/field.ts';
 import { MAPS } from '../src/sim/maps.ts';
 import { Track } from '../src/sim/track.ts';
@@ -7,7 +7,7 @@ import { TRACK } from '../src/sim/config.ts';
 import { citySights, overlap, trackSights } from '../src/render/sightLots.ts';
 import { SIGHTS, STANDING } from '../src/render/sights.ts';
 
-describe.each(MAPS.map((m) => [m.name, new City(m), new Track(m)] as const))('%s sights', (_, city, track) => {
+describe.each(MAPS.filter(hasCity).map((m) => [m.name, new City(m), new Track(m)] as const))('%s sights', (_, city, track) => {
   const { river } = city.layout;
 
   it('all find room by their street, clear of the road and each other', () => {

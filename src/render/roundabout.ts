@@ -48,6 +48,14 @@ const MONUMENTS: Record<string, () => THREE.BufferGeometry[]> = {
     tint(new THREE.LatheGeometry([[0, 0], [2.5, 0], [2.5, 0.7], [2, 0.9], [1.95, 6], [2.1, 6.2], [1.85, 6.5], [1.6, 8.6], [1, 10.4], [0, 11.2]].map(([x, y]) => new THREE.Vector2(x, y)), 28).translate(0, 1, 0), 0x1a1c20),
     ...[2, 3.4, 4.8].map((y) => tint(new THREE.TorusGeometry(2, 0.07, 6, 28).rotateX(Math.PI / 2).translate(0, y + 1, 0), 0xb9a36a)),
   ],
+  // Celtic cross between standing stones, for the oppidum above the town
+  brezany: () => {
+    const stone = 0x9a958a, dark = 0x7f7a70;
+    return [
+      box(1.1, 6.4, 0.8, 0, 4, 0, stone), box(3.4, 1, 0.8, 0, 5.6, 0, stone), tint(new THREE.TorusGeometry(1.25, 0.22, 8, 28).translate(0, 5.6, 0), dark), box(2.4, 0.9, 1.8, 0, 1.2, 0, dark),
+      ...[0, 1, 2, 3, 4].map((i) => { const a = (i / 5) * Math.PI * 2, h = 2.2 + (i % 3) * 0.6; return tint(new THREE.CylinderGeometry(0.35, 0.62, h, 5).rotateY(i).translate(Math.sin(a) * 4, 1 + h / 2, Math.cos(a) * 4), i % 2 ? stone : dark); }),
+    ];
+  },
   // Winding wheel of a colliery
   ostrava: () => [
     ...[-1.2, 1.2].flatMap((z) => [-1, 1].map((s) => box(0.6, 9.4, 0.5, 0, 0, z, 0x3d4046).rotateZ(s * 0.42).translate(s * 1.9, 5, 0))), box(3, 0.6, 3.2, 0, 9.2, 0, 0x3d4046),

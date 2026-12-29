@@ -28,7 +28,7 @@ import { startTicker } from './net/ticker.ts';
 import { View, type Before } from './render/view.ts';
 import { driveAi } from './sim/ai.ts';
 import { clamp, type CarInput } from './sim/car.ts';
-import { City } from './sim/city.ts';
+import { City, hasCity } from './sim/city.ts';
 import { CAR_SPECS, CHECKPOINTS, DIFFICULTIES, DT } from './sim/config.ts';
 import { createExpress, driveCourier, earned, ranking, stepExpress, type ExpressWorld } from './sim/express.ts';
 import { BANANA, BANG, BOMB, BURNT, NITRO, OIL, SUV, type ItemEvent } from './sim/items.ts';
@@ -65,7 +65,7 @@ let record = false;
 await Promise.race([document.fonts.load('700 40px Inter', 'NÁBYTEKÍVŽ').catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
 
 const tracks = MAPS.map((m) => new Track(m));
-const cities = MAPS.map((m) => new City(m));
+const cities = MAPS.filter(hasCity).map((m) => new City(m));
 let track = tracks[0];
 let city = cities[0];
 const profile = new PlayerProfile();

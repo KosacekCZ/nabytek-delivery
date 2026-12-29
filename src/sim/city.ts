@@ -48,6 +48,9 @@ export const RAMP = { length: 10, halfWidth: 2.2, height: 1.7 };
 export interface Path { points: P[]; at: number[]; length: number }
 
 /** The open street network of a city, for driving anywhere. Built from the map id alone, so every machine gets the same one. */
+/** Whether a map has a street plan for the open city. Without one it is only a race circuit. */
+export const hasCity = (map: MapDef) => map.id in LAYOUTS;
+
 export class City {
   readonly nodes: P[] = [];
   readonly streets: Street[] = [];

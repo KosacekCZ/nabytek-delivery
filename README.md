@@ -169,7 +169,13 @@ that is solid. `src/render/sightLots.ts` finds the exact lot, and has their plac
 Benches and trash cans stand along the streets, in the squares and behind the race barriers. In the open city they fly off when hit, like the boxes and cones (`PROP` in `src/sim/city.ts`).
 The avenues have tram stops, and the trams in Praha stand at each of theirs for 3.5 seconds. Their models are in `src/render/streetFurniture.ts`.
 
-The cities are inspired by the real ones, not maps of them.
+These three cities are inspired by the real ones, not maps of them.
+
+Dolní Břežany is a map of the real town, stretched by a fifth to make room for the wide race road. The circuit follows its streets, and houses, ponds, woods and side streets stand where
+OpenStreetMap has them, with heights from EU-DEM. `tools/town.py` turns that data into `src/render/brezanyData.ts` and `src/sim/brezanyRelief.ts`; `src/render/brezany.ts` builds the town.
+The castle, ELI Beamlines and the sports hall are modelled after photos. Colours of ordinary houses, the town hall, HiLASE and the statues on the roundabouts are guesses.
+It has no street plan in `src/sim/layouts.ts` yet (`hasCity`), so it is offered for races only, not Express or Mayhem.
+The data is © OpenStreetMap contributors under the ODbL, and the credit under the map choice has to stay.
 
 `npm test` checks that every map is drivable, the cars stay within 4% of each other, and each difficulty feels different.
 

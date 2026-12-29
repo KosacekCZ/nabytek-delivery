@@ -1,3 +1,4 @@
+import { RELIEF } from './brezanyRelief.ts';
 import { hill, River } from './river.ts';
 
 export interface MapDef {
@@ -19,6 +20,19 @@ export interface MapDef {
   river?: River;
   /** Where the road is cobbled, as circles in metres. */
   cobbles: [x: number, z: number, radius: number][];
+}
+
+/** Smooth ground through the height grid of Dolní Břežany, by cubic B-splines. Takes metres of the real town. */
+function brezanyGround(x: number, z: number) {
+  const { x0, z0, step, rows } = RELIEF, u = (x - x0) / step, v = (z - z0) / step, i = Math.floor(u), j = Math.floor(v);
+  const weights = (t: number) => [(1 - t) ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6, t ** 3 / 6];
+  const across = weights(u - i), down = weights(v - j), clamp = (n: number, top: number) => Math.max(0, Math.min(top, n));
+  let h = 0;
+  for (let b = 0; b < 4; b++) {
+    const row = rows[clamp(j - 1 + b, rows.length - 1)];
+    for (let a = 0; a < 4; a++) h += down[b] * across[a] * row[clamp(i - 1 + a, row.length - 1)];
+  }
+  return h - 326;
 }
 
 const vltava = new River([[-130, 1000], [-110, 640], [-115, 340], [-112, 190], [-55, 40], [50, -45], [220, -72], [430, -62], [760, -100], [1100, -60]], 27, 6.5);
@@ -55,6 +69,19 @@ export const MAPS: MapDef[] = [
     ],
     rounds: [[250, 67], [-200, 111], [340, -115]],
     height: (x, z) => 6 + 2 * Math.sin(x * 0.007 + 0.2) * Math.cos(z * 0.006) + 0.8 * Math.sin(z * 0.012),
+    cobbles: [],
+  },
+  {
+    // The real streets, a fifth larger. Down Pražská, by the school and the Pazderák pond to the castle, along 5. května past the
+    // town hall and ELI Beamlines, then Trnková, V Úvozu, V Půstkách, Jasmínová, Pampelišková, Za Sídlištěm and Ke Kapličce
+    id: 'brezany', name: 'Dolní Břežany', scale: 1.2, grip: 1, start: [285, -646],
+    corners: [
+      [193, -416, 28], [272, -388, 24], [185, -310, 45], [189, -255, 60], [190, -60, 120], [222, 45, 90], [255, 103, 40], [215, 157, 28],
+      [60, 52, 150], [0, -7, 80], [-115, 16, 90], [-175, 0, 60], [-243, 56, 45], [-363, 33, 80], [-475, -128, 80], [-493, -225, 60], [-466, -285, 100],
+      [-407, -505, 26], [-472, -539, 26], [-413, -747, 40], [-127, -668, 120], [75, -679, 45], [147, -884, 40], [357, -814, 40],
+    ],
+    rounds: [[0, -7], [-363, 33], [-475, -128]],
+    height: (x, z) => brezanyGround(x / 1.2, z / 1.2),
     cobbles: [],
   },
 ];
